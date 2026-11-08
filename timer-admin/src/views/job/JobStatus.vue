@@ -456,8 +456,12 @@ const handleSchedules = async () => {
   }
 };
 
-// 加载数据
-onMounted(() => {});
+// 加载数据：布局实际未启用 keep-alive（meta 键不一致），onActivated 不会触发，挂载时直接加载
+onMounted(() => {
+  handleJobExecutionCounts();
+  handleJobExecutionByDate();
+  handleSchedules();
+});
 
 onActivated(() => {
   handleJobExecutionCounts();

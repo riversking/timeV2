@@ -3,6 +3,8 @@ package com.rivers.nba.controller;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.nba.GetTeamDetailReq;
 import com.rivers.nba.GetTeamDetailRes;
+import com.rivers.nba.GetTeamSeasonStatsReq;
+import com.rivers.nba.GetTeamSeasonStatsRes;
 import com.rivers.nba.GetTeamsReq;
 import com.rivers.nba.GetTeamsRes;
 import com.rivers.nba.service.ITeamService;
@@ -43,5 +45,11 @@ public class TeamController {
     @PostMapping("getTeamDetail")
     public Mono<ResultVO<GetTeamDetailRes>> getTeamDetail(@RequestBody GetTeamDetailReq req) {
         return teamService.getTeamDetail(req);
+    }
+
+    @PostMapping("getTeamSeasonStats")
+    public Mono<ResultVO<GetTeamSeasonStatsRes>> getTeamSeasonStats(
+            @RequestBody GetTeamSeasonStatsReq req) {
+        return teamService.getTeamSeasonStats(req);
     }
 }

@@ -96,6 +96,16 @@ public interface GameRepository extends ReactiveCrudRepository<Game, Long> {
     Flux<Game> findActiveByDay(String date);
 
     /**
+     * 指定美东比赛日的全部比赛（详情同步按日批量入库）
+     */
+    @Query("""
+            SELECT * FROM game WHERE is_deleted = 0
+            AND DATE(day) = :date
+            ORDER BY day ASC, id ASC
+            """)
+    Flux<Game> findByDay(String date);
+
+    /**
      * 更新比分类字段（比分参数用包装类型：未开赛比赛数据源无比分，传 null 写库保留 NULL，
      * 避免写出 0 后被下一轮检测判为与数据源 null 不一致而陷入反复纠错循环）
      */

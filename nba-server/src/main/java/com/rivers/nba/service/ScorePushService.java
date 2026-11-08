@@ -1,5 +1,6 @@
 package com.rivers.nba.service;
 
+import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import com.rivers.nba.entity.Game;
 import jakarta.annotation.PostConstruct;
@@ -16,6 +17,7 @@ import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 import static com.rivers.core.util.DateTimeUtils.formatDate;
 import static com.rivers.core.util.DateTimeUtils.formatDateTime;
@@ -40,9 +42,19 @@ public class ScorePushService {
     public static final String EVENT_SCORE_UPDATE = "scoreUpdate";
 
     /**
+     * 比赛详情变动事件名（每节比分 / 球员数据同步入库后推送，前台按事件内 gameId 匹配）
+     */
+    public static final String EVENT_GAME_DETAIL_UPDATE = "gameDetailUpdate";
+
+    /**
      * 比分变动广播频道（多实例部署：任一变更来源发布到该频道，所有实例订阅后推送各自本地 SSE 客户端）
      */
     public static final String BROADCAST_CHANNEL = "nba:score:update";
+
+    /**
+     * 比赛详情变动广播频道
+     */
+    public static final String DETAIL_BROADCAST_CHANNEL = "nba:game:detail:update";
 
     private static final Duration HEARTBEAT_INTERVAL = Duration.ofSeconds(30);
 
@@ -60,17 +72,22 @@ public class ScorePushService {
     }
 
     /**
-     * 启动时订阅比分广播频道：收到任意实例发布的比分变动后，推送本实例的 SSE 订阅者
+     * 启动时订阅广播频道：收到任意实例发布的比分/详情变动后，推送本实例的 SSE 订阅者
      */
     @PostConstruct
     public void initBroadcastSubscription() {
-        redisTemplate.listenToChannel(BROADCAST_CHANNEL)
-                .doOnSubscribe(_ -> log.info("比分广播订阅已启动: channel={}", BROADCAST_CHANNEL))
-                .doOnNext(message -> pushScore(message.getMessage()))
-                .doOnError(e -> log.error("比分广播订阅异常，稍后重试: {}", e.getMessage()))
+        subscribeChannel(BROADCAST_CHANNEL, this::pushScore);
+        subscribeChannel(DETAIL_BROADCAST_CHANNEL, this::pushDetail);
+    }
+
+    private void subscribeChannel(String channel, Consumer<String> consumer) {
+        redisTemplate.listenToChannel(channel)
+                .doOnSubscribe(_ -> log.info("广播订阅已启动: channel={}", channel))
+                .doOnNext(message -> consumer.accept(message.getMessage()))
+                .doOnError(e -> log.error("广播订阅异常，稍后重试: channel={}, err={}", channel, e.getMessage()))
                 .retryWhen(Retry.backoff(Long.MAX_VALUE, Duration.ofSeconds(5)))
                 .subscribe(_ -> {
-                }, e -> log.error("比分广播订阅终止: {}", e.getMessage()));
+                }, e -> log.error("广播订阅终止: channel={}, err={}", channel, e.getMessage()));
     }
 
     /**
@@ -115,8 +132,19 @@ public class ScorePushService {
      * 推送比分事件给本地 SSE 订阅者（无订阅者时静默丢弃，慢订阅者按最新值覆盖）
      */
     private void pushScore(String data) {
+        pushEvent(EVENT_SCORE_UPDATE, data);
+    }
+
+    /**
+     * 推送比赛详情事件给本地 SSE 订阅者
+     */
+    private void pushDetail(String data) {
+        pushEvent(EVENT_GAME_DETAIL_UPDATE, data);
+    }
+
+    private void pushEvent(String eventName, String data) {
         ServerSentEvent<String> event = ServerSentEvent.<String>builder()
-                .event(EVENT_SCORE_UPDATE)
+                .event(eventName)
                 .data(data)
                 .build();
         int pushed = 0;
@@ -130,11 +158,26 @@ public class ScorePushService {
                 subscriber.next(event);
                 pushed++;
             } catch (Exception e) {
-                log.warn("比分事件推送失败, 移除订阅者: id={}", entry.getKey());
+                log.warn("推送事件失败, 移除订阅者: id={}, event={}", entry.getKey(), eventName);
                 subscribers.remove(entry.getKey());
             }
         }
-        log.info("比分事件已广播本地订阅者: 在线订阅={}, data={}", pushed, data);
+        log.info("事件已广播本地订阅者: event={}, 在线订阅={}", eventName, pushed);
+    }
+
+    /**
+     * 发布比赛详情变动到广播频道（详情 JSON 随事件下发，前台可直接按 gameId 匹配后渲染）
+     */
+    public void broadcastGameDetail(int gameId, String detailJson) {
+        JSONObject message = new JSONObject();
+        message.put("gameId", gameId);
+        message.put("detail", JSON.parseObject(detailJson));
+        message.put("updatedAt", formatDateTime(LocalDateTime.now()));
+        String data = message.toJSONString();
+        redisTemplate.convertAndSend(DETAIL_BROADCAST_CHANNEL, data)
+                .doOnNext(receivers -> log.info("比赛详情变动已发布: gameId={}, 频道订阅数={}", gameId, receivers))
+                .doOnError(e -> log.error("比赛详情变动发布失败: gameId={}, err={}", gameId, e.getMessage()))
+                .subscribe();
     }
 
     /**

@@ -50,7 +50,11 @@ spring:
 ignore:
   urls:
     - /actuator/**
+    - /logout
     - /user-server/login
+    - /user-server/portal/login
+    - /user-server/portal/register
+    - /user-server/portal/captcha
     - /user-server/logout
     - /user-server/refresh
     - /im-server/ws/**

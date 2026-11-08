@@ -34,6 +34,7 @@ import java.io.Serial;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
@@ -57,12 +58,37 @@ import java.util.concurrent.atomic.AtomicReference;
 public class RequestGlobalFilter implements WebFilter, Ordered {
 
     private static final String CODE_401 = "{\"code\":401,\"message\":\"鉴权失败\"}";
+    private static final String CODE_403 = "{\"code\":403,\"message\":\"无权访问该接口\"}";
     /**
      * 宽限窗口内允许的补发次数上限（容忍轮换瞬间的并发 / 多标签页突发）
      */
     private static final long GRACE_MAX_GRANTS = 10L;
     private static final String ATTR_LOGIN_USER = "gateway.loginUser";
+    private static final String ATTR_SESSION_REALM = "gateway.sessionRealm";
     public static final String LOGIN_USER = "loginUser";
+
+    /**
+     * 门户会话（realm=portal）可访问的接口：门户读数据与互动接口。
+     * 未命中的已登录接口一律视为后台管理接口，拒绝门户会话访问。
+     */
+    private static final List<String> PORTAL_ALLOWED_PATTERNS = List.of(
+            "/nba-server/**",
+            "/moment-server/**",
+            "/im-server/**",
+            "/user-server/portal/me",
+            "/user-server/portal/discover",
+            "/user-server/portal/jersey",
+            "/user-server/logout");
+
+    /**
+     * 门户会话禁止访问的管理动作（挂在门户可读服务下，需单独排除）
+     */
+    private static final List<String> PORTAL_FORBIDDEN_PATTERNS = List.of(
+            "/nba-server/game/sync**",
+            "/nba-server/ranking/sync**",
+            "/nba-server/player/sync**",
+            "/nba-server/news/sync**",
+            "/nba-server/game/reportScoreChange");
     private static final int MAX_BODY_BUFFER_SIZE = 1024 * 1024;
     private static final Duration BODY_READ_TIMEOUT = Duration.ofSeconds(30);
 
@@ -89,7 +115,8 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
         var ignoreUrls = filterIgnorePropertiesConfig.getUrls();
         if (ignoreUrls != null && ignoreUrls.stream()
                 .anyMatch(pattern -> pathMatcher.match(pattern, path))) {
-            return touchActiveWindow(request).then(chain.filter(exchange));
+            return touchActiveWindow(request)
+                    .then(Mono.defer(() -> chain.filter(withClientIp(exchange))));
         }
         var sessionId = extractSessionId(request);
         if (sessionId == null) {
@@ -99,7 +126,14 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
         // 转发阶段的失败不再触碰会话键，仅记录日志后原样抛出，
         // 交由 WebFlux 默认错误处理（未提交响应 → 500；已提交 → 框架丢弃并记日志）。
         return authenticate(exchange, sessionId, path)
-                .flatMap(user -> forwardWithIdentity(exchange, chain, user))
+                .flatMap(user -> {
+                    if (!allowedForRealm(path, exchange.getAttribute(ATTR_SESSION_REALM))) {
+                        log.warn("会话域无权访问: path={}, realm={}", path,
+                                exchange.getAttribute(ATTR_SESSION_REALM));
+                        return forbidden(exchange);
+                    }
+                    return forwardWithIdentity(exchange, chain, user);
+                })
                 .onErrorResume(e -> {
                     log.error("网关转发异常（不影响会话）: path={}", path, e);
                     return Mono.error(e);
@@ -132,6 +166,18 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
         }
         var sessionId = auth.substring(SessionConstant.BEARER_PREFIX.length());
         return StringUtils.hasText(sessionId) ? sessionId : null;
+    }
+
+    /**
+     * 白名单请求注入真实客户端 IP（覆盖客户端自传值，防伪造），供下游做注册等场景的限流
+     */
+    private ServerWebExchange withClientIp(ServerWebExchange exchange) {
+        var remote = exchange.getRequest().getRemoteAddress();
+        String ip = remote != null && remote.getAddress() != null
+                ? remote.getAddress().getHostAddress() : "";
+        return exchange.mutate()
+                .request(exchange.getRequest().mutate().header("X-Client-IP", ip).build())
+                .build();
     }
 
     /**
@@ -201,7 +247,7 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
                 .filter(StringUtils::hasText)
                 .flatMap(currentSid -> {
                     if (currentSid.equals(oldSid)) {
-                        return rollbackTombstone(familyId, oldSid);
+                        return rollbackTombstone(exchange, familyId, oldSid);
                     }
                     return graceReissue(exchange, familyId, oldSid, currentSid);
                 })
@@ -212,7 +258,7 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
      * 终局1：轮换在"墓碑 → 家族指针"之间崩溃 → 活跃窗口存活则回滚墓碑自愈。
      * 活跃窗口失效（休眠超 2 天）或会话缺失 → 整族吊销 + 拒绝。
      */
-    private Mono<LoginUser> rollbackTombstone(String familyId, String oldSid) {
+    private Mono<LoginUser> rollbackTombstone(ServerWebExchange exchange, String familyId, String oldSid) {
         return refreshActiveWindow(oldSid)
                 .flatMap(active -> {
                     if (!Boolean.TRUE.equals(active)) {
@@ -222,7 +268,7 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
                     log.warn("轮换中断自愈，回滚墓碑: oldSid={}", oldSid);
                     return redisTemplate.delete(SessionConstant.rotated(oldSid))
                             .then(loadSessionInfo(oldSid))
-                            .map(SessionInfo::loginUser);
+                            .map(info -> attachRealm(exchange, info));
                 })
                 .switchIfEmpty(Mono.defer(() -> killFamily(familyId, oldSid).then(reject())));
     }
@@ -281,7 +327,7 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
                     exchange.getResponse().getHeaders().set(SessionConstant.NEW_SESSION_HEADER, currentSid);
                     log.warn("旧会话宽限补发({}/{}): oldSid={} -> currentSid={}",
                             count, GRACE_MAX_GRANTS, oldSid, currentSid);
-                    return Mono.just(info.loginUser());
+                    return Mono.just(attachRealm(exchange, info));
                 });
     }
 
@@ -345,7 +391,7 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
      */
     private Mono<LoginUser> maybeRotate(ServerWebExchange exchange, String sessionId, SessionInfo info) {
         if (System.currentTimeMillis() < info.rotateAt()) {
-            return Mono.just(info.loginUser());
+            return Mono.just(attachRealm(exchange, info));
         }
         var newSid = UUID.randomUUID().toString();
         var next = info.rotate(sessionId);
@@ -366,7 +412,7 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
                                 return redisTemplate.delete(
                                                 SessionConstant.session(newSid),
                                                 SessionConstant.active(newSid))
-                                        .then(Mono.just(info.loginUser()));
+                                        .then(Mono.just(attachRealm(exchange, info)));
                             }
                             // 赢家：先推进家族指针，再删旧键 —— 指针永不悬空
                             return redisTemplate.opsForValue()
@@ -377,7 +423,7 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
                                             SessionConstant.active(sessionId)))
                                     .then(Mono.fromRunnable(() -> exchange.getResponse()
                                             .getHeaders().set(SessionConstant.NEW_SESSION_HEADER, newSid)))
-                                    .thenReturn(info.loginUser());
+                                    .thenReturn(attachRealm(exchange, info));
                         }));
     }
 
@@ -439,6 +485,41 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
 
     private Mono<LoginUser> reject401(ServerWebExchange exchange, String sessionId) {
         return clearSessionAnd401(exchange, sessionId).then(Mono.empty());
+    }
+
+    /**
+     * 会话域访问控制：admin 放行全部；portal 仅放行门户接口，管理接口返回 403
+     * （未知域按门户处理，缺省拒绝）
+     */
+    private boolean allowedForRealm(String path, @Nullable Object realmAttr) {
+        String realm = realmAttr instanceof String value ? value : SessionConstant.REALM_PORTAL;
+        if (SessionConstant.REALM_ADMIN.equals(realm)) {
+            return true;
+        }
+        if (!SessionConstant.REALM_PORTAL.equals(realm)) {
+            return false;
+        }
+        if (PORTAL_FORBIDDEN_PATTERNS.stream().anyMatch(pattern -> pathMatcher.match(pattern, path))) {
+            return false;
+        }
+        return PORTAL_ALLOWED_PATTERNS.stream().anyMatch(pattern -> pathMatcher.match(pattern, path));
+    }
+
+    /**
+     * 鉴权成功时记录会话域，供过滤器做接口级访问控制（轮换/宽限路径同样需要写入）
+     */
+    private LoginUser attachRealm(ServerWebExchange exchange, SessionInfo info) {
+        exchange.getAttributes().put(ATTR_SESSION_REALM, info.realmOrDefault());
+        return info.loginUser();
+    }
+
+    private Mono<Void> forbidden(ServerWebExchange exchange) {
+        var response = exchange.getResponse();
+        response.setStatusCode(HttpStatus.FORBIDDEN);
+        response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+        response.getHeaders().setCacheControl(CacheControl.noStore().getHeaderValue());
+        var buffer = response.bufferFactory().wrap(CODE_403.getBytes(StandardCharsets.UTF_8));
+        return response.writeWith(Mono.just(buffer));
     }
 
     /**

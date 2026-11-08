@@ -33,5 +33,6 @@ export async function claimQrSession(qrCodeId: string) {
 }
 
 export async function logoutApi() {
-  return http.post(`${API_PREFIX}/logout`).then((res) => res.data);
+  // 登出由网关 LogoutController 处理（/logout），整族吊销会话
+  return http.post(`/api/logout`).then((res) => res.data);
 }

@@ -378,3 +378,84 @@ message ConfirmQrCodeReq {
 message ClaimQrSessionReq {
     string qrCodeId = 1;
 }
+// ── 门户用户（C 端）管理：后台创建、分页、启停 ──
+
+message SavePortalUserReq {
+    string username = 1;
+    string password = 2;
+    string nickname = 3;
+    string phone = 4;
+    LoginUser loginUser = 5;
+}
+
+message PortalUser {
+    int64 id = 1;
+    string portalUserId = 2;
+    string username = 3;
+    string nickname = 4;
+    string phone = 5;
+    string isDisable = 6;
+    string createTime = 7;
+}
+
+message PortalUserPageReq {
+    int32 currentPage = 1;
+    int32 pageSize = 2;
+    string username = 3;
+    string nickname = 4;
+}
+
+message PortalUserPageRes {
+    int64 total = 1;
+    repeated PortalUser users = 2;
+}
+
+message UpdatePortalUserStatusReq {
+    int64 id = 1;
+    string isDisable = 2;
+    LoginUser loginUser = 3;
+}
+
+message PortalRegisterReq {
+    string username = 1;
+    string password = 2;
+    string captchaId = 3;
+    string captchaCode = 4;
+}
+
+message PortalCaptchaRes {
+    string captchaId = 1;
+    string imageBase64 = 2;
+}
+
+message PortalProfileRes {
+    string portalUserId = 1;
+    string username = 2;
+    string nickname = 3;
+    string avatar = 4;
+    string createTime = 5;
+    int32 jerseyNumber = 6;
+    bool jerseyCustomized = 7;
+}
+
+message UpdatePortalJerseyReq {
+    int32 jerseyNumber = 1;
+    LoginUser loginUser = 2;
+}
+
+message DiscoverPortalUserReq {
+    int32 currentPage = 1;
+    int32 pageSize = 2;
+    string keyword = 3;
+}
+
+message DiscoverPortalUser {
+    string portalUserId = 1;
+    string username = 2;
+    string nickname = 3;
+}
+
+message DiscoverPortalUserRes {
+    int64 total = 1;
+    repeated DiscoverPortalUser users = 2;
+}

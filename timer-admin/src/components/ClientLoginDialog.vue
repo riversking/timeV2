@@ -10,15 +10,15 @@
     <template #header>
       <div class="dialog-title">
         <span class="logo-dot"></span>
-        登录 NBA 数据中心
+        {{ isRegister ? "注册 NBA 数据中心" : "登录 NBA 数据中心" }}
       </div>
     </template>
 
-    <el-form @submit.prevent="handleLogin" :model="form" label-position="top">
+    <el-form @submit.prevent="handleSubmit" :model="form" label-position="top">
       <el-form-item label="用户名">
         <el-input
           v-model="form.username"
-          placeholder="请输入用户名"
+          placeholder="3-32 位，字母开头，可含数字/下划线"
           clearable
           size="large"
         />
@@ -27,40 +27,108 @@
         <el-input
           v-model="form.password"
           type="password"
-          placeholder="请输入密码"
+          placeholder="8-64 位，需包含字母和数字"
           show-password
           size="large"
         />
+      </el-form-item>
+      <el-form-item v-if="isRegister" label="确认密码">
+        <el-input
+          v-model="form.confirmPassword"
+          type="password"
+          placeholder="请再次输入密码"
+          show-password
+          size="large"
+        />
+      </el-form-item>
+      <el-form-item v-if="isRegister" label="验证码" required>
+        <div class="captcha-row">
+          <el-input
+            v-model="form.captchaCode"
+            placeholder="输入图片中的字符"
+            maxlength="4"
+            clearable
+          />
+          <img
+            v-if="captchaImage"
+            :src="captchaImage"
+            class="captcha-img"
+            title="点击刷新"
+            alt="验证码"
+            @click="loadCaptcha"
+          />
+          <div v-else class="captcha-img captcha-placeholder" @click="loadCaptcha">
+            点击加载
+          </div>
+        </div>
       </el-form-item>
       <div v-if="error" class="error-tip">{{ error }}</div>
       <el-button
         type="primary"
         native-type="submit"
         :loading="loading"
-        :disabled="!form.username || !form.password"
+        :disabled="!canSubmit"
         size="large"
         class="login-btn"
       >
-        {{ loading ? "登录中..." : "登 录" }}
+        {{ loading ? (isRegister ? "注册中..." : "登录中...") : isRegister ? "注 册" : "登 录" }}
       </el-button>
+      <div class="switch-line">
+        <template v-if="isRegister">
+          已有账号？
+          <a @click="switchMode('login')">返回登录</a>
+        </template>
+        <template v-else>
+          没有账号？
+          <a @click="switchMode('register')">立即注册</a>
+        </template>
+      </div>
     </el-form>
   </el-dialog>
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { useClientAuth } from "@/composables/useClientAuth";
 
-const { loginDialogVisible, clientLogin, closeLoginDialog } = useClientAuth();
+const { loginDialogVisible, clientLogin, clientRegister, fetchCaptcha, closeLoginDialog } =
+  useClientAuth();
 
 const visible = ref(false);
+const mode = ref<"login" | "register">("login");
+const isRegister = computed(() => mode.value === "register");
+
+const captchaId = ref("");
+const captchaImage = ref("");
+const captchaLoading = ref(false);
+
+const loadCaptcha = async () => {
+  if (captchaLoading.value) return;
+  captchaLoading.value = true;
+  try {
+    const data = await fetchCaptcha();
+    captchaId.value = data.captchaId;
+    captchaImage.value = `data:image/png;base64,${data.imageBase64}`;
+  } catch (err: any) {
+    captchaId.value = "";
+    captchaImage.value = "";
+    error.value = err?.message || "获取验证码失败";
+  } finally {
+    captchaLoading.value = false;
+  }
+};
 
 // 与全局登录弹窗状态双向同步
 watch(loginDialogVisible, (val) => {
   visible.value = val;
   if (val) {
     error.value = null;
+    mode.value = "login";
+    form.value.confirmPassword = "";
+    form.value.captchaCode = "";
+    captchaId.value = "";
+    captchaImage.value = "";
   }
 });
 watch(visible, (val) => {
@@ -69,19 +137,64 @@ watch(visible, (val) => {
   }
 });
 
-const form = ref({ username: "", password: "" });
+const form = ref({ username: "", password: "", confirmPassword: "", captchaCode: "" });
 const loading = ref(false);
 const error = ref<string | null>(null);
 
-const handleLogin = async () => {
+const canSubmit = computed(() => {
+  if (!form.value.username || !form.value.password) {
+    return false;
+  }
+  if (!isRegister.value) {
+    return true;
+  }
+  return !!form.value.confirmPassword && !!form.value.captchaCode;
+});
+
+const switchMode = (next: "login" | "register") => {
+  mode.value = next;
   error.value = null;
+  form.value.confirmPassword = "";
+  form.value.captchaCode = "";
+  if (next === "register") {
+    loadCaptcha();
+  }
+};
+
+const handleSubmit = async () => {
+  error.value = null;
+  if (isRegister.value && form.value.password !== form.value.confirmPassword) {
+    error.value = "两次输入的密码不一致";
+    return;
+  }
+  if (isRegister.value && (!captchaId.value || !form.value.captchaCode)) {
+    error.value = "请先获取并输入图片验证码";
+    return;
+  }
   loading.value = true;
   try {
-    await clientLogin(form.value.username, form.value.password);
-    ElMessage.success("登录成功！");
+    if (isRegister.value) {
+      await clientRegister(
+        form.value.username,
+        form.value.password,
+        captchaId.value,
+        form.value.captchaCode,
+      );
+      ElMessage.success("注册成功，已自动登录！");
+    } else {
+      await clientLogin(form.value.username, form.value.password);
+      ElMessage.success("登录成功！");
+    }
     closeLoginDialog();
     form.value.password = "";
+    form.value.confirmPassword = "";
+    form.value.captchaCode = "";
   } catch (err: any) {
+    if (isRegister.value) {
+      // 验证码一次性消费，失败后刷新
+      form.value.captchaCode = "";
+      loadCaptcha();
+    }
     if (err?.response?.status === 401) {
       error.value = "用户名或密码错误";
     } else if (err?.response?.status === 400) {
@@ -133,5 +246,44 @@ const handleLogin = async () => {
 .login-btn:hover,
 .login-btn:focus {
   background: linear-gradient(135deg, #fb923c, #f97316);
+}
+
+.switch-line {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.switch-line a {
+  color: #ea580c;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.captcha-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.captcha-img {
+  height: 38px;
+  width: 112px;
+  border-radius: 6px;
+  border: 1px solid #dcdfe6;
+  cursor: pointer;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.captcha-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: #94a3b8;
+  background: #f5f7fa;
 }
 </style>

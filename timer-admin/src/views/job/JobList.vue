@@ -65,7 +65,7 @@
           </template>
         </el-table-column>
         <el-table-column prop="lastRunTime" label="最后执行时间" width="200" />
-        <el-table-column label="操作" width="240">
+        <el-table-column label="操作" width="320" class-name="op-cell">
           <template #default="{ row }">
             <el-button size="small" @click="handleEdit(row)">编辑</el-button>
             <el-button
@@ -336,8 +336,10 @@ const handleRun = async (row: any) => {
   }
 };
 
-// 初始化数据
-onMounted(() => {});
+// 初始化数据：布局实际未启用 keep-alive（meta 键不一致），onActivated 不会触发，挂载时直接加载
+onMounted(() => {
+  fetchJobList();
+});
 
 onActivated(() => {
   fetchJobList();
@@ -393,6 +395,11 @@ const dialogTitle = computed(() => {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
   overflow: hidden;
   margin-bottom: 20px;
+}
+
+/* 操作列按钮保持单行，不因列宽不足换行 */
+:deep(.op-cell .cell) {
+  white-space: nowrap;
 }
 
 .pagination {

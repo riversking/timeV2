@@ -3,6 +3,8 @@ package com.rivers.nba.service;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.nba.GetTeamDetailReq;
 import com.rivers.nba.GetTeamDetailRes;
+import com.rivers.nba.GetTeamSeasonStatsReq;
+import com.rivers.nba.GetTeamSeasonStatsRes;
 import com.rivers.nba.GetTeamsReq;
 import com.rivers.nba.GetTeamsRes;
 import reactor.core.publisher.Mono;
@@ -29,4 +31,9 @@ public interface ITeamService {
      * 查询球队详情
      */
     Mono<ResultVO<GetTeamDetailRes>> getTeamDetail(GetTeamDetailReq req);
+
+    /**
+     * 球队赛季数据统计（场均/总计 + 联盟排名）
+     */
+    Mono<ResultVO<GetTeamSeasonStatsRes>> getTeamSeasonStats(GetTeamSeasonStatsReq req);
 }

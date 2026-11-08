@@ -30,18 +30,23 @@
           >
             <el-icon :size="18"><User /></el-icon>
           </div>
-          <el-dropdown v-else trigger="click" @command="handleCommand">
-            <span class="user-chip">
+          <div v-else class="user-area">
+            <span class="user-chip" title="我的主页" @click="goProfile">
               <span class="avatar">{{ (clientUsername || "U").charAt(0).toUpperCase() }}</span>
               {{ clientUsername }}
-              <el-icon class="arrow"><ArrowDown /></el-icon>
             </span>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="logout">退出登录</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+            <el-dropdown trigger="click" @command="handleCommand">
+              <span class="user-more" title="更多">
+                <el-icon class="arrow"><ArrowDown /></el-icon>
+              </span>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="profile">我的主页</el-dropdown-item>
+                  <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
         </div>
       </div>
     </header>
@@ -87,7 +92,15 @@ const isActive = (path: string) => {
   return route.path.startsWith(path);
 };
 
+const goProfile = () => {
+  router.push("/portal/profile");
+};
+
 const handleCommand = async (command: string) => {
+  if (command === "profile") {
+    goProfile();
+    return;
+  }
   if (command === "logout") {
     try {
       await ElMessageBox.confirm("确定退出登录吗？", "提示", {
@@ -204,6 +217,26 @@ const handleCommand = async (command: string) => {
   color: #fb923c;
   border-color: rgba(249, 115, 22, 0.6);
   background: rgba(249, 115, 22, 0.14);
+}
+
+.user-area {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.user-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.user-more:hover {
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .user-chip {

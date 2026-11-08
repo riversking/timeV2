@@ -23,6 +23,16 @@ const router = createRouter({
           name: "PortalGameDetail",
           component: () => import("@/views/portal/PortalGameDetail.vue"),
         },
+        {
+          path: "team/:teamId",
+          name: "PortalTeamDetail",
+          component: () => import("@/views/portal/PortalTeamDetail.vue"),
+        },
+        {
+          path: "profile",
+          name: "PortalProfile",
+          component: () => import("@/views/portal/PortalProfile.vue"),
+        },
       ],
     },
     {

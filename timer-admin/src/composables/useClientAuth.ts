@@ -26,10 +26,10 @@ window.addEventListener("client-unauthorized", () => {
 });
 
 export function useClientAuth() {
-  /** C 端登录：独立存储凭证，与后台管理登录互不影响；接口复用 user-server */
+  /** C 端登录：独立用户表与 portal 会话域，与后台管理登录互不影响 */
   const clientLogin = async (username: string, password: string) => {
     const res = await clientHttp
-      .post(`${API_PREFIX}/login`, { username, password })
+      .post(`${API_PREFIX}/portal/login`, { username, password })
       .then((r) => r.data);
     if (res.code === 200 && res.data?.token) {
       setClientToken(res.data.token);
@@ -41,8 +41,44 @@ export function useClientAuth() {
     throw new Error(res.message || "登录失败");
   };
 
-  /** C 端退出：清本地登录态即可，不跳后台登录页（user-server 无 logout 端点，与后台管理行为一致） */
+  /** 获取注册图片验证码 */
+  const fetchCaptcha = async (): Promise<{ captchaId: string; imageBase64: string }> => {
+    const res = await clientHttp
+      .get(`${API_PREFIX}/portal/captcha`)
+      .then((r) => r.data);
+    if (res.code !== 200 || !res.data?.captchaId) {
+      throw new Error(res.message || "获取验证码失败");
+    }
+    return res.data;
+  };
+
+  /** C 端注册：独立用户表，成功即自动登录 */
+  const clientRegister = async (
+    username: string,
+    password: string,
+    captchaId: string,
+    captchaCode: string,
+  ) => {
+    const res = await clientHttp
+      .post(`${API_PREFIX}/portal/register`, { username, password, captchaId, captchaCode })
+      .then((r) => r.data);
+    if (res.code === 200 && res.data?.token) {
+      setClientToken(res.data.token);
+      setClientUser(username);
+      clientToken.value = res.data.token;
+      clientUsername.value = username;
+      return true;
+    }
+    throw new Error(res.message || "注册失败");
+  };
+
+  /** C 端退出：通知网关吊销会话（失败不阻断本地清理），不跳后台登录页 */
   const clientLogout = async () => {
+    try {
+      await clientHttp.post(`/api/logout`, {});
+    } catch {
+      // 会话已失效/网络异常时忽略，本地清理继续
+    }
     clearClientAuth();
     clientToken.value = null;
     clientUsername.value = null;
@@ -63,6 +99,8 @@ export function useClientAuth() {
     isClientLoggedIn,
     loginDialogVisible,
     clientLogin,
+    clientRegister,
+    fetchCaptcha,
     clientLogout,
     openLoginDialog,
     closeLoginDialog,

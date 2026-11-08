@@ -70,11 +70,19 @@ public class GameController {
     }
 
     /**
-     * 比赛详情（每节比分 + 双方球员数据，实时取外部数据源）
+     * 比赛详情（每节比分 + 双方球员数据，全部读库；详情由 syncGameDetailTask 定时同步）
      */
     @PostMapping("getGameDetail")
     public Mono<ResultVO<GetGameDetailRes>> getGameDetail(@RequestBody GetGameDetailReq req) {
         return gameService.getGameDetail(req);
+    }
+
+    /**
+     * 按比赛日回填比赛详情（美东日期，运维补齐历史数据用）
+     */
+    @PostMapping("syncGameDetailByDate")
+    public Mono<ResultVO<Void>> syncGameDetailByDate(@RequestBody SyncGamesByDateReq req) {
+        return gameService.syncGameDetailByDate(req);
     }
 
     /**

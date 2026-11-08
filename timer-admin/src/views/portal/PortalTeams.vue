@@ -55,70 +55,27 @@
     </div>
 
     <el-empty v-if="!loading && !filteredTeams.length" description="暂无球队数据" />
-
-    <!-- 球队详情弹窗（登录后可见） -->
-    <el-dialog v-model="detailVisible" width="720px" align-center class="team-detail-dialog">
-      <template #header>
-        <div class="detail-title">
-          <span class="name">{{ currentTeam ? currentTeam.name : "球队详情" }}</span>
-          <span class="badge" v-if="currentTeam?.key">{{ currentTeam.key }}</span>
-        </div>
-      </template>
-      <div v-loading="detailLoading" class="detail-body">
-        <div class="detail-layout" v-if="currentTeam">
-          <div class="detail-logo" v-if="logoUrl(currentTeam)">
-            <img :src="logoUrl(currentTeam)" alt="team" @error="onImgError" />
-          </div>
-          <el-descriptions :column="2" border class="detail-desc">
-            <el-descriptions-item label="城市">{{ currentTeam.city || "-" }}</el-descriptions-item>
-            <el-descriptions-item label="缩写">{{ currentTeam.key || "-" }}</el-descriptions-item>
-            <el-descriptions-item label="分区">{{ confLabel(currentTeam.conference) }}</el-descriptions-item>
-            <el-descriptions-item label="赛区">{{ currentTeam.division || "-" }}</el-descriptions-item>
-            <el-descriptions-item label="主教练">{{ currentTeam.headCoach || "-" }}</el-descriptions-item>
-            <el-descriptions-item label="状态">{{ currentTeam.active ? "活跃" : "停用" }}</el-descriptions-item>
-            <el-descriptions-item label="主色">
-              <span class="color-chip">
-                <i class="dot" :style="{ background: `#${currentTeam.primaryColor}` }"></i>
-                #{{ currentTeam.primaryColor || "-" }}
-              </span>
-            </el-descriptions-item>
-            <el-descriptions-item label="副色">
-              <span class="color-chip">
-                <i class="dot" :style="{ background: `#${currentTeam.secondaryColor}` }"></i>
-                #{{ currentTeam.secondaryColor || "-" }}
-              </span>
-            </el-descriptions-item>
-          </el-descriptions>
-        </div>
-      </div>
-      <template #footer>
-        <el-button @click="detailVisible = false">关闭</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from "vue";
+import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import {
   getTeamPage,
-  getTeamDetail,
   getMySocial,
   joinCommunity,
   leaveCommunity,
 } from "@/api/portal";
 import { useClientAuth } from "@/composables/useClientAuth";
 
+const router = useRouter();
 const { isClientLoggedIn, openLoginDialog } = useClientAuth();
 
 const teams = ref<any[]>([]);
 const loading = ref(false);
 const confFilter = ref("");
-
-const detailVisible = ref(false);
-const detailLoading = ref(false);
-const currentTeam = ref<any>(null);
 
 const pendingTeamId = ref<number | null>(null);
 const myCommunityIds = ref<number[]>([]);
@@ -166,24 +123,9 @@ const fetchTeams = async () => {
   }
 };
 
-/** 打开球队详情（调详情接口，需登录） */
-const openDetail = async (teamId: number) => {
-  detailVisible.value = true;
-  detailLoading.value = true;
-  currentTeam.value = null;
-  try {
-    const res = await getTeamDetail({ teamId });
-    if (res.code === 200) {
-      currentTeam.value = res.data?.team || null;
-    } else {
-      ElMessage.error(res.message || "获取球队详情失败");
-    }
-  } catch (error) {
-    ElMessage.error("获取球队详情失败");
-    console.error(error);
-  } finally {
-    detailLoading.value = false;
-  }
+/** 打开球队详情页（需登录） */
+const goTeamDetail = (teamId: number | string) => {
+  router.push({ name: "PortalTeamDetail", params: { teamId: String(teamId) } });
 };
 
 /** 卡片点击：详情门控——未登录先提示登录 */
@@ -194,7 +136,7 @@ const handleCardClick = (t: any) => {
     openLoginDialog();
     return;
   }
-  openDetail(t.teamId);
+  goTeamDetail(t.teamId);
 };
 
 const isCommunityJoined = (teamId: number | string) =>
@@ -260,7 +202,7 @@ watch(isClientLoggedIn, async (loggedIn) => {
   if (pendingTeamId.value !== null) {
     const id = pendingTeamId.value;
     pendingTeamId.value = null;
-    openDetail(id);
+    goTeamDetail(id);
   }
 });
 
@@ -435,70 +377,6 @@ onMounted(() => {
   cursor: default;
 }
 
-/* 详情弹窗 */
-.detail-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.detail-title .name {
-  font-size: 18px;
-  font-weight: 700;
-  color: #1e293b;
-}
-
-.detail-title .badge {
-  font-size: 12px;
-  font-weight: 600;
-  color: #ea580c;
-  background: rgba(249, 115, 22, 0.12);
-  border-radius: 20px;
-  padding: 3px 10px;
-}
-
-.detail-body {
-  min-height: 160px;
-}
-
-.detail-layout {
-  display: flex;
-  gap: 18px;
-  align-items: flex-start;
-}
-
-.detail-logo {
-  flex-shrink: 0;
-  width: 130px;
-  padding: 12px;
-  background: #f8fafc;
-  border-radius: 12px;
-  border: 1px solid #e2e8f0;
-}
-
-.detail-logo img {
-  width: 100%;
-  display: block;
-}
-
-.detail-desc {
-  flex: 1;
-}
-
-.color-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.color-chip .dot {
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-  border: 1px solid #e2e8f0;
-  display: inline-block;
-}
-
 /* 响应式 */
 @media (max-width: 1100px) {
   .team-grid {
@@ -509,9 +387,6 @@ onMounted(() => {
 @media (max-width: 900px) {
   .team-grid {
     grid-template-columns: repeat(2, 1fr);
-  }
-  .detail-layout {
-    flex-direction: column;
   }
 }
 </style>

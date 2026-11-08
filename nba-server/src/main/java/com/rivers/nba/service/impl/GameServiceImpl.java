@@ -12,18 +12,16 @@ import com.rivers.nba.GetGameDetailReq;
 import com.rivers.nba.GetGameDetailRes;
 import com.rivers.nba.GetGamesReq;
 import com.rivers.nba.GetGamesRes;
-import com.rivers.nba.PeriodScore;
-import com.rivers.nba.PlayerGameStatLine;
 import com.rivers.nba.ScoreReportReq;
 import com.rivers.nba.SyncGamesByDateReq;
 import com.rivers.nba.SyncGamesBySeasonReq;
-import com.rivers.nba.TeamBoxScore;
 import com.rivers.nba.client.EspnScoreboardClient;
 import com.rivers.nba.client.EspnScoreboardClient.EspnGame;
-import com.rivers.nba.client.EspnScoreboardClient.EspnGameDetail;
-import com.rivers.nba.client.EspnScoreboardClient.EspnTeamBox;
 import com.rivers.nba.entity.Game;
+import com.rivers.nba.job.GameDetailSyncJob;
+import com.rivers.nba.repository.GameDetailRepository;
 import com.rivers.nba.repository.GameRepository;
+import com.rivers.nba.service.GameDetailCodec;
 import com.rivers.nba.service.IGameService;
 import com.rivers.nba.service.ScorePushService;
 import lombok.extern.slf4j.Slf4j;
@@ -40,6 +38,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -90,15 +89,22 @@ public class GameServiceImpl implements IGameService {
 
     private final GameRepository gameRepository;
 
+    private final GameDetailRepository gameDetailRepository;
+
+    private final GameDetailSyncJob gameDetailSyncJob;
+
     private final ScorePushService scorePushService;
 
     private final WebClientUtil webClientUtil;
 
     private final EspnScoreboardClient espnScoreboardClient;
 
-    public GameServiceImpl(GameRepository gameRepository, ScorePushService scorePushService,
+    public GameServiceImpl(GameRepository gameRepository, GameDetailRepository gameDetailRepository,
+                           GameDetailSyncJob gameDetailSyncJob, ScorePushService scorePushService,
                            WebClientUtil webClientUtil, EspnScoreboardClient espnScoreboardClient) {
         this.gameRepository = gameRepository;
+        this.gameDetailRepository = gameDetailRepository;
+        this.gameDetailSyncJob = gameDetailSyncJob;
         this.scorePushService = scorePushService;
         this.webClientUtil = webClientUtil;
         this.espnScoreboardClient = espnScoreboardClient;
@@ -188,9 +194,6 @@ public class GameServiceImpl implements IGameService {
         List<Game> parsed = Optional.ofNullable(result)
                 .map(i -> JSON.parseArray(i, Game.class))
                 .orElse(List.of());
-        if (parsed == null) {
-            return List.of();
-        }
         return parsed.stream()
                 .map(g -> {
                     Game game = new Game();
@@ -342,74 +345,32 @@ public class GameServiceImpl implements IGameService {
     }
 
     /**
-     * 比赛详情：基础信息取库内（任何比赛都可打开页面），每节比分与球员数据实时取 ESPN；
-     * 无比赛日或未匹配到 ESPN 比赛（如全明星赛）时仅返回基础信息
+     * 比赛详情：基础信息与每节比分/球员数据全部读库（详情由 syncGameDetailTask 定时同步入库），
+     * 不再实时请求外部数据源；详情尚未同步时仅返回基础信息
      */
     @Override
     public Mono<ResultVO<GetGameDetailRes>> getGameDetail(GetGameDetailReq req) {
         int gameId = req.getGameId();
         return gameRepository.findByGameId(gameId)
-                .flatMap(game -> loadGameDetail(game)
-                        .map(detail -> ResultVO.ok(GetGameDetailRes.newBuilder().setDetail(detail).build())))
+                .flatMap(game -> gameDetailRepository.findByGameId(gameId)
+                        .map(detail -> GameDetailCodec.toProto(toGameInfo(game), detail.getDetailJson()))
+                        .defaultIfEmpty(GameDetail.newBuilder().setGame(toGameInfo(game)).build()))
+                .map(detail -> ResultVO.ok(GetGameDetailRes.newBuilder().setDetail(detail).build()))
                 .switchIfEmpty(Mono.just(ResultVO.<GetGameDetailRes>fail("比赛不存在: " + gameId)));
     }
 
-    private Mono<GameDetail> loadGameDetail(Game game) {
-        GameInfo info = toGameInfo(game);
-        if (game.getDay() == null) {
-            return Mono.just(GameDetail.newBuilder().setGame(info).build());
-        }
-        return espnScoreboardClient.fetchGameDetail(game.getDay().toLocalDate(),
-                        game.getAwayTeam(), game.getHomeTeam())
-                .map(detail -> buildGameDetail(game, info, detail))
-                .defaultIfEmpty(GameDetail.newBuilder().setGame(info).build());
-    }
-
     /**
-     * 组装详情：每节比分加总节数对齐（缺项补 0），球员数据表按归一后的缩写归属主客队
+     * 按比赛日回填详情（美东日期）：运维手动补齐历史比赛详情用
      */
-    private static GameDetail buildGameDetail(Game game, GameInfo info, EspnGameDetail detail) {
-        GameDetail.Builder builder = GameDetail.newBuilder().setGame(info);
-        builder.addAllPeriods(buildPeriods(detail.game()));
-        for (EspnTeamBox box : detail.boxes()) {
-            TeamBoxScore boxScore = toTeamBoxScore(box);
-            if (box.team().equals(game.getAwayTeam())) {
-                builder.setAwayBox(boxScore);
-            } else if (box.team().equals(game.getHomeTeam())) {
-                builder.setHomeBox(boxScore);
-            }
+    @Override
+    public Mono<ResultVO<Void>> syncGameDetailByDate(SyncGamesByDateReq req) {
+        LocalDate day;
+        try {
+            day = LocalDate.parse(req.getDate());
+        } catch (DateTimeParseException e) {
+            return Mono.just(ResultVO.fail("日期格式应为 yyyy-MM-dd"));
         }
-        return builder.build();
-    }
-
-    private static List<PeriodScore> buildPeriods(EspnGame espnGame) {
-        List<Integer> away = espnGame.awayPeriods();
-        List<Integer> home = espnGame.homePeriods();
-        int size = Math.max(away.size(), home.size());
-        List<PeriodScore> periods = new ArrayList<>(size);
-        for (int i = 0; i < size; i++) {
-            periods.add(PeriodScore.newBuilder()
-                    .setPeriod(i + 1)
-                    .setAwayScore(i < away.size() ? away.get(i) : 0)
-                    .setHomeScore(i < home.size() ? home.get(i) : 0)
-                    .build());
-        }
-        return periods;
-    }
-
-    private static TeamBoxScore toTeamBoxScore(EspnTeamBox box) {
-        return TeamBoxScore.newBuilder()
-                .setTeam(box.team())
-                .addAllColumns(box.columns())
-                .addAllPlayers(box.players().stream()
-                        .map(line -> PlayerGameStatLine.newBuilder()
-                                .setName(line.name())
-                                .setStarter(line.starter())
-                                .setPlayed(line.played())
-                                .addAllStats(line.stats())
-                                .build())
-                        .toList())
-                .build();
+        return gameDetailSyncJob.syncDates(List.of(day)).map(count -> ResultVO.<Void>ok());
     }
 
     /**

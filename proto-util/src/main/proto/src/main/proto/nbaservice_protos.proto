@@ -197,12 +197,25 @@ message PeriodScore {
     int32 awayScore = 2;
     int32 homeScore = 3;
 }
+//单次投篮点（坐标单位英尺：x 为场地宽度 0~50，y 为距底线深度，篮筐位于 (25, 5.25)；value 为出手分值 2/3）
+message PlayerShot {
+    int32 period = 1;
+    string clock = 2;
+    int32 x = 3;
+    int32 y = 4;
+    bool made = 5;
+    int32 value = 6;
+    string shotType = 7;
+    string text = 8;
+}
 //球员单场数据行（stats 与所属 TeamBoxScore.columns 按位对齐）
 message PlayerGameStatLine {
     string name = 1;
     bool starter = 2;
     bool played = 3;
     repeated string stats = 4;
+    string athleteId = 5;
+    repeated PlayerShot shots = 6;
 }
 //球队单场数据表（columns 为数据源表头，前端按列动态渲染）
 message TeamBoxScore {
@@ -210,7 +223,7 @@ message TeamBoxScore {
     repeated string columns = 2;
     repeated PlayerGameStatLine players = 3;
 }
-//比赛详情（详情数据实时取外部数据源，无对应数据时仅返回基础比赛信息）
+//比赛详情（详情数据来自定时同步入库的缓存，无对应数据时仅返回基础比赛信息）
 message GameDetail {
     GameInfo game = 1;
     repeated PeriodScore periods = 2;
@@ -568,4 +581,48 @@ message GetDailyLeadersRes {
     string date = 1;
     repeated DailyLeaderInfo leaders = 2;
     repeated DailyTeamLeaderInfo teams = 3;
+}
+
+//球队赛季数据统计行（value 为当前展示口径数值，total 为总计，percentage 表示命中率）
+message TeamStatLine {
+    string key = 1;
+    string label = 2;
+    double value = 3;
+    int32 rank = 4;
+    double leagueAvg = 5;
+    bool percentage = 6;
+    double total = 7;
+    //联盟最高值（与当前口径一致：场均或命中率），用于柱状图比例
+    double leagueMax = 8;
+    //联盟总计最高值（总计模式柱状图比例）
+    double leagueMaxTotal = 9;
+}
+
+message GetTeamSeasonStatsReq {
+    int32 teamId = 1;
+    int32 season = 2;
+}
+
+message GetTeamSeasonStatsRes {
+    int32 season = 1;
+    string team = 2;
+    int32 games = 3;
+    repeated TeamStatLine lines = 4;
+    repeated TeamLeaderGroup leaders = 5;
+}
+
+message TeamLeaderPlayer {
+    int64 playerId = 1;
+    string name = 2;
+    string position = 3;
+    int32 games = 4;
+    double value = 5;
+    string photoUrl = 6;
+    int32 rank = 7;
+}
+
+message TeamLeaderGroup {
+    string statType = 1;
+    string label = 2;
+    repeated TeamLeaderPlayer players = 3;
 }

@@ -47,9 +47,14 @@ public interface IGameService {
     Mono<ResultVO<GetGameCalendarRes>> getGameCalendar(GetGameCalendarReq req);
 
     /**
-     * 查询比赛详情（基础信息取库内，每节比分与球员数据实时取外部数据源）
+     * 查询比赛详情（全部读库：详情由定时任务同步入库）
      */
     Mono<ResultVO<GetGameDetailRes>> getGameDetail(GetGameDetailReq req);
+
+    /**
+     * 按比赛日回填比赛详情（美东日期）
+     */
+    Mono<ResultVO<Void>> syncGameDetailByDate(SyncGamesByDateReq req);
 
     /**
      * 比分变动上报（更新本地比分并实时广播 SSE 事件）

@@ -2,6 +2,38 @@ import clientHttp from "@/services/clientHttp";
 
 const API_PREFIX = "/api/nba-server";
 const MOMENT_PREFIX = "/api/moment-server";
+const USER_PREFIX = "/api/user-server";
+
+/**
+ * 当前门户用户资料（个人主页，需登录）
+ */
+export async function getPortalProfile() {
+  return clientHttp
+    .get(`${USER_PREFIX}/portal/me`)
+    .then((res) => res.data);
+}
+
+/**
+ * 发现用户（需登录，排除自己与禁用账号）
+ */
+export async function discoverPortalUsers(data: {
+  currentPage: number;
+  pageSize: number;
+  keyword?: string;
+}) {
+  return clientHttp
+    .post(`${USER_PREFIX}/portal/discover`, data)
+    .then((res) => res.data);
+}
+
+/**
+ * 选择球衣号码（0-99，需登录）
+ */
+export async function updatePortalJersey(jerseyNumber: number) {
+  return clientHttp
+    .post(`${USER_PREFIX}/portal/jersey`, { jerseyNumber })
+    .then((res) => res.data);
+}
 
 /**
  * 球员分页查询（公开）
@@ -133,6 +165,15 @@ export async function getPlayerSeasonStats(data: { playerId: number }) {
 export async function getTeamDetail(data: any) {
   return clientHttp
     .post(`${API_PREFIX}/team/getTeamDetail`, data)
+    .then((res) => res.data);
+}
+
+/**
+ * 球队赛季数据（场均/总计 + 联盟排名）
+ */
+export async function getTeamSeasonStats(data: { teamId: number; season: number }) {
+  return clientHttp
+    .post(`${API_PREFIX}/team/getTeamSeasonStats`, data)
     .then((res) => res.data);
 }
 

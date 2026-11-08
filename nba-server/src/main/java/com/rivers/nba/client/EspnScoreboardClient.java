@@ -97,6 +97,18 @@ public class EspnScoreboardClient {
     }
 
     /**
+     * 拉取指定美东比赛日全部比赛详情（含未开赛/进行中：一次计分板 + 逐场概要并发 8 路，
+     * 失败按空数据表返回，详情同步任务专用）
+     */
+    public Mono<List<EspnGameDetail>> fetchDayDetails(String etDate) {
+        return fetchGames(etDate)
+                .flatMapMany(Flux::fromIterable)
+                .filter(game -> StringUtils.isNotBlank(game.eventId()))
+                .flatMap(this::fetchSummary, 8)
+                .collectList();
+    }
+
+    /**
      * 拉取指定美东比赛日全部完赛比赛的球员数据表（概要接口逐场调用，并发 8 路；
      * 单场概要失败按空数据表返回，不阻断其余比赛）
      */
@@ -129,13 +141,13 @@ public class EspnScoreboardClient {
 
     private Mono<EspnGameDetail> fetchSummary(EspnGame game) {
         if (StringUtils.isBlank(game.eventId())) {
-            return Mono.just(new EspnGameDetail(game, List.of()));
+            return Mono.just(new EspnGameDetail(game, List.of(), List.of()));
         }
         return webClientUtil.get(SUMMARY_URL + game.eventId())
-                .map(json -> new EspnGameDetail(game, parseTeamBoxes(json)))
+                .map(json -> new EspnGameDetail(game, parseTeamBoxes(json), parseShots(json)))
                 .onErrorResume(e -> {
                     log.warn("ESPN 比赛概要拉取失败: event={}, error={}", game.eventId(), e.getMessage());
-                    return Mono.just(new EspnGameDetail(game, List.of()));
+                    return Mono.just(new EspnGameDetail(game, List.of(), List.of()));
                 });
     }
 
@@ -296,7 +308,63 @@ public class EspnScoreboardClient {
      * 解析概要接口的球员技术统计（boxscore.players 每队一项：表头 labels + 球员行 stats 按位对齐；
      * 队名缩写归一为库内体系；解析失败按空列表处理）
      */
-    private List<EspnTeamBox> parseTeamBoxes(String json) {
+    /**
+     * 解析投篮点（plays 中 shootingPlay 为 true 且带有效坐标的回合；罚球无坐标不纳入分布）。
+     * 坐标单位英尺：x 为场地宽度（0~50），y 为距底线深度，篮筐位于 (25, 5.25)；
+     * 出手球员取 participants 第一个运动员
+     */
+    private static List<EspnShot> parseShots(String json) {
+        JSONArray plays = Optional.ofNullable(JSON.parseObject(json))
+                .map(o -> o.getJSONArray("plays"))
+                .orElse(null);
+        if (plays == null) {
+            return List.of();
+        }
+        List<EspnShot> shots = new ArrayList<>();
+        for (int i = 0; i < plays.size(); i++) {
+            JSONObject play = plays.getJSONObject(i);
+            if (!play.getBooleanValue("shootingPlay") || play.getIntValue("pointsAttempted") == 1) {
+                continue;
+            }
+            JSONObject coordinate = play.getJSONObject("coordinate");
+            if (coordinate == null) {
+                continue;
+            }
+            int x = coordinate.getIntValue("x");
+            int y = coordinate.getIntValue("y");
+            // 无坐标回合用 Integer.MIN_VALUE 附近的哨兵值占位
+            if (x <= -1000 || y <= -1000) {
+                continue;
+            }
+            String athleteId = Optional.ofNullable(play.getJSONArray("participants"))
+                    .filter(list -> !list.isEmpty())
+                    .map(list -> list.getJSONObject(0))
+                    .map(participant -> participant.getJSONObject("athlete"))
+                    .map(athlete -> athlete.getString("id"))
+                    .orElse("");
+            if (StringUtils.isBlank(athleteId)) {
+                continue;
+            }
+            JSONObject type = play.getJSONObject("type");
+            shots.add(new EspnShot(athleteId,
+                    Optional.ofNullable(play.getJSONObject("period"))
+                            .map(period -> period.getIntValue("number"))
+                            .orElse(0),
+                    Optional.ofNullable(play.getJSONObject("clock"))
+                            .map(clock -> clock.getString("displayValue"))
+                            .orElse(""),
+                    x,
+                    y,
+                    play.getBooleanValue("scoringPlay"),
+                    // 投篮分值为出手分值（2/3）；miss 的 scoreValue 恒为 0，不能用它区分两分/三分
+                    play.getIntValue("pointsAttempted"),
+                    type == null ? "" : StringUtils.trimToEmpty(type.getString("text")),
+                    StringUtils.trimToEmpty(play.getString("text"))));
+        }
+        return shots;
+    }
+
+    private static List<EspnTeamBox> parseTeamBoxes(String json) {
         JSONArray players = Optional.ofNullable(JSON.parseObject(json))
                 .map(o -> o.getJSONObject("boxscore"))
                 .map(boxscore -> boxscore.getJSONArray("players"))
@@ -345,7 +413,8 @@ public class EspnScoreboardClient {
         List<EspnPlayerLine> lines = new ArrayList<>(athletes.size());
         for (int i = 0; i < athletes.size(); i++) {
             JSONObject athlete = athletes.getJSONObject(i);
-            String name = Optional.ofNullable(athlete.getJSONObject("athlete"))
+            JSONObject athleteJson = athlete.getJSONObject("athlete");
+            String name = Optional.ofNullable(athleteJson)
                     .map(a -> a.getString("displayName"))
                     .orElse(null);
             if (StringUtils.isBlank(name)) {
@@ -358,7 +427,9 @@ public class EspnScoreboardClient {
                     stats.add(StringUtils.trimToEmpty(values.getString(j)));
                 }
             }
-            lines.add(new EspnPlayerLine(name,
+            lines.add(new EspnPlayerLine(
+                    Optional.ofNullable(athleteJson).map(a -> a.getString("id")).orElse(""),
+                    name,
                     athlete.getBooleanValue("starter"),
                     !athlete.getBooleanValue("didNotPlay"),
                     stats));
@@ -427,9 +498,10 @@ public class EspnScoreboardClient {
     }
 
     /**
-     * ESPN 单场比赛详情（game 为计分板条目，boxes 为双方球员数据表，概要拉取失败时为空列表）
+     * ESPN 单场比赛详情（game 为计分板条目，boxes 为双方球员数据表，shots 为投篮分布，
+     * 概要拉取失败时均为空列表）
      */
-    public record EspnGameDetail(EspnGame game, List<EspnTeamBox> boxes) {
+    public record EspnGameDetail(EspnGame game, List<EspnTeamBox> boxes, List<EspnShot> shots) {
     }
 
     /**
@@ -439,8 +511,15 @@ public class EspnScoreboardClient {
     }
 
     /**
-     * 球员单场数据行（played 为未 DNP；stats 为原始字符串，如 "4-8" 命中率格式）
+     * 球员单场数据行（id 为 ESPN 运动员 id，played 为未 DNP；stats 为原始字符串，如 "4-8" 命中率格式）
      */
-    public record EspnPlayerLine(String name, boolean starter, boolean played, List<String> stats) {
+    public record EspnPlayerLine(String id, String name, boolean starter, boolean played, List<String> stats) {
+    }
+
+    /**
+     * 单次投篮（坐标单位英尺：x 场地宽度 0~50，y 距底线深度；made 为是否命中，value 为出手分值 2/3）
+     */
+    public record EspnShot(String athleteId, int period, String clock, int x, int y,
+                           boolean made, int value, String shotType, String text) {
     }
 }

@@ -89,7 +89,13 @@
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="p in box.players" :key="p.name" :class="{ dnp: !p.played }">
+                <tr
+                  v-for="p in box.players"
+                  :key="p.name"
+                  class="player-row"
+                  :class="{ dnp: !p.played }"
+                  @click="openPlayer(box, p)"
+                >
                   <td class="col-player">
                     <span v-if="p.starter" class="starter-dot" title="首发"></span>
                     <span class="player-name">{{ p.name }}</span>
@@ -110,6 +116,89 @@
 
       <el-empty v-else-if="!loading" :description="errorMsg || '比赛不存在'" :image-size="80" />
     </div>
+
+    <!-- 球员本场详情 + 投篮分布 -->
+    <el-dialog
+      v-model="playerVisible"
+      :title="selected?.name || '球员详情'"
+      width="780px"
+      append-to-body
+      destroy-on-close
+      class="player-dialog"
+    >
+      <template v-if="selected">
+        <div class="player-head">
+          <div class="ph-main">
+            <span class="ph-name">{{ selected.name }}</span>
+            <span class="ph-team">{{ selected.team }}</span>
+            <span v-if="selected.starter" class="ph-starter">首发</span>
+          </div>
+          <div class="ph-summary">
+            <span>本场投篮 <b>{{ shotStats.made }}/{{ shotStats.attempts }}</b></span>
+            <span>命中率 <b>{{ shotStats.pct }}%</b></span>
+            <span>三分 <b>{{ shotStats.threeMade }}/{{ shotStats.threeAttempts }}</b></span>
+          </div>
+        </div>
+
+        <div class="ph-stats">
+          <div class="tbl-scroll">
+            <table class="stat-table">
+              <thead>
+                <tr>
+                  <th v-for="(c, i) in selected.columns" :key="i">{{ c }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td v-for="(c, i) in selected.columns" :key="i">{{ statCell(selected, i) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="shot-wrap">
+          <div class="shot-toolbar">
+            <span class="shot-title">投篮分布</span>
+            <el-radio-group v-model="shotFilter" size="small">
+              <el-radio-button value="all">全部</el-radio-button>
+              <el-radio-button value="made">命中</el-radio-button>
+              <el-radio-button value="miss">未中</el-radio-button>
+            </el-radio-group>
+            <span class="shot-legend">
+              <i class="legend-dot made"></i>命中
+              <i class="legend-dot miss"></i>未中
+            </span>
+          </div>
+          <svg class="shot-court" viewBox="0 0 500 470" role="img" aria-label="投篮分布图">
+            <rect x="0" y="0" width="500" height="470" class="court-bg" />
+            <g class="court-lines">
+              <rect x="0" y="0" width="500" height="470" />
+              <rect x="170" y="280" width="160" height="190" />
+              <circle cx="250" cy="280" r="60" class="dashed" />
+              <line x1="220" y1="430" x2="280" y2="430" />
+              <circle cx="250" cy="417.5" r="7.5" />
+              <path d="M 210 417.5 A 40 40 0 0 1 290 417.5" />
+              <line x1="30" y1="470" x2="30" y2="328" />
+              <line x1="470" y1="470" x2="470" y2="328" />
+              <path d="M 30 328 A 237.5 237.5 0 0 1 470 328" />
+              <line x1="0" y1="470" x2="500" y2="470" />
+            </g>
+            <g
+              v-for="(s, i) in visibleShots"
+              :key="i"
+              :transform="`translate(${courtX(s.x)},${courtY(s.y)})`"
+            >
+              <circle r="7" :class="s.made ? 'shot-made' : 'shot-miss'" />
+              <path v-if="!s.made" d="M-3.5,-3.5 L3.5,3.5 M3.5,-3.5 L-3.5,3.5" class="shot-cross" />
+              <title>{{ shotTitle(s) }}</title>
+            </g>
+          </svg>
+          <el-empty v-if="!visibleShots.length" description="暂无投篮数据" :image-size="60" />
+        </div>
+      </template>
+      <el-empty v-else description="暂无投篮数据" :image-size="60" />
+    </el-dialog>
   </div>
 </template>
 
@@ -178,6 +267,46 @@ const statCell = (p: any, index: number | string) => {
   if (!p.played) return "-";
   return p.stats?.[Number(index)] ?? "-";
 };
+
+/* 球员弹窗与投篮分布 */
+const playerVisible = ref(false);
+const selected = ref<any>(null);
+const shotFilter = ref<"all" | "made" | "miss">("all");
+
+const openPlayer = (box: any, p: any) => {
+  selected.value = { ...p, team: box.team, columns: box.columns || [] };
+  shotFilter.value = "all";
+  playerVisible.value = true;
+};
+
+const visibleShots = computed(() => {
+  const shots: any[] = selected.value?.shots || [];
+  if (shotFilter.value === "made") return shots.filter((s: any) => s.made);
+  if (shotFilter.value === "miss") return shots.filter((s: any) => !s.made);
+  return shots;
+});
+
+const shotStats = computed(() => {
+  const shots: any[] = selected.value?.shots || [];
+  const attempts = shots.length;
+  const made = shots.filter((s: any) => s.made).length;
+  const threes = shots.filter((s: any) => Number(s.value) === 3);
+  const threeMade = threes.filter((s: any) => s.made).length;
+  return {
+    attempts,
+    made,
+    pct: attempts ? Math.round((made / attempts) * 100) : 0,
+    threeAttempts: threes.length,
+    threeMade,
+  };
+});
+
+/* ESPN 投篮坐标（英尺）：x 0~50 为场地宽度、y 为距底线深度，图上 y 轴翻转并裁到半场 */
+const courtX = (x: number) => Math.min(50, Math.max(0, Number(x) || 0)) * 10;
+const courtY = (y: number) => 470 - Math.min(47, Math.max(0, Number(y) || 0)) * 10;
+
+const shotTitle = (s: any) =>
+  `${s.made ? "命中" : "未中"} · ${s.type || "投篮"}${s.clock ? " · " + s.clock : ""}${s.text ? "\n" + s.text : ""}`;
 
 const formatClock = (dt: string) => {
   if (!dt) return "-";
@@ -252,9 +381,27 @@ const handleScoreUpdate = (e: MessageEvent) => {
   }
 };
 
+/* 详情实时推送：后台定时同步每节比分与球员数据后直接下发，按 gameId 匹配后原地渲染 */
+const handleDetailUpdate = (e: MessageEvent) => {
+  let data: any;
+  try {
+    data = JSON.parse(e.data);
+  } catch (error) {
+    console.error("解析详情推送失败:", error);
+    return;
+  }
+  if (data.gameId !== gameId || !data.detail) {
+    return;
+  }
+  periods.value = data.detail.periods || [];
+  awayBox.value = data.detail.awayBox || {};
+  homeBox.value = data.detail.homeBox || {};
+};
+
 const connectScoreStream = () => {
   scoreSource = openScoreStream();
   scoreSource.addEventListener("scoreUpdate", handleScoreUpdate as EventListener);
+  scoreSource.addEventListener("gameDetailUpdate", handleDetailUpdate as EventListener);
   scoreSource.onerror = () => {
     scoreSource?.close();
     scoreSource = null;
@@ -539,6 +686,155 @@ onBeforeUnmount(() => {
   vertical-align: middle;
 }
 
+/* 球员行可点击查看详情 */
+.player-row {
+  cursor: pointer;
+}
+
+/* 球员弹窗 */
+.player-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.ph-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ph-name {
+  font-size: 18px;
+  font-weight: 800;
+  color: #f1f5f9;
+}
+
+.ph-team {
+  font-size: 12px;
+  color: #fb923c;
+  border: 1px solid rgba(249, 115, 22, 0.45);
+  border-radius: 10px;
+  padding: 1px 8px;
+}
+
+.ph-starter {
+  font-size: 11px;
+  font-weight: 700;
+  color: #0f172a;
+  background: #fb923c;
+  border-radius: 10px;
+  padding: 1px 8px;
+}
+
+.ph-summary {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #94a3b8;
+}
+
+.ph-summary b {
+  color: #e2e8f0;
+}
+
+.ph-stats {
+  margin-bottom: 14px;
+}
+
+.shot-wrap {
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.shot-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.shot-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+
+.shot-legend {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.legend-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.legend-dot.made {
+  background: #fb923c;
+}
+
+.legend-dot.miss {
+  border: 1.5px solid #64748b;
+}
+
+.shot-court {
+  width: 100%;
+  max-width: 520px;
+  display: block;
+  margin: 0 auto;
+}
+
+.court-bg {
+  fill: #111c2e;
+}
+
+.court-lines rect,
+.court-lines line,
+.court-lines circle,
+.court-lines path {
+  fill: none;
+  stroke: rgba(148, 163, 184, 0.45);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.court-lines .dashed {
+  stroke-dasharray: 5 5;
+}
+
+.shot-made {
+  fill: #fb923c;
+  fill-opacity: 0.9;
+  stroke: #fed7aa;
+  stroke-width: 1.5;
+}
+
+.shot-miss {
+  fill: rgba(30, 41, 59, 0.6);
+  stroke: #94a3b8;
+  stroke-width: 1.5;
+}
+
+.shot-cross {
+  stroke: #cbd5e1;
+  stroke-width: 1.5;
+  fill: none;
+}
+
 /* 响应式 */
 @media (max-width: 900px) {
   .scoreboard {
@@ -557,5 +853,27 @@ onBeforeUnmount(() => {
   .card {
     padding: 14px 12px;
   }
+}
+</style>
+
+<style>
+/* 弹窗被 teleport 到 body，主题样式需全局生效 */
+.player-dialog {
+  background: #0f172a;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+}
+
+.player-dialog .el-dialog__title {
+  color: #f1f5f9;
+  font-weight: 700;
+}
+
+.player-dialog .el-dialog__headerbtn .el-dialog__close {
+  color: #94a3b8;
+}
+
+.player-dialog .el-dialog__body {
+  padding-top: 6px;
 }
 </style>
