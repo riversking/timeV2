@@ -23,7 +23,8 @@ public interface GameRepository extends ReactiveCrudRepository<Game, Long> {
             SELECT * FROM game WHERE is_deleted = 0
             AND (:teamId = 0 OR away_team_id = :teamId OR home_team_id = :teamId)
             AND (:season = 0 OR season = :season)
-            AND (:date = '' OR DATE_FORMAT(DATE_ADD(day, INTERVAL 1 DAY), '%Y-%m-%d') = :date)
+            AND (:date = '' OR (day >= DATE_SUB(STR_TO_DATE(:date, '%Y-%m-%d'), INTERVAL 1 DAY)
+                AND day < STR_TO_DATE(:date, '%Y-%m-%d')))
             ORDER BY day ASC, id ASC LIMIT :limit OFFSET :offset
             """)
     Flux<Game> pageByFilter(int teamId, int season, String date, int limit, long offset);
@@ -32,7 +33,8 @@ public interface GameRepository extends ReactiveCrudRepository<Game, Long> {
             SELECT COUNT(*) FROM game WHERE is_deleted = 0
             AND (:teamId = 0 OR away_team_id = :teamId OR home_team_id = :teamId)
             AND (:season = 0 OR season = :season)
-            AND (:date = '' OR DATE_FORMAT(DATE_ADD(day, INTERVAL 1 DAY), '%Y-%m-%d') = :date)
+            AND (:date = '' OR (day >= DATE_SUB(STR_TO_DATE(:date, '%Y-%m-%d'), INTERVAL 1 DAY)
+                AND day < STR_TO_DATE(:date, '%Y-%m-%d')))
             """)
     Mono<Long> countByFilter(int teamId, int season, String date);
 
@@ -45,10 +47,11 @@ public interface GameRepository extends ReactiveCrudRepository<Game, Long> {
             AND (:teamId = 0 OR away_team_id = :teamId OR home_team_id = :teamId)
             AND (:season = 0 OR season = :season)
             AND (
-              (:cursorId = 0 AND DATE_FORMAT(DATE_ADD(day, INTERVAL 1 DAY), '%Y-%m-%d') >= :anchorDay)
+              (:cursorId = 0 AND day >= DATE_SUB(STR_TO_DATE(:anchorDay, '%Y-%m-%d'), INTERVAL 1 DAY))
               OR (:cursorId > 0 AND (
-                DATE_FORMAT(DATE_ADD(day, INTERVAL 1 DAY), '%Y-%m-%d') > :cursorDay
-                OR (DATE_FORMAT(DATE_ADD(day, INTERVAL 1 DAY), '%Y-%m-%d') = :cursorDay AND id > :cursorId)
+                day >= STR_TO_DATE(:cursorDay, '%Y-%m-%d')
+                OR (day >= DATE_SUB(STR_TO_DATE(:cursorDay, '%Y-%m-%d'), INTERVAL 1 DAY)
+                    AND day < STR_TO_DATE(:cursorDay, '%Y-%m-%d') AND id > :cursorId)
               ))
             )
             ORDER BY day ASC, id ASC LIMIT :limit
@@ -64,10 +67,11 @@ public interface GameRepository extends ReactiveCrudRepository<Game, Long> {
             AND (:teamId = 0 OR away_team_id = :teamId OR home_team_id = :teamId)
             AND (:season = 0 OR season = :season)
             AND (
-              (:cursorId = 0 AND DATE_FORMAT(DATE_ADD(day, INTERVAL 1 DAY), '%Y-%m-%d') < :anchorDay)
+              (:cursorId = 0 AND day < DATE_SUB(STR_TO_DATE(:anchorDay, '%Y-%m-%d'), INTERVAL 1 DAY))
               OR (:cursorId > 0 AND (
-                DATE_FORMAT(DATE_ADD(day, INTERVAL 1 DAY), '%Y-%m-%d') < :cursorDay
-                OR (DATE_FORMAT(DATE_ADD(day, INTERVAL 1 DAY), '%Y-%m-%d') = :cursorDay AND id < :cursorId)
+                day < DATE_SUB(STR_TO_DATE(:cursorDay, '%Y-%m-%d'), INTERVAL 1 DAY)
+                OR (day >= DATE_SUB(STR_TO_DATE(:cursorDay, '%Y-%m-%d'), INTERVAL 1 DAY)
+                    AND day < STR_TO_DATE(:cursorDay, '%Y-%m-%d') AND id < :cursorId)
               ))
             )
             ORDER BY day DESC, id DESC LIMIT :limit
@@ -85,12 +89,15 @@ public interface GameRepository extends ReactiveCrudRepository<Game, Long> {
     @Query("SELECT * FROM game WHERE is_deleted = 0 AND game_id = :gameId LIMIT 1")
     Mono<Game> findByGameId(int gameId);
 
+    Flux<Game> findByGameIdIn(java.util.Collection<Integer> gameIds);
+
     /**
      * 指定美东比赛日的未结束比赛（比分监控专用：监控按美国东部日期拉取数据源，date 为美东比赛日）
      */
     @Query("""
             SELECT * FROM game WHERE is_deleted = 0 AND is_closed = 0
-            AND DATE(day) = :date
+            AND day >= STR_TO_DATE(:date, '%Y-%m-%d')
+            AND day < DATE_ADD(STR_TO_DATE(:date, '%Y-%m-%d'), INTERVAL 1 DAY)
             ORDER BY day ASC, id ASC
             """)
     Flux<Game> findActiveByDay(String date);
@@ -100,7 +107,8 @@ public interface GameRepository extends ReactiveCrudRepository<Game, Long> {
      */
     @Query("""
             SELECT * FROM game WHERE is_deleted = 0
-            AND DATE(day) = :date
+            AND day >= STR_TO_DATE(:date, '%Y-%m-%d')
+            AND day < DATE_ADD(STR_TO_DATE(:date, '%Y-%m-%d'), INTERVAL 1 DAY)
             ORDER BY day ASC, id ASC
             """)
     Flux<Game> findByDay(String date);
@@ -112,14 +120,19 @@ public interface GameRepository extends ReactiveCrudRepository<Game, Long> {
     @Modifying
     @Query("""
             UPDATE game SET away_team_score = :awayTeamScore, home_team_score = :homeTeamScore,
-            status = :status, is_closed = :isClosed, updated = :updated, update_user = :updateUser
+            status = :status, period = :period, clock = :clock, status_detail = :statusDetail,
+            is_closed = :isClosed, updated = :updated, update_user = :updateUser
             WHERE is_deleted = 0 AND game_id = :gameId
             """)
-    Mono<Long> updateScore(int gameId, Integer awayTeamScore, Integer homeTeamScore, String status, boolean isClosed,
+    Mono<Long> updateScore(int gameId, Integer awayTeamScore, Integer homeTeamScore, String status,
+                           int period, String clock, String statusDetail, boolean isClosed,
                            LocalDateTime updated, String updateUser);
 
     @Query("""
-            SELECT * FROM game WHERE is_deleted = 0 AND DATE_FORMAT(DATE_ADD(day, INTERVAL 1 DAY), '%Y-%m') = :month
+            SELECT * FROM game WHERE is_deleted = 0
+            AND day >= DATE_SUB(STR_TO_DATE(CONCAT(:month, '-01'), '%Y-%m-%d'), INTERVAL 1 DAY)
+            AND day < DATE_SUB(DATE_ADD(STR_TO_DATE(CONCAT(:month, '-01'), '%Y-%m-%d'),
+                INTERVAL 1 MONTH), INTERVAL 1 DAY)
             AND (:season = 0 OR season = :season)
             AND (:teamId = 0 OR away_team_id = :teamId OR home_team_id = :teamId)
             ORDER BY day ASC, id ASC

@@ -27,6 +27,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.reactive.TransactionalOperator;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -135,13 +136,16 @@ public class RankingServiceImpl implements IRankingService {
 
     private final EspnScoreboardClient espnScoreboardClient;
 
+    private final TransactionalOperator transactionalOperator;
+
     public RankingServiceImpl(PlayerRepository playerRepository, TeamRepository teamRepository,
                               TeamStandingsRepository teamStandingsRepository,
                               PlayerSeasonStatsRepository playerSeasonStatsRepository,
                               PlayerSeasonHistoryRepository playerSeasonHistoryRepository,
                               ILeagueCompareService leagueCompareService,
                               EspnRankingClient espnRankingClient,
-                              EspnScoreboardClient espnScoreboardClient) {
+                              EspnScoreboardClient espnScoreboardClient,
+                              TransactionalOperator transactionalOperator) {
         this.playerRepository = playerRepository;
         this.teamRepository = teamRepository;
         this.teamStandingsRepository = teamStandingsRepository;
@@ -150,6 +154,7 @@ public class RankingServiceImpl implements IRankingService {
         this.leagueCompareService = leagueCompareService;
         this.espnRankingClient = espnRankingClient;
         this.espnScoreboardClient = espnScoreboardClient;
+        this.transactionalOperator = transactionalOperator;
     }
 
     @Override
@@ -816,29 +821,33 @@ public class RankingServiceImpl implements IRankingService {
     }
 
     /**
-     * 整季替换：先清理该赛季旧行再写入，避免数据源切换后旧球员 ID 残留
+     * 整季替换：先清理该赛季旧行再写入，避免数据源切换后旧球员 ID 残留；
+     * 删除与写入必须同一事务，任一写入失败回滚并保留旧数据
      */
     private Mono<Void> saveStandings(int season, List<StandingRow> rows) {
         if (rows.isEmpty()) {
             return Mono.empty();
         }
-        return teamStandingsRepository.deleteBySeason(season)
-                .thenMany(Flux.fromIterable(rows)
-                        .concatMap(row -> teamStandingsRepository.upsert(toStandingEntity(season, row))))
-                .then();
+        return transactionalOperator.transactional(
+                teamStandingsRepository.deleteBySeason(season)
+                        .thenMany(Flux.fromIterable(rows)
+                                .concatMap(row -> teamStandingsRepository.upsert(toStandingEntity(season, row))))
+                        .then());
     }
 
     /**
-     * 整季替换球员统计后重算该赛季的联盟对比（对比行随统计一起预计算落库）
+     * 整季替换球员统计后重算该赛季的联盟对比（对比行随统计一起预计算落库）；
+     * 统计删除/写入与对比重算同一事务，对比失败则整体回滚，避免统计与对比不一致
      */
     private Mono<Void> savePlayerStats(int season, List<PlayerStatRow> rows) {
         if (rows.isEmpty()) {
             return Mono.empty();
         }
-        return playerSeasonStatsRepository.deleteBySeason(season)
-                .thenMany(Flux.fromIterable(rows)
-                        .concatMap(row -> playerSeasonStatsRepository.upsert(toPlayerStatEntity(season, row))))
-                .then(leagueCompareService.rebuildSeason(season));
+        return transactionalOperator.transactional(
+                playerSeasonStatsRepository.deleteBySeason(season)
+                        .thenMany(Flux.fromIterable(rows)
+                                .concatMap(row -> playerSeasonStatsRepository.upsert(toPlayerStatEntity(season, row))))
+                        .then(leagueCompareService.rebuildSeasonStrict(season)));
     }
 
     /**

@@ -109,6 +109,22 @@ public class EspnScoreboardClient {
     }
 
     /**
+     * 只拉取指定比赛日中目标比赛的详情（一次计分板 + 仅对目标比赛并发拉概要）。
+     * 详情同步任务使用：避免为当天未开赛/已最终落库的比赛重复请求概要接口。
+     */
+    public Mono<List<EspnGameDetail>> fetchDetailsFor(String etDate, Set<String> matchKeys) {
+        if (matchKeys == null || matchKeys.isEmpty()) {
+            return Mono.just(List.of());
+        }
+        return fetchGames(etDate)
+                .flatMapMany(Flux::fromIterable)
+                .filter(game -> matchKeys.contains(game.matchKey()))
+                .filter(game -> StringUtils.isNotBlank(game.eventId()))
+                .flatMap(this::fetchSummary, 8)
+                .collectList();
+    }
+
+    /**
      * 拉取指定美东比赛日全部完赛比赛的球员数据表（概要接口逐场调用，并发 8 路；
      * 单场概要失败按空数据表返回，不阻断其余比赛）
      */
@@ -141,13 +157,14 @@ public class EspnScoreboardClient {
 
     private Mono<EspnGameDetail> fetchSummary(EspnGame game) {
         if (StringUtils.isBlank(game.eventId())) {
-            return Mono.just(new EspnGameDetail(game, List.of(), List.of()));
+            return Mono.just(new EspnGameDetail(game, List.of(), List.of(), List.of()));
         }
         return webClientUtil.get(SUMMARY_URL + game.eventId())
-                .map(json -> new EspnGameDetail(game, parseTeamBoxes(json), parseShots(json)))
+                .map(json -> new EspnGameDetail(game, parseTeamBoxes(json), parseShots(json),
+                        parseVideos(json)))
                 .onErrorResume(e -> {
                     log.warn("ESPN 比赛概要拉取失败: event={}, error={}", game.eventId(), e.getMessage());
-                    return Mono.just(new EspnGameDetail(game, List.of(), List.of()));
+                    return Mono.just(new EspnGameDetail(game, List.of(), List.of(), List.of()));
                 });
     }
 
@@ -213,7 +230,10 @@ public class EspnScoreboardClient {
                 status.completed(),
                 StringUtils.trimToEmpty(event.getString("id")),
                 away.periods(),
-                home.periods());
+                home.periods(),
+                status.detail(),
+                status.period(),
+                status.clock());
     }
 
     private static JSONObject firstCompetition(JSONObject event) {
@@ -257,16 +277,24 @@ public class EspnScoreboardClient {
     }
 
     private static EspnGameStatus parseStatus(JSONObject event) {
-        JSONObject type = Optional.ofNullable(event.getJSONObject("status"))
+        JSONObject statusNode = event.getJSONObject("status");
+        JSONObject type = Optional.ofNullable(statusNode)
                 .map(status -> status.getJSONObject("type"))
                 .orElse(null);
         if (type == null) {
-            return new EspnGameStatus("", "", false);
+            return new EspnGameStatus("", "", false, "", 0, "");
+        }
+        String detail = StringUtils.trimToEmpty(type.getString("shortDetail"));
+        if (detail.isEmpty()) {
+            detail = StringUtils.trimToEmpty(type.getString("detail"));
         }
         return new EspnGameStatus(
                 StringUtils.trimToEmpty(type.getString("state")),
                 StringUtils.trimToEmpty(type.getString("description")),
-                type.getBooleanValue("completed"));
+                type.getBooleanValue("completed"),
+                detail,
+                statusNode.getIntValue("period"),
+                StringUtils.trimToEmpty(statusNode.getString("displayClock")));
     }
 
     private static Integer scoreWhenAvailable(String score, boolean scoreAvailable) {
@@ -364,6 +392,42 @@ public class EspnScoreboardClient {
         return shots;
     }
 
+    /**
+     * 解析概要接口高光视频：仅保留可直链播放的 MP4，最多 8 条
+     */
+    private static List<EspnVideo> parseVideos(String json) {
+        JSONArray videos = Optional.ofNullable(JSON.parseObject(json))
+                .map(o -> o.getJSONArray("videos"))
+                .orElse(null);
+        if (videos == null) {
+            return List.of();
+        }
+        List<EspnVideo> result = new ArrayList<>(videos.size());
+        for (int i = 0; i < videos.size() && result.size() < 8; i++) {
+            JSONObject video = videos.getJSONObject(i);
+            JSONObject links = video.getJSONObject("links");
+            JSONObject source = links == null ? null : links.getJSONObject("source");
+            String mp4 = source == null ? "" : StringUtils.trimToEmpty(source.getString("href"));
+            if (mp4.isEmpty()) {
+                continue;
+            }
+            String webUrl = Optional.ofNullable(links.getJSONObject("web"))
+                    .map(web -> web.getString("href"))
+                    .map(StringUtils::trimToEmpty)
+                    .orElse("");
+            result.add(new EspnVideo(
+                    video.getLongValue("id"),
+                    StringUtils.trimToEmpty(video.getString("headline")),
+                    StringUtils.trimToEmpty(video.getString("description")),
+                    video.getIntValue("duration"),
+                    StringUtils.trimToEmpty(video.getString("thumbnail")),
+                    mp4,
+                    webUrl,
+                    StringUtils.trimToEmpty(video.getString("originalPublishDate"))));
+        }
+        return result;
+    }
+
     private static List<EspnTeamBox> parseTeamBoxes(String json) {
         JSONArray players = Optional.ofNullable(JSON.parseObject(json))
                 .map(o -> o.getJSONObject("boxscore"))
@@ -430,6 +494,12 @@ public class EspnScoreboardClient {
             lines.add(new EspnPlayerLine(
                     Optional.ofNullable(athleteJson).map(a -> a.getString("id")).orElse(""),
                     name,
+                    Optional.ofNullable(athleteJson).map(a -> a.getString("shortName")).orElse(""),
+                    Optional.ofNullable(athleteJson).map(a -> a.getString("jersey")).orElse(""),
+                    Optional.ofNullable(athleteJson)
+                            .map(a -> a.getJSONObject("headshot"))
+                            .map(h -> h.getString("href"))
+                            .orElse(""),
                     athlete.getBooleanValue("starter"),
                     !athlete.getBooleanValue("didNotPlay"),
                     stats));
@@ -486,7 +556,15 @@ public class EspnScoreboardClient {
     /**
      * ESPN 比赛状态（字段缺失时为空串，completed 缺失时为 false）
      */
-    private record EspnGameStatus(String state, String description, boolean completed) {
+    private record EspnGameStatus(String state, String description, boolean completed,
+                                  String detail, int period, String clock) {
+    }
+
+    /**
+     * 高光视频（概要接口 videos：mp4 为 ESPN CDN 直链，webUrl 为 ESPN 视频页兜底）
+     */
+    public record EspnVideo(long id, String headline, String description, int duration,
+                            String thumbnail, String mp4, String webUrl, String published) {
     }
 
     /**
@@ -494,14 +572,16 @@ public class EspnScoreboardClient {
      * 未开赛比分保留 null，避免写出 0 破坏库内 NULL 语义；periods 为每节得分，无数据为空列表）
      */
     public record EspnGame(String matchKey, Integer awayScore, Integer homeScore, String status, boolean closed,
-                           String eventId, List<Integer> awayPeriods, List<Integer> homePeriods) {
+                           String eventId, List<Integer> awayPeriods, List<Integer> homePeriods,
+                           String statusDetail, int period, String clock) {
     }
 
     /**
      * ESPN 单场比赛详情（game 为计分板条目，boxes 为双方球员数据表，shots 为投篮分布，
      * 概要拉取失败时均为空列表）
      */
-    public record EspnGameDetail(EspnGame game, List<EspnTeamBox> boxes, List<EspnShot> shots) {
+    public record EspnGameDetail(EspnGame game, List<EspnTeamBox> boxes, List<EspnShot> shots,
+                                  List<EspnVideo> videos) {
     }
 
     /**
@@ -513,7 +593,8 @@ public class EspnScoreboardClient {
     /**
      * 球员单场数据行（id 为 ESPN 运动员 id，played 为未 DNP；stats 为原始字符串，如 "4-8" 命中率格式）
      */
-    public record EspnPlayerLine(String id, String name, boolean starter, boolean played, List<String> stats) {
+    public record EspnPlayerLine(String id, String name, String shortName, String jersey,
+                                 String headshot, boolean starter, boolean played, List<String> stats) {
     }
 
     /**

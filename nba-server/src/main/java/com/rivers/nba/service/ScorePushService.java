@@ -1,6 +1,5 @@
 package com.rivers.nba.service;
 
-import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import com.rivers.nba.entity.Game;
 import jakarta.annotation.PostConstruct;
@@ -166,12 +165,11 @@ public class ScorePushService {
     }
 
     /**
-     * 发布比赛详情变动到广播频道（详情 JSON 随事件下发，前台可直接按 gameId 匹配后渲染）
+     * 发布比赛详情变动到广播频道：只发 gameId 失效通知，避免把整份详情（含投篮点）广播给所有连接
      */
-    public void broadcastGameDetail(int gameId, String detailJson) {
+    public void broadcastGameDetail(int gameId) {
         JSONObject message = new JSONObject();
         message.put("gameId", gameId);
-        message.put("detail", JSON.parseObject(detailJson));
         message.put("updatedAt", formatDateTime(LocalDateTime.now()));
         String data = message.toJSONString();
         redisTemplate.convertAndSend(DETAIL_BROADCAST_CHANNEL, data)
@@ -193,6 +191,9 @@ public class ScorePushService {
         json.put("awayTeamScore", defaultInt(game.getAwayTeamScore()));
         json.put("homeTeamScore", defaultInt(game.getHomeTeamScore()));
         json.put("status", defaultString(game.getStatus()));
+        json.put("period", defaultInt(game.getPeriod()));
+        json.put("clock", defaultString(game.getClock()));
+        json.put("statusDetail", defaultString(game.getStatusDetail()));
         json.put("isClosed", Boolean.TRUE.equals(game.getIsClosed()));
         return json.toJSONString();
     }

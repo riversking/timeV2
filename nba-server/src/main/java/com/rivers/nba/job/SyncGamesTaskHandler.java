@@ -45,7 +45,8 @@ public class SyncGamesTaskHandler extends BusinessTaskHandler {
         String gameDay = LocalDate.now(GAME_ZONE).format(DATE_FORMATTER);
         log.info("开始同步比赛信息, 比赛日(美东):{}", gameDay);
         SyncGamesByDateReq req = SyncGamesByDateReq.newBuilder().setDate(gameDay).build();
-        gameService.syncGamesByDate(req).block(Duration.ofMinutes(2));
+        JobResults.requireOk(gameService.syncGamesByDate(req).block(Duration.ofMinutes(2)),
+                "同步比赛信息");
         log.info("同步比赛信息结束, 比赛日(美东):{}", gameDay);
     }
 }

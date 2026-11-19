@@ -4,6 +4,7 @@ import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.rivers.core.client.WebClientUtil;
+import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.nba.DepthChartInfo;
 import com.rivers.nba.GetDepthChartsReq;
@@ -100,10 +101,10 @@ public class DepthChartServiceImpl implements IDepthChartService {
 
     @Override
     public Mono<ResultVO<GetDepthChartsRes>> getDepthChartPage(GetDepthChartsReq req) {
-        int currentPage = req.getCurrentPage();
-        int pageSize = req.getPageSize();
+        int currentPage = PageUtils.page(req.getCurrentPage());
+        int pageSize = PageUtils.size(req.getPageSize());
         int teamId = req.getTeamId();
-        long offset = (long) (currentPage - 1) * pageSize;
+        long offset = PageUtils.offset(currentPage, pageSize);
         Mono<Long> countMono = depthChartRepository.countAll();
         if (teamId > 0) {
             countMono = depthChartRepository.countByTeam(teamId);

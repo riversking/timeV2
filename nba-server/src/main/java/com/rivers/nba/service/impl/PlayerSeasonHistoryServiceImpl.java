@@ -15,6 +15,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.reactive.TransactionalOperator;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -75,14 +76,18 @@ public class PlayerSeasonHistoryServiceImpl implements IPlayerSeasonHistoryServi
 
     private final EspnScoreboardClient espnScoreboardClient;
 
+    private final TransactionalOperator transactionalOperator;
+
     public PlayerSeasonHistoryServiceImpl(PlayerSeasonHistoryRepository playerSeasonHistoryRepository,
                                           PlayerRepository playerRepository,
                                           EspnRankingClient espnRankingClient,
-                                          EspnScoreboardClient espnScoreboardClient) {
+                                          EspnScoreboardClient espnScoreboardClient,
+                                          TransactionalOperator transactionalOperator) {
         this.playerSeasonHistoryRepository = playerSeasonHistoryRepository;
         this.playerRepository = playerRepository;
         this.espnRankingClient = espnRankingClient;
         this.espnScoreboardClient = espnScoreboardClient;
+        this.transactionalOperator = transactionalOperator;
     }
 
     @Override
@@ -121,8 +126,7 @@ public class PlayerSeasonHistoryServiceImpl implements IPlayerSeasonHistoryServi
                 .flatMap(index -> Flux.range(0, seasons)
                         .concatMap(offset -> backfillSeason(current - offset, index))
                         .then())
-                .doOnError(e -> log.warn("球员历年数据回填失败: {}", e.getMessage()))
-                .onErrorResume(e -> Mono.empty());
+                .doOnError(e -> log.warn("球员历年数据回填失败: {}", e.getMessage()));
     }
 
     @Override
@@ -132,8 +136,7 @@ public class PlayerSeasonHistoryServiceImpl implements IPlayerSeasonHistoryServi
                 .flatMap(index -> refreshSeasonType(current, SEASON_TYPE_REGULAR, index)
                         .then(refreshSeasonType(current, SEASON_TYPE_PLAYOFFS, index))
                         .then(refreshPreseasonIfNeeded(current, index)))
-                .doOnError(e -> log.warn("球员历年数据同步失败: {}", e.getMessage()))
-                .onErrorResume(e -> Mono.empty());
+                .doOnError(e -> log.warn("球员历年数据同步失败: {}", e.getMessage()));
     }
 
     private Mono<Void> backfillSeason(int season, Map<String, PlayerRef> index) {
@@ -342,19 +345,20 @@ public class PlayerSeasonHistoryServiceImpl implements IPlayerSeasonHistoryServi
     }
 
     /**
-     * 整季整类替换：先清理再批量写入，避免上游剔除的球员残留
+     * 整季整类替换：先清理再批量写入，避免上游剔除的球员残留；
+     * 删除与写入同一事务，失败回滚保留旧数据
      */
     private Mono<Void> replace(int season, int seasonType, List<PlayerSeasonHistory> rows) {
         if (rows.isEmpty()) {
             return Mono.empty();
         }
-        return playerSeasonHistoryRepository.deleteBySeasonType(season, seasonType)
-                .then(playerSeasonHistoryRepository.upsertAll(rows))
+        return transactionalOperator.transactional(
+                        playerSeasonHistoryRepository.deleteBySeasonType(season, seasonType)
+                                .then(playerSeasonHistoryRepository.upsertAll(rows)))
                 .doOnSuccess(ignored -> log.info("球员历年数据已写入: season={}, seasonType={}, rows={}",
                         season, seasonType, rows.size()))
                 .doOnError(e -> log.warn("球员历年数据写入失败: season={}, seasonType={}, error={}",
-                        season, seasonType, e.getMessage()))
-                .onErrorResume(e -> Mono.empty());
+                        season, seasonType, e.getMessage()));
     }
 
     private Mono<Map<String, PlayerRef>> loadPlayerIndex() {

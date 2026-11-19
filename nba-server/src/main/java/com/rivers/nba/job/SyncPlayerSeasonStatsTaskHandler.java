@@ -41,7 +41,8 @@ public class SyncPlayerSeasonStatsTaskHandler extends BusinessTaskHandler {
     @Override
     protected void doExecute(JobParamReq jobParamReq) {
         log.info("开始同步球员当季数据");
-        rankingService.syncPlayerSeasonStats().block(Duration.ofMinutes(10));
+        JobResults.requireOk(rankingService.syncPlayerSeasonStats().block(Duration.ofMinutes(10)),
+                "同步球员当季数据");
         playerSeasonHistoryService.syncRecent().block(Duration.ofMinutes(30));
         leagueCompareService.backfillMissing().block(Duration.ofMinutes(10));
         log.info("同步球员当季数据结束");

@@ -2,6 +2,7 @@ package com.rivers.nba.service.impl;
 
 import com.alibaba.fastjson.JSON;
 import com.rivers.core.client.WebClientUtil;
+import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.nba.GameDayCount;
 import com.rivers.nba.GameDetail;
@@ -12,25 +13,28 @@ import com.rivers.nba.GetGameDetailReq;
 import com.rivers.nba.GetGameDetailRes;
 import com.rivers.nba.GetGamesReq;
 import com.rivers.nba.GetGamesRes;
-import com.rivers.nba.ScoreReportReq;
+import com.rivers.nba.HighlightVideo;
+import com.rivers.nba.PeriodScore;
+import com.rivers.nba.TeamRecordInfo;
 import com.rivers.nba.SyncGamesByDateReq;
 import com.rivers.nba.SyncGamesBySeasonReq;
 import com.rivers.nba.client.EspnScoreboardClient;
 import com.rivers.nba.client.EspnScoreboardClient.EspnGame;
 import com.rivers.nba.entity.Game;
+import com.rivers.nba.entity.GameDetailEntity;
 import com.rivers.nba.job.GameDetailSyncJob;
 import com.rivers.nba.repository.GameDetailRepository;
 import com.rivers.nba.repository.GameRepository;
+import com.rivers.nba.repository.TeamRecordRepository;
 import com.rivers.nba.service.GameDetailCodec;
 import com.rivers.nba.service.IGameService;
-import com.rivers.nba.service.ScorePushService;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -43,6 +47,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -73,6 +78,10 @@ public class GameServiceImpl implements IGameService {
 
     private static final String TIMELINE_BACKWARD = "backward";
 
+    private static final String STATUS_IN_PROGRESS = "InProgress";
+
+    private static final String STATUS_FINAL = "Final";
+
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -93,21 +102,22 @@ public class GameServiceImpl implements IGameService {
 
     private final GameDetailSyncJob gameDetailSyncJob;
 
-    private final ScorePushService scorePushService;
-
     private final WebClientUtil webClientUtil;
 
     private final EspnScoreboardClient espnScoreboardClient;
 
+    private final TeamRecordRepository teamRecordRepository;
+
     public GameServiceImpl(GameRepository gameRepository, GameDetailRepository gameDetailRepository,
-                           GameDetailSyncJob gameDetailSyncJob, ScorePushService scorePushService,
-                           WebClientUtil webClientUtil, EspnScoreboardClient espnScoreboardClient) {
+                           GameDetailSyncJob gameDetailSyncJob,
+                           WebClientUtil webClientUtil, EspnScoreboardClient espnScoreboardClient,
+                           TeamRecordRepository teamRecordRepository) {
         this.gameRepository = gameRepository;
         this.gameDetailRepository = gameDetailRepository;
         this.gameDetailSyncJob = gameDetailSyncJob;
-        this.scorePushService = scorePushService;
         this.webClientUtil = webClientUtil;
         this.espnScoreboardClient = espnScoreboardClient;
+        this.teamRecordRepository = teamRecordRepository;
     }
 
     /**
@@ -115,11 +125,10 @@ public class GameServiceImpl implements IGameService {
      * 真实比分需按日调用 syncGamesByDate 修正
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public Mono<ResultVO<Void>> syncGamesBySeason(SyncGamesBySeasonReq req) {
         int season = req.getSeason();
         return webClientUtil.get(nbaUrl + "Games/" + season + "NBA?key=" + nbaKey)
-                .flatMap(this::saveGames);
+                .flatMap(result -> saveGames(parseGames(result), Map.of()));
     }
 
     /**
@@ -129,13 +138,17 @@ public class GameServiceImpl implements IGameService {
      * ESPN 拉取失败时降级为按赛程原始数据同步，不阻断赛程
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public Mono<ResultVO<Void>> syncGamesByDate(SyncGamesByDateReq req) {
         String date = req.getDate();
         return webClientUtil.get(nbaUrl + "GamesByDate/" + date + "?key=" + nbaKey)
                 .flatMap(scheduleJson -> espnScoreboardClient.fetchGames(date)
-                        .map(espnGames -> mergeEspnScores(scheduleJson, espnGames)))
-                .flatMap(this::saveGames);
+                        .map(espnGames -> new MergedGames(mergeEspnScores(scheduleJson, espnGames),
+                                espnGames.stream().collect(Collectors.toMap(
+                                        EspnGame::matchKey, Function.identity(), (a, b) -> a)))))
+                .flatMap(merged -> saveGames(merged.games(), merged.espnGames()));
+    }
+
+    private record MergedGames(List<Game> games, Map<String, EspnGame> espnGames) {
     }
 
     /**
@@ -167,22 +180,15 @@ public class GameServiceImpl implements IGameService {
     }
 
     /**
-     * 外部数据按 game_id 做 upsert：已存在的比赛更新为最新数据（比分/状态等随外部源刷新），
-     * 不存在的比赛插入；同步全程不删除任何已有数据，保证历史赛程与比分持续留存
+     * 比赛列表 upsert：逐场按 game_id 更新或插入。
+     * espnGames 中包含的比赛才允许更新比分/状态；赛程接口的模拟比分绝不覆盖库内真实数据。
      */
-    private Mono<ResultVO<Void>> saveGames(String result) {
-        return saveGames(parseGames(result));
-    }
-
-    /**
-     * 比赛列表 upsert：逐场按 game_id 更新或插入
-     */
-    private Mono<ResultVO<Void>> saveGames(List<Game> games) {
+    private Mono<ResultVO<Void>> saveGames(List<Game> games, Map<String, EspnGame> espnGames) {
         if (CollectionUtils.isEmpty(games)) {
             return Mono.just(ResultVO.ok());
         }
         return Flux.fromIterable(games)
-                .concatMap(this::upsertGame)
+                .flatMap(game -> upsertGame(game, espnGames), 4)
                 .then(Mono.just(ResultVO.ok()));
     }
 
@@ -209,26 +215,56 @@ public class GameServiceImpl implements IGameService {
      * 单场比赛 upsert：按 game_id 查有效记录，存在则显式 UPDATE（项目 R2DBC 实体无 @Id 注解，
      * save() 对存量记录会误走 INSERT，更新必须使用显式 UPDATE 语句），不存在则插入
      */
-    private Mono<Void> upsertGame(Game game) {
+    private Mono<Void> upsertGame(Game game, Map<String, EspnGame> espnGames) {
         Integer gameId = game.getGameId();
         if (gameId == null || gameId == 0) {
             log.warn("比赛数据缺少 gameId，跳过同步: {}", game);
             return Mono.empty();
         }
+        boolean remoteMatched = game.getDay() != null && espnGames.containsKey(
+                EspnScoreboardClient.matchKey(game.getDay().toLocalDate(),
+                        game.getAwayTeam(), game.getHomeTeam()));
         return gameRepository.findByGameId(gameId)
-                .flatMap(existing -> gameRepository.updateGame(gameId,
-                        defaultInt(game.getSeason()), defaultInt(game.getSeasonType()), defaultString(game.getStatus()),
-                        game.getDay(), game.getDateTime(), defaultString(game.getAwayTeam()),
-                        defaultString(game.getHomeTeam()), defaultInt(game.getAwayTeamId()),
-                        defaultInt(game.getHomeTeamId()), defaultInt(game.getStadiumId()),
-                        defaultString(game.getChannel()), game.getAttendance(), game.getAwayTeamScore(),
-                        game.getHomeTeamScore(), game.getUpdated(), Boolean.TRUE.equals(game.getIsClosed()),
-                        game.getGameEndDateTime(), Boolean.TRUE.equals(game.getNeutralVenue()),
-                        game.getDateTimeUtc(), Boolean.TRUE.equals(game.getInseasonTournament()),
-                        defaultInt(game.getGlobalGameId()), "system")
-                        .thenReturn(game))
-                .switchIfEmpty(Mono.defer(() -> gameRepository.save(game)))
-                .then();
+                .flatMap(existing -> {
+                    if (!remoteMatched) {
+                        // 赛程源比分是演示/模拟值，ESPN 未匹配时保留库内已有比分与状态
+                        game.setAwayTeamScore(existing.getAwayTeamScore());
+                        game.setHomeTeamScore(existing.getHomeTeamScore());
+                        game.setStatus(existing.getStatus());
+                        game.setIsClosed(existing.getIsClosed());
+                        game.setUpdated(existing.getUpdated());
+                    }
+                    return gameRepository.updateGame(gameId,
+                            defaultInt(game.getSeason()), defaultInt(game.getSeasonType()),
+                            defaultString(game.getStatus()), game.getDay(), game.getDateTime(),
+                            defaultString(game.getAwayTeam()), defaultString(game.getHomeTeam()),
+                            defaultInt(game.getAwayTeamId()), defaultInt(game.getHomeTeamId()),
+                            defaultInt(game.getStadiumId()), defaultString(game.getChannel()),
+                            game.getAttendance(), game.getAwayTeamScore(), game.getHomeTeamScore(),
+                            game.getUpdated(), Boolean.TRUE.equals(game.getIsClosed()),
+                            game.getGameEndDateTime(), Boolean.TRUE.equals(game.getNeutralVenue()),
+                            game.getDateTimeUtc(), Boolean.TRUE.equals(game.getInseasonTournament()),
+                            defaultInt(game.getGlobalGameId()), "system")
+                            .thenReturn(game);
+                })
+                .switchIfEmpty(Mono.defer(() -> {
+                    if (!remoteMatched) {
+                        game.setAwayTeamScore(null);
+                        game.setHomeTeamScore(null);
+                        game.setIsClosed(false);
+                        if (StringUtils.isBlank(game.getStatus())) {
+                            game.setStatus("Scheduled");
+                        }
+                    }
+                    return gameRepository.save(game);
+                }))
+                .then()
+                // 多实例/手动同步并发插入同一 game_id 时由 uk_game_id_active 兜底；
+                // 本轮跳过即可，下一轮会走更新分支
+                .onErrorResume(DuplicateKeyException.class, e -> {
+                    log.warn("比赛并发插入冲突，跳过本轮: gameId={}", gameId);
+                    return Mono.empty();
+                });
     }
 
     @Override
@@ -244,9 +280,9 @@ public class GameServiceImpl implements IGameService {
     }
 
     private Mono<ResultVO<GetGamesRes>> getGamePaged(GetGamesReq req) {
-        int currentPage = req.getCurrentPage();
-        int pageSize = req.getPageSize();
-        long offset = (long) (currentPage - 1) * pageSize;
+        int currentPage = PageUtils.page(req.getCurrentPage());
+        int pageSize = PageUtils.size(req.getPageSize());
+        long offset = PageUtils.offset(currentPage, pageSize);
         int season = req.getSeason();
         int teamId = req.getTeamId();
         String date = StringUtils.defaultIfBlank(req.getDate(), "");
@@ -256,8 +292,8 @@ public class GameServiceImpl implements IGameService {
                         return Mono.just(ResultVO.ok(GetGamesRes.newBuilder().getDefaultInstanceForType()));
                     }
                     return gameRepository.pageByFilter(teamId, season, date, pageSize, offset)
-                            .map(this::toGameInfo)
                             .collectList()
+                            .flatMap(this::toGameInfosWithTops)
                             .map(list -> GetGamesRes.newBuilder()
                                     .setTotal(total)
                                     .addAllGames(list)
@@ -273,7 +309,9 @@ public class GameServiceImpl implements IGameService {
     private Mono<ResultVO<GetGamesRes>> getGameTimeline(GetGamesReq req, boolean forward) {
         int teamId = req.getTeamId();
         int season = req.getSeason();
-        int limit = req.getPageSize() > 0 ? req.getPageSize() : DEFAULT_TIMELINE_LIMIT;
+        int limit = req.getPageSize() > 0
+                ? Math.min(req.getPageSize(), PageUtils.MAX_PAGE_SIZE)
+                : DEFAULT_TIMELINE_LIMIT;
         String anchorDay = StringUtils.defaultIfBlank(req.getAnchorDay(),
                 LocalDate.now(CHINA_ZONE).format(DATE_FORMATTER));
         String cursorDay = StringUtils.defaultIfBlank(req.getCursorDay(), "");
@@ -281,8 +319,8 @@ public class GameServiceImpl implements IGameService {
         Flux<Game> query = forward
                 ? gameRepository.timelineForward(teamId, season, anchorDay, cursorDay, cursorId, limit)
                 : gameRepository.timelineBackward(teamId, season, anchorDay, cursorDay, cursorId, limit);
-        return query.map(this::toGameInfo)
-                .collectList()
+        return query.collectList()
+                .flatMap(this::toGameInfosWithTops)
                 .map(list -> {
                     List<GameInfo> ordered = new ArrayList<>(list);
                     if (!forward) {
@@ -298,31 +336,12 @@ public class GameServiceImpl implements IGameService {
     @Override
     public Mono<ResultVO<GetGamesRes>> getRecentGames() {
         return gameRepository.findUpcoming(RECENT_LIMIT)
-                .map(this::toGameInfo)
                 .collectList()
+                .flatMap(this::toGameInfosWithTops)
                 .map(list -> ResultVO.ok(GetGamesRes.newBuilder()
                         .setTotal(list.size())
                         .addAllGames(list)
                         .build()));
-    }
-
-    @Override
-    public Mono<ResultVO<GameInfo>> reportScoreChange(ScoreReportReq req) {
-        return gameRepository.findByGameId(req.getGameId())
-                .flatMap(game -> {
-                    game.setAwayTeamScore(req.getAwayTeamScore());
-                    game.setHomeTeamScore(req.getHomeTeamScore());
-                    game.setIsClosed(req.getIsClosed());
-                    game.setUpdateUser("system");
-                    return gameRepository.updateScore(req.getGameId(),
-                                    defaultInt(game.getAwayTeamScore()), defaultInt(game.getHomeTeamScore()),
-                                    game.getStatus(), Boolean.TRUE.equals(game.getIsClosed()), game.getUpdated(),
-                                    game.getUpdateUser())
-                            .then(Mono.just(game));
-                })
-                .doOnNext(scorePushService::broadcastScoreChange)
-                .map(game -> ResultVO.ok(toGameInfo(game)))
-                .switchIfEmpty(Mono.just(ResultVO.<GameInfo>fail("比赛不存在: " + req.getGameId())));
     }
 
     @Override
@@ -353,7 +372,7 @@ public class GameServiceImpl implements IGameService {
         int gameId = req.getGameId();
         return gameRepository.findByGameId(gameId)
                 .flatMap(game -> gameDetailRepository.findByGameId(gameId)
-                        .map(detail -> GameDetailCodec.toProto(toGameInfo(game), detail.getDetailJson()))
+                        .map(detail -> GameDetailCodec.toProto(toGameInfo(game, detail), detail.getDetailJson()))
                         .defaultIfEmpty(GameDetail.newBuilder().setGame(toGameInfo(game)).build()))
                 .map(detail -> ResultVO.ok(GetGameDetailRes.newBuilder().setDetail(detail).build()))
                 .switchIfEmpty(Mono.just(ResultVO.<GetGameDetailRes>fail("比赛不存在: " + gameId)));
@@ -376,6 +395,107 @@ public class GameServiceImpl implements IGameService {
     /**
      * 实体转 proto 消息（比赛日 / 开赛时间 / 完场时间转中国观赛口径：日期 + 1 天、时间转北京时间；空值用默认值替换）
      */
+    /**
+     * 批量附加两队最佳球员：仅对已有比分/已结束的比赛查询详情，避免为未开赛比赛做无谓查询
+     */
+    private Mono<List<GameInfo>> toGameInfosWithTops(List<Game> games) {
+        List<Integer> gameIds = games.stream()
+                .filter(this::hasScoreData)
+                .map(Game::getGameId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .limit(50)
+                .toList();
+        Mono<Map<Integer, GameDetailEntity>> detailMono = gameIds.isEmpty()
+                ? Mono.just(Map.<Integer, GameDetailEntity>of())
+                : gameDetailRepository.findByGameIdIn(gameIds).collectMap(GameDetailEntity::getGameId);
+        return Mono.zip(detailMono, loadTeamRecords(games))
+                .map(tuple -> {
+                    Map<Integer, GameDetailEntity> details = tuple.getT1();
+                    Map<String, TeamRecordRepository.TeamRecord> records = tuple.getT2();
+                    return games.stream()
+                            .map(game -> withRecord(toGameInfo(game, details.get(game.getGameId())), game, records))
+                            .toList();
+                });
+    }
+
+    /** 按赛季批量加载球队战绩（同页通常只涉及一个赛季） */
+    private Mono<Map<String, TeamRecordRepository.TeamRecord>> loadTeamRecords(List<Game> games) {
+        List<Integer> seasons = games.stream()
+                .map(Game::getSeason)
+                .filter(Objects::nonNull)
+                .filter(season -> season > 0)
+                .distinct()
+                .toList();
+        if (seasons.isEmpty()) {
+            return Mono.just(Map.of());
+        }
+        return Flux.fromIterable(seasons)
+                .flatMap(season -> teamRecordRepository.findBySeason(season)
+                        .map(record -> Map.entry(recordKey(season, record.teamKey()), record)))
+                .collectMap(Map.Entry::getKey, Map.Entry::getValue);
+    }
+
+    private String recordKey(int season, String team) {
+        return season + "|" + StringUtils.defaultString(team);
+    }
+
+    private GameInfo withRecord(GameInfo info, Game game,
+                                Map<String, TeamRecordRepository.TeamRecord> records) {
+        int season = defaultInt(game.getSeason());
+        TeamRecordRepository.TeamRecord away = records.get(recordKey(season, game.getAwayTeam()));
+        TeamRecordRepository.TeamRecord home = records.get(recordKey(season, game.getHomeTeam()));
+        if (away == null && home == null) {
+            return info;
+        }
+        GameInfo.Builder builder = info.toBuilder();
+        if (away != null) {
+            builder.setAwayRecord(toRecordInfo(away));
+        }
+        if (home != null) {
+            builder.setHomeRecord(toRecordInfo(home));
+        }
+        return builder.build();
+    }
+
+    private TeamRecordInfo toRecordInfo(TeamRecordRepository.TeamRecord record) {
+        return TeamRecordInfo.newBuilder()
+                .setTeamKey(StringUtils.defaultString(record.teamKey()))
+                .setWins(record.wins())
+                .setLosses(record.losses())
+                .setHomeWins(record.homeWins())
+                .setHomeLosses(record.homeLosses())
+                .setAwayWins(record.awayWins())
+                .setAwayLosses(record.awayLosses())
+                .build();
+    }
+
+    private boolean hasScoreData(Game game) {
+        String status = StringUtils.defaultString(game.getStatus());
+        return STATUS_IN_PROGRESS.equals(status) || STATUS_FINAL.equals(status)
+                || Boolean.TRUE.equals(game.getIsClosed());
+    }
+
+    private GameInfo toGameInfo(Game game, GameDetailEntity detail) {
+        GameInfo.Builder builder = toGameInfo(game).toBuilder();
+        if (detail == null) {
+            return builder.build();
+        }
+        GameDetailCodec.TopPlayers tops = GameDetailCodec.topPlayers(detail.getDetailJson());
+        if (tops.away() != null) {
+            builder.setAwayTop(tops.away());
+        }
+        if (tops.home() != null) {
+            builder.setHomeTop(tops.home());
+        }
+        builder.addAllPeriods(GameDetailCodec.periods(detail.getDetailJson()));
+        HighlightVideo highlight = GameDetailCodec.topHighlight(detail.getDetailJson());
+        if (highlight != null) {
+            builder.setHighlight(highlight);
+        }
+        return builder.build();
+    }
+
     private GameInfo toGameInfo(Game g) {
         return GameInfo.newBuilder()
                 .setGameId(defaultInt(g.getGameId()))
@@ -383,6 +503,9 @@ public class GameServiceImpl implements IGameService {
                 .setSeason(defaultInt(g.getSeason()))
                 .setSeasonType(defaultInt(g.getSeasonType()))
                 .setStatus(defaultString(g.getStatus()))
+                .setPeriod(defaultInt(g.getPeriod()))
+                .setClock(defaultString(g.getClock()))
+                .setStatusDetail(defaultString(g.getStatusDetail()))
                 .setDay(formatChinaDay(g.getDay()))
                 .setDateTime(formatChinaDateTime(g.getDateTime()))
                 .setAwayTeam(defaultString(g.getAwayTeam()))

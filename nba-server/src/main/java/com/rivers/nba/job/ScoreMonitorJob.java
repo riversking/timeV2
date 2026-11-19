@@ -7,6 +7,7 @@ import com.rivers.nba.repository.GameRepository;
 import com.rivers.nba.service.ScorePushService;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -20,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import static com.rivers.core.util.ValueUtils.defaultInt;
 
@@ -43,6 +45,19 @@ public class ScoreMonitorJob {
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
     private static final ZoneId GAME_ZONE = ZoneId.of("America/New_York");
+
+    /**
+     * 开赛前窗口：提前 15 分钟开始拉取，覆盖热身/提前开赛
+     */
+    private static final Duration PRE_GAME_WINDOW = Duration.ofMinutes(15);
+
+    private static final String STATUS_IN_PROGRESS = "InProgress";
+    private static final String STATUS_FINAL = "Final";
+
+    /**
+     * 不会产生比分的状态，不参与轮询
+     */
+    private static final Set<String> NOT_POLLED_STATUSES = Set.of("Postponed", "Canceled");
 
     private final GameRepository gameRepository;
 
@@ -78,16 +93,55 @@ public class ScoreMonitorJob {
      * 同时兼查美东昨日：美东午夜后仍在进行的比赛归属前一比赛日
      */
     private Mono<Void> doCheckScoreChanges() {
-        LocalDate usToday = LocalDate.now(GAME_ZONE);
+        LocalDateTime nowEt = LocalDateTime.now(GAME_ZONE);
+        LocalDate usToday = nowEt.toLocalDate();
         LocalDate usYesterday = usToday.minusDays(1);
         String today = usToday.format(DATE_FORMATTER);
         String yesterday = usYesterday.format(DATE_FORMATTER);
         return Mono.zip(
                         gameRepository.findActiveByDay(today).collectList(),
                         gameRepository.findActiveByDay(yesterday).collectList())
-                .filter(tuple -> !tuple.getT1().isEmpty() || !tuple.getT2().isEmpty())
-                .flatMap(tuple -> syncChangedGames(tuple.getT1(), tuple.getT2(), today, yesterday))
+                .flatMap(tuple -> {
+                    List<Game> todayCandidates = tuple.getT1().stream()
+                            .filter(game -> isPollingCandidate(game, nowEt))
+                            .toList();
+                    List<Game> yesterdayCandidates = tuple.getT2().stream()
+                            .filter(game -> isPollingCandidate(game, nowEt))
+                            .toList();
+                    if (todayCandidates.isEmpty() && yesterdayCandidates.isEmpty()) {
+                        log.debug("比分监控跳过：当前没有窗口内比赛");
+                        return Mono.empty();
+                    }
+                    return syncChangedGames(todayCandidates, yesterdayCandidates, today, yesterday);
+                })
                 .then();
+    }
+
+    /**
+     * 是否处于需要外部轮询的时间窗口：
+     * 未开赛比赛从开赛前 15 分钟开始轮询，开赛后不再设上限——如果上一轮漏拉/服务重启，
+     * 本地仍停在 Scheduled 的比赛必须继续拉取直到状态变为直播/完场，否则会永久停留在未开赛；
+     * 直播/待收尾比赛始终轮询；延期/取消不轮询。
+     * day/dateTime 均为美东本地时间（与 ESPN 比赛日口径一致）。
+     */
+    private boolean isPollingCandidate(Game game, LocalDateTime nowEt) {
+        if (Boolean.TRUE.equals(game.getIsClosed())) {
+            return false;
+        }
+        String status = StringUtils.defaultString(game.getStatus());
+        if (NOT_POLLED_STATUSES.contains(status)) {
+            return false;
+        }
+        if (STATUS_IN_PROGRESS.equals(status) || STATUS_FINAL.equals(status)) {
+            // 直播中必须持续拉取；Final 但本地尚未标记完场时也需要再拉一次收尾
+            return true;
+        }
+        LocalDateTime start = game.getDateTime() != null ? game.getDateTime() : game.getDay();
+        if (start == null) {
+            return true;
+        }
+        // 仓库只查询今日/昨日，最多两天，不会无限轮询
+        return !nowEt.isBefore(start.minus(PRE_GAME_WINDOW));
     }
 
     /**
@@ -95,7 +149,9 @@ public class ScoreMonitorJob {
      * 发现变动即更新并广播；对阵按「美东比赛日 + 主客队缩写」匹配
      */
     private Mono<Void> syncChangedGames(List<Game> todayGames, List<Game> yesterdayGames, String today, String yesterday) {
-        Mono<List<EspnGame>> todayRemote = espnScoreboardClient.fetchGames(today);
+        Mono<List<EspnGame>> todayRemote = todayGames.isEmpty()
+                ? Mono.just(List.of())
+                : espnScoreboardClient.fetchGames(today);
         Mono<List<EspnGame>> yesterdayRemote = yesterdayGames.isEmpty()
                 ? Mono.just(List.of())
                 : espnScoreboardClient.fetchGames(yesterday);
@@ -138,6 +194,15 @@ public class ScoreMonitorJob {
         if (Boolean.TRUE.equals(db.getIsClosed()) != remote.closed()) {
             return true;
         }
+        if (!Objects.equals(defaultInt(db.getPeriod()), remote.period())) {
+            return true;
+        }
+        if (!Objects.equals(StringUtils.defaultString(db.getClock()), remote.clock())) {
+            return true;
+        }
+        if (!Objects.equals(StringUtils.defaultString(db.getStatusDetail()), remote.statusDetail())) {
+            return true;
+        }
         return !Objects.equals(db.getStatus(), remote.status());
     }
 
@@ -153,11 +218,17 @@ public class ScoreMonitorJob {
         db.setHomeTeamScore(remote.homeScore());
         db.setStatus(remote.status());
         db.setIsClosed(remote.closed());
+        db.setPeriod(remote.period());
+        db.setClock(remote.clock());
+        db.setStatusDetail(remote.statusDetail());
         db.setUpdated(LocalDateTime.now(GAME_ZONE));
         db.setUpdateUser("system");
         return gameRepository.updateScore(defaultInt(db.getGameId()),
                         db.getAwayTeamScore(), db.getHomeTeamScore(),
-                        db.getStatus(), Boolean.TRUE.equals(db.getIsClosed()), db.getUpdated(), db.getUpdateUser())
+                        db.getStatus(), defaultInt(db.getPeriod()),
+                        StringUtils.defaultString(db.getClock()),
+                        StringUtils.defaultString(db.getStatusDetail()),
+                        Boolean.TRUE.equals(db.getIsClosed()), db.getUpdated(), db.getUpdateUser())
                 .doOnNext(_ -> scorePushService.broadcastScoreChange(db))
                 .then();
     }

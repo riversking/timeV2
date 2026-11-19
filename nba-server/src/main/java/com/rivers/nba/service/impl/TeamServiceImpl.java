@@ -2,6 +2,7 @@ package com.rivers.nba.service.impl;
 
 import com.alibaba.fastjson.JSON;
 import com.rivers.core.client.WebClientUtil;
+import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.nba.GetTeamDetailReq;
 import com.rivers.nba.GetTeamDetailRes;
@@ -26,7 +27,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.reactive.TransactionalOperator;
 import reactor.core.publisher.Mono;
 
 import java.util.ArrayList;
@@ -69,27 +70,24 @@ public class TeamServiceImpl implements ITeamService {
 
     private final WebClientUtil webClientUtil;
 
+    private final TransactionalOperator txOperator;
+
     public TeamServiceImpl(TeamRepository teamRepository,
                            PlayerSeasonStatsRepository playerSeasonStatsRepository,
                            PlayerRepository playerRepository,
-                           WebClientUtil webClientUtil) {
+                           WebClientUtil webClientUtil,
+                           TransactionalOperator txOperator) {
         this.teamRepository = teamRepository;
         this.playerSeasonStatsRepository = playerSeasonStatsRepository;
         this.playerRepository = playerRepository;
         this.webClientUtil = webClientUtil;
+        this.txOperator = txOperator;
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public Mono<ResultVO<Void>> syncTeams() {
-        return teamRepository.countByName("")
-                .flatMap(count -> {
-                    if (count > 0) {
-                        return teamRepository.logicDeleteAll().then();
-                    }
-                    return Mono.empty();
-                })
-                .then(webClientUtil.get(nbaUrl + "teams?key=" + nbaKey))
+        // 外部 HTTP 必须在事务外；落库替换用响应式事务包裹，避免长时间占用连接/锁
+        return webClientUtil.get(nbaUrl + "teams?key=" + nbaKey)
                 .map(result -> {
                     log.info("teams result length:{}", StringUtils.length(result));
                     return Optional.of(result)
@@ -110,16 +108,22 @@ public class TeamServiceImpl implements ITeamService {
                     if (CollectionUtils.isEmpty(teams)) {
                         return Mono.just(ResultVO.ok());
                     }
-                    return teamRepository.saveAll(teams).then(Mono.just(ResultVO.ok()));
+                    Mono<Void> replace = teamRepository.countByName("")
+                            .flatMap(count -> count > 0
+                                    ? teamRepository.logicDeleteAll().then()
+                                    : Mono.empty())
+                            .thenMany(teamRepository.saveAll(teams))
+                            .then();
+                    return txOperator.transactional(replace).thenReturn(ResultVO.ok());
                 });
     }
 
     @Override
     public Mono<ResultVO<GetTeamsRes>> getTeamPage(GetTeamsReq req) {
-        int currentPage = req.getCurrentPage();
-        int pageSize = req.getPageSize();
+        int currentPage = PageUtils.page(req.getCurrentPage());
+        int pageSize = PageUtils.size(req.getPageSize());
         String name = StringUtils.defaultIfBlank(req.getName(), "");
-        long offset = (long) (currentPage - 1) * pageSize;
+        long offset = PageUtils.offset(currentPage, pageSize);
         return teamRepository.countByName(name)
                 .flatMap(total -> {
                     if (total == 0) {
@@ -152,12 +156,13 @@ public class TeamServiceImpl implements ITeamService {
                 ? Mono.just(req.getSeason())
                 : playerSeasonStatsRepository.latestSeason();
         return seasonMono
-                .flatMap(season -> Mono.zip(
-                                teamRepository.findByTeamId(req.getTeamId()).defaultIfEmpty(new Team()),
-                                playerSeasonStatsRepository.findBySeason(season).collectList(),
-                                playerRepository.pageByName("", req.getTeamId(), 200, 0).collectList())
-                        .map(tuple -> buildTeamSeasonStats(tuple.getT1(), season,
-                                tuple.getT2(), tuple.getT3())))
+                .flatMap(season -> teamRepository.findByTeamId(req.getTeamId())
+                        .flatMap(team -> Mono.zip(
+                                        playerSeasonStatsRepository.findBySeason(season).collectList(),
+                                        playerRepository.pageByName("", req.getTeamId(), 200, 0).collectList())
+                                .map(tuple -> buildTeamSeasonStats(team, season,
+                                        tuple.getT1(), tuple.getT2())))
+                        .switchIfEmpty(Mono.just(ResultVO.<GetTeamSeasonStatsRes>fail("球队不存在"))))
                 .onErrorResume(e -> {
                     log.error("加载球队赛季数据失败: teamId={}", req.getTeamId(), e);
                     return Mono.just(ResultVO.fail("加载球队数据失败"));
@@ -176,6 +181,13 @@ public class TeamServiceImpl implements ITeamService {
         }
         String teamKey = defaultString(team.getKey());
         TeamAgg target = aggs.getOrDefault(teamKey, new TeamAgg());
+        if (target.games <= 0) {
+            // 没有有效出场数据时不计算排名/联盟对比，避免返回“全 0 的第 1 名”
+            return ResultVO.ok(GetTeamSeasonStatsRes.newBuilder()
+                    .setSeason(season)
+                    .setTeam(teamKey)
+                    .build());
+        }
         List<TeamStatLine> lines = new ArrayList<>(7);
         lines.add(statLine("points", "得分", target.pointsAvg(), aggs, TeamAgg::pointsAvg, false,
                 target.points, agg -> agg.points));

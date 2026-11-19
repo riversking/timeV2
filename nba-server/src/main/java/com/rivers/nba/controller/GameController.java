@@ -1,14 +1,12 @@
 package com.rivers.nba.controller;
 
 import com.rivers.core.vo.ResultVO;
-import com.rivers.nba.GameInfo;
 import com.rivers.nba.GetGameCalendarReq;
 import com.rivers.nba.GetGameCalendarRes;
 import com.rivers.nba.GetGameDetailReq;
 import com.rivers.nba.GetGameDetailRes;
 import com.rivers.nba.GetGamesReq;
 import com.rivers.nba.GetGamesRes;
-import com.rivers.nba.ScoreReportReq;
 import com.rivers.nba.SyncGamesByDateReq;
 import com.rivers.nba.SyncGamesBySeasonReq;
 import com.rivers.nba.service.IGameService;
@@ -93,11 +91,4 @@ public class GameController {
         return scorePushService.stream();
     }
 
-    /**
-     * 比分变动上报（更新本地比分并实时广播）
-     */
-    @PostMapping("reportScoreChange")
-    public Mono<ResultVO<GameInfo>> reportScoreChange(@RequestBody ScoreReportReq req) {
-        return gameService.reportScoreChange(req);
     }
-}

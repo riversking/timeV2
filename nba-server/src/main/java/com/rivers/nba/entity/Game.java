@@ -73,6 +73,21 @@ public class Game implements Serializable {
     private String status;
 
     /**
+     * 当前节次（0=未开始/无意义）
+     */
+    private Integer period;
+
+    /**
+     * 当前节剩余时间（如 04:21）
+     */
+    private String clock;
+
+    /**
+     * 实时状态描述（数据源 shortDetail，如 4:21 - 3rd / Halftime）
+     */
+    private String statusDetail;
+
+    /**
      * 比赛日
      */
     private LocalDateTime day;

@@ -2,6 +2,7 @@ package com.rivers.nba.service.impl;
 
 import com.alibaba.fastjson.JSON;
 import com.rivers.core.client.WebClientUtil;
+import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.nba.GetStadiumDetailReq;
 import com.rivers.nba.GetStadiumDetailRes;
@@ -91,10 +92,10 @@ public class StadiumServiceImpl implements IStadiumService {
 
     @Override
     public Mono<ResultVO<GetStadiumsRes>> getStadiumPage(GetStadiumsReq req) {
-        int currentPage = req.getCurrentPage();
-        int pageSize = req.getPageSize();
+        int currentPage = PageUtils.page(req.getCurrentPage());
+        int pageSize = PageUtils.size(req.getPageSize());
         String name = StringUtils.defaultIfBlank(req.getName(), "");
-        long offset = (long) (currentPage - 1) * pageSize;
+        long offset = PageUtils.offset(currentPage, pageSize);
         return stadiumRepository.countByName(name)
                 .flatMap(total -> {
                     if (total == 0) {

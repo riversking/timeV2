@@ -7,6 +7,7 @@ import com.rivers.nba.repository.PlayerSeasonStatsRepository;
 import com.rivers.nba.service.ILeagueCompareService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.reactive.TransactionalOperator;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -54,10 +55,14 @@ public class LeagueCompareServiceImpl implements ILeagueCompareService {
 
     private final PlayerLeagueStatRepository playerLeagueStatRepository;
 
+    private final TransactionalOperator transactionalOperator;
+
     public LeagueCompareServiceImpl(PlayerSeasonStatsRepository playerSeasonStatsRepository,
-                                    PlayerLeagueStatRepository playerLeagueStatRepository) {
+                                    PlayerLeagueStatRepository playerLeagueStatRepository,
+                                    TransactionalOperator transactionalOperator) {
         this.playerSeasonStatsRepository = playerSeasonStatsRepository;
         this.playerLeagueStatRepository = playerLeagueStatRepository;
+        this.transactionalOperator = transactionalOperator;
     }
 
     @Override
@@ -67,11 +72,16 @@ public class LeagueCompareServiceImpl implements ILeagueCompareService {
 
     @Override
     public Mono<Void> rebuildSeason(int season) {
-        return playerSeasonStatsRepository.findBySeason(season)
-                .collectList()
-                .flatMap(rows -> replaceSeason(season, buildRows(season, rows)))
+        return rebuildSeasonStrict(season)
                 .doOnError(e -> log.warn("联盟对比重算失败: season={}, error={}", season, e.getMessage()))
                 .onErrorResume(e -> Mono.empty());
+    }
+
+    @Override
+    public Mono<Void> rebuildSeasonStrict(int season) {
+        return playerSeasonStatsRepository.findBySeason(season)
+                .collectList()
+                .flatMap(rows -> replaceSeason(season, buildRows(season, rows)));
     }
 
     @Override
@@ -84,8 +94,7 @@ public class LeagueCompareServiceImpl implements ILeagueCompareService {
         return playerSeasonStatsRepository.findSeasons()
                 .concatMap(this::rebuildIfIncomplete)
                 .then()
-                .doOnError(e -> log.warn("联盟对比回填失败: {}", e.getMessage()))
-                .onErrorResume(e -> Mono.empty());
+                .doOnError(e -> log.warn("联盟对比回填失败: {}", e.getMessage()));
     }
 
     /**
@@ -103,16 +112,17 @@ public class LeagueCompareServiceImpl implements ILeagueCompareService {
                     }
                     log.info("联盟对比数据缺失，按库内统计重算: season={}, played={}, stored={}",
                             season, played, stored);
-                    return rebuildSeason(season);
+                    return rebuildSeasonStrict(season);
                 });
     }
 
     /**
-     * 整季替换：先清理该赛季旧行，再分批写入重算结果
+     * 整季替换：先清理该赛季旧行，再分批写入重算结果（同一事务，失败回滚保留旧数据）
      */
     private Mono<Void> replaceSeason(int season, List<PlayerLeagueStat> rows) {
-        return playerLeagueStatRepository.deleteBySeason(season)
-                .then(playerLeagueStatRepository.upsertAll(rows));
+        return transactionalOperator.transactional(
+                playerLeagueStatRepository.deleteBySeason(season)
+                        .then(playerLeagueStatRepository.upsertAll(rows)));
     }
 
     /**

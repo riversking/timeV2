@@ -92,13 +92,11 @@ public class EspnRankingClient {
     private Mono<AthletePage> fetchAthletePage(int season, int seasonType, int page) {
         String url = ATHLETE_STATS_URL + "&seasontype=" + seasonType
                 + "&season=" + season + "&limit=" + ATHLETE_PAGE_SIZE + "&page=" + page;
+        // 任一页失败必须整体失败：调用方据此放弃本次整季替换，避免把残页写入库
         return webClientUtil.get(url)
                 .map(json -> parseAthletePage(json, season))
-                .onErrorResume(e -> {
-                    log.warn("ESPN 球员统计拉取失败: season={}, seasonType={}, page={}, error={}",
-                            season, seasonType, page, e.getMessage());
-                    return Mono.just(new AthletePage(List.of(), 1));
-                });
+                .doOnError(e -> log.warn("ESPN 球员统计拉取失败: season={}, seasonType={}, page={}, error={}",
+                        season, seasonType, page, e.getMessage()));
     }
 
     private List<EspnTeamStanding> parseStandings(String json) {

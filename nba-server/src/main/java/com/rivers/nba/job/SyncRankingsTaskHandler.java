@@ -30,7 +30,7 @@ public class SyncRankingsTaskHandler extends BusinessTaskHandler {
     @Override
     protected void doExecute(JobParamReq jobParamReq) {
         log.info("开始同步排名数据");
-        rankingService.syncRankings().block(Duration.ofMinutes(2));
+        JobResults.requireOk(rankingService.syncRankings().block(Duration.ofMinutes(2)), "同步排名数据");
         log.info("同步排名数据结束");
     }
 }

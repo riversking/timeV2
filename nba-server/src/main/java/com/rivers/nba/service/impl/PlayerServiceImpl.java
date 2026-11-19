@@ -4,6 +4,7 @@ import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.rivers.core.client.WebClientUtil;
+import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.nba.GetPlayerDetailReq;
 import com.rivers.nba.GetPlayerDetailRes;
@@ -103,12 +104,12 @@ public class PlayerServiceImpl implements IPlayerService {
 
     @Override
     public Mono<ResultVO<GetPlayersRes>> getPlayerPage(GetPlayersReq getPlayersReq) {
-        int currentPage = getPlayersReq.getCurrentPage();
-        int pageSize = getPlayersReq.getPageSize();
+        int currentPage = PageUtils.page(getPlayersReq.getCurrentPage());
+        int pageSize = PageUtils.size(getPlayersReq.getPageSize());
         String playerName = getPlayersReq.getPlayerName();
         String name = StringUtils.defaultIfBlank(playerName, "");
         int teamId = getPlayersReq.getTeamId();
-        long offset = (long) (currentPage - 1) * pageSize;
+        long offset = PageUtils.offset(currentPage, pageSize);
         return playerRepository.countByName(name, teamId)
                 .flatMap(total -> {
                     if (total == 0) {

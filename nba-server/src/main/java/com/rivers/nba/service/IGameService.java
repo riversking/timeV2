@@ -8,7 +8,6 @@ import com.rivers.nba.GetGameDetailReq;
 import com.rivers.nba.GetGameDetailRes;
 import com.rivers.nba.GetGamesReq;
 import com.rivers.nba.GetGamesRes;
-import com.rivers.nba.ScoreReportReq;
 import com.rivers.nba.SyncGamesByDateReq;
 import com.rivers.nba.SyncGamesBySeasonReq;
 import reactor.core.publisher.Mono;
@@ -55,9 +54,4 @@ public interface IGameService {
      * 按比赛日回填比赛详情（美东日期）
      */
     Mono<ResultVO<Void>> syncGameDetailByDate(SyncGamesByDateReq req);
-
-    /**
-     * 比分变动上报（更新本地比分并实时广播 SSE 事件）
-     */
-    Mono<ResultVO<GameInfo>> reportScoreChange(ScoreReportReq req);
 }

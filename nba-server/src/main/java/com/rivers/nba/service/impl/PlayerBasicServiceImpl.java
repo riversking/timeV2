@@ -2,6 +2,7 @@ package com.rivers.nba.service.impl;
 
 import com.alibaba.fastjson.JSON;
 import com.rivers.core.client.WebClientUtil;
+import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.nba.GetPlayerBasicsReq;
 import com.rivers.nba.GetPlayerBasicsRes;
@@ -111,11 +112,11 @@ public class PlayerBasicServiceImpl implements IPlayerBasicService {
 
     @Override
     public Mono<ResultVO<GetPlayerBasicsRes>> getPlayerBasicPage(GetPlayerBasicsReq req) {
-        int currentPage = req.getCurrentPage();
-        int pageSize = req.getPageSize();
+        int currentPage = PageUtils.page(req.getCurrentPage());
+        int pageSize = PageUtils.size(req.getPageSize());
         int source = resolveSource(req.getSource());
         String name = StringUtils.defaultIfBlank(req.getName(), "");
-        long offset = (long) (currentPage - 1) * pageSize;
+        long offset = PageUtils.offset(currentPage, pageSize);
         return playerBasicRepository.countBySource(source, name)
                 .flatMap(total -> {
                     if (total == 0) {

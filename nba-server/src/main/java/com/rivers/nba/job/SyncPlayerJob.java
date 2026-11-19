@@ -6,6 +6,8 @@ import com.rivers.nba.service.IPlayerService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
+
 @Component("syncPlayerJob")
 @Slf4j
 public class SyncPlayerJob extends BusinessTaskHandler {
@@ -19,7 +21,8 @@ public class SyncPlayerJob extends BusinessTaskHandler {
     @Override
     protected void doExecute(JobParamReq jobParamReq) {
         log.info("开始同步球员信息");
-        playerService.syncAllPlayer().block();
+        JobResults.requireOk(playerService.syncAllPlayer().block(Duration.ofMinutes(10)),
+                "同步球员信息");
         log.info("同步球员信息结束");
     }
 }
