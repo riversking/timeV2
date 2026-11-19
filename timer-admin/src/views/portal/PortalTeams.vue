@@ -63,17 +63,17 @@ import { ref, computed, watch, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import {
-  getTeamPage,
   getMySocial,
   joinCommunity,
   leaveCommunity,
 } from "@/api/portal";
 import { useClientAuth } from "@/composables/useClientAuth";
+import { useTeams } from "@/composables/useTeams";
 
 const router = useRouter();
 const { isClientLoggedIn, openLoginDialog } = useClientAuth();
 
-const teams = ref<any[]>([]);
+const { teams, loadTeams } = useTeams();
 const loading = ref(false);
 const confFilter = ref("");
 
@@ -109,12 +109,12 @@ const logoUrl = (t: any) =>
 const fetchTeams = async () => {
   loading.value = true;
   try {
-    const res = await getTeamPage({ currentPage: 1, pageSize: 50 });
-    if (res.code !== 200) {
-      ElMessage.error(res.message || "获取球队列表失败");
+    const list = await loadTeams();
+    if (!list.length) {
+      ElMessage.error("获取球队列表失败");
       return;
     }
-    teams.value = res.data?.teams || [];
+    teams.value = list;
   } catch (error) {
     ElMessage.error("获取球队列表失败");
     console.error(error);

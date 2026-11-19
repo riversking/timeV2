@@ -64,6 +64,7 @@ import { ref, onMounted, onUnmounted, nextTick } from "vue";
 import { Loading } from "@element-plus/icons-vue";
 import { getNews } from "@/api/portal";
 import NewsDetailDialog from "@/components/NewsDetailDialog.vue";
+import { formatMonthDayTime as formatTime } from "@/utils/format";
 
 /** 每次滚动的加载条数 */
 const PAGE_SIZE = 10;
@@ -126,15 +127,6 @@ const maybeLoadMore = () => {
   if (sentinelRef.value.getBoundingClientRect().top <= window.innerHeight + TRIGGER_MARGIN) {
     loadNews(false);
   }
-};
-
-/** ESPN 发布时间 ISO 串 → "MM-DD HH:mm" */
-const formatTime = (iso: string) => {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return iso;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
 const onImgError = (e: Event) => {

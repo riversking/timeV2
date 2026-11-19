@@ -142,8 +142,11 @@
 import { ref, watch, onMounted, onBeforeUnmount } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
-import { getPlayerPage, getTeamPage, getGamePage, getNews, getRecentGames, openScoreStream } from "@/api/portal";
+import { getPlayerPage, getGamePage, getNews, getRecentGames } from "@/api/portal";
 import NewsDetailDialog from "@/components/NewsDetailDialog.vue";
+import { formatDateTime as formatTime } from "@/utils/format";
+import { useScoreStream } from "@/composables/useScoreStream";
+import { useTeams } from "@/composables/useTeams";
 import { useClientAuth } from "@/composables/useClientAuth";
 
 const router = useRouter();
@@ -170,6 +173,7 @@ const openDetail = (n: any) => {
 
 const playerTotal = ref(0);
 const teamTotal = ref(0);
+const { loadTeams: loadSharedTeams } = useTeams();
 const gameTotal = ref(0);
 
 const loadPlayers = async () => {
@@ -189,10 +193,8 @@ const loadPlayers = async () => {
 
 const loadTeams = async () => {
   try {
-    const res = await getTeamPage({ currentPage: 1, pageSize: 1 });
-    if (res.code === 200) {
-      teamTotal.value = res.data?.total || 0;
-    }
+    const list = await loadSharedTeams();
+    teamTotal.value = list.length;
   } catch (error) {
     console.error("加载球队统计失败:", error);
   }
@@ -237,10 +239,6 @@ const loadRecentGames = async () => {
   }
 };
 
-// 比分实时推送（SSE 长连接：后台发现比分变动主动推送，前台只订阅不轮询）
-let scoreSource: EventSource | null = null;
-let scoreRetryTimer: number | null = null;
-
 /** 已完场或已产生比分时展示比分 */
 const hasScore = (g: any) => {
   if (g.isClosed) {
@@ -249,39 +247,19 @@ const hasScore = (g: any) => {
   return (g.awayTeamScore || 0) + (g.homeTeamScore || 0) > 0;
 };
 
-/** 收到比分变动事件：更新对应比赛卡片（比分 / 完场 / LIVE 标记） */
-const handleScoreUpdate = (e: MessageEvent) => {
-  let data: any;
-  try {
-    data = JSON.parse(e.data);
-  } catch (error) {
-    console.error("解析比分推送失败:", error);
-    return;
-  }
-  const game = recentGames.value.find((g) => g.gameId === data.gameId);
-  if (!game) {
-    return;
-  }
-  game.awayTeamScore = data.awayTeamScore;
-  game.homeTeamScore = data.homeTeamScore;
-  game.isClosed = data.isClosed;
-  game.isLive = !data.isClosed;
-};
-
-const connectScoreStream = () => {
-  scoreSource = openScoreStream();
-  scoreSource.addEventListener("scoreUpdate", handleScoreUpdate as EventListener);
-  // 服务重启等场景下 EventSource 收到非 200 响应会永久关闭且不再自动重连，这里统一改为定时手动重连
-  scoreSource.onerror = () => {
-    console.warn("比分推送连接中断，10 秒后重连");
-    scoreSource?.close();
-    scoreSource = null;
-    if (scoreRetryTimer) {
-      window.clearTimeout(scoreRetryTimer);
+// 比分实时推送：更新对应比赛卡片（比分 / 完场 / LIVE 标记）
+useScoreStream({
+  onScoreUpdate: (data) => {
+    const game = recentGames.value.find((g) => g.gameId === data.gameId);
+    if (!game) {
+      return;
     }
-    scoreRetryTimer = window.setTimeout(connectScoreStream, 10_000);
-  };
-};
+    game.awayTeamScore = data.awayTeamScore;
+    game.homeTeamScore = data.homeTeamScore;
+    game.isClosed = data.isClosed;
+    game.isLive = !data.isClosed;
+  },
+});
 
 /** 首页球员卡点击：详情门控——未登录先提示登录，已登录跳到球员页并打开详情 */
 const handlePlayerClick = (p: any) => {
@@ -317,14 +295,6 @@ const onImgError = (e: Event) => {
   img.style.visibility = "hidden";
 };
 
-const formatTime = (iso: string) => {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return iso;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
-
 /** 比赛日 "2026-10-20" → "10-20" */
 const formatDay = (day: string) => {
   if (!day || day.length < 10) return day || "-";
@@ -345,16 +315,6 @@ onMounted(() => {
   loadGames();
   loadNews();
   loadRecentGames();
-  connectScoreStream();
-});
-
-onBeforeUnmount(() => {
-  if (scoreRetryTimer) {
-    window.clearTimeout(scoreRetryTimer);
-    scoreRetryTimer = null;
-  }
-  scoreSource?.close();
-  scoreSource = null;
 });
 </script>
 

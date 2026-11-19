@@ -1,12 +1,13 @@
 <template>
-  <div id="app">
-    <router-view />
-  </div>
+  <el-config-provider :locale="zhCn">
+    <div id="app">
+      <router-view />
+    </div>
+  </el-config-provider>
 </template>
 
 <script setup lang="ts">
-import { useRouter, useRoute } from "vue-router";
-const route = useRoute();
+import zhCn from "element-plus/es/locale/lang/zh-cn";
 </script>
 
 <style>

@@ -48,83 +48,171 @@
       </div>
     </div>
 
-    <!-- 列表视图：以当天为锚点的时间线，上滑更早 / 下滑更晚 -->
+    <!-- 列表视图：左右切换日期，展示所选日期的比赛 -->
     <template v-if="viewMode === 'list'">
+      <div class="date-bar">
+        <button class="date-arrow" type="button" aria-label="前一天" @click="shiftSelectedDay(-1)">
+          ‹
+        </button>
+        <div class="date-track">
+          <button
+            v-for="d in dateWindow"
+            :key="d.day"
+            type="button"
+            class="date-chip"
+            :class="{ active: d.day === selectedDay, today: d.today }"
+            @click="selectDay(d.day)"
+          >
+            <span class="date-week">{{ d.week }}</span>
+            <span class="date-md">{{ d.md }}</span>
+          </button>
+        </div>
+        <button class="date-arrow" type="button" aria-label="后一天" @click="shiftSelectedDay(1)">
+          ›
+        </button>
+      </div>
+
       <div v-loading="loading" class="timeline">
-        <!-- 顶部哨兵：接近页首时加载更早的比赛 -->
-        <div ref="topRef" class="load-sentinel">
-          <div v-if="loadingOlder" class="load-status">
-            <el-icon class="is-loading" :size="16"><Loading /></el-icon>
-            <span>正在加载更早的比赛…</span>
-          </div>
-          <div v-else-if="noMoreOlder && games.length" class="load-end">
-            — 已经是本赛季最早的比赛 —
-          </div>
-        </div>
-
         <div v-for="group in groupedGames" :key="group.day" class="day-group">
-          <div class="day-header">
-            <span class="day-label">{{ group.label }}</span>
-            <span class="day-count">{{ group.items.length }} 场</span>
-          </div>
-
-          <div v-for="g in group.items" :key="g.gameId" class="game-row" @click="openGame(g)">
-            <div class="game-time">
-              <div class="time-main">{{ formatClock(g.dateTime) }}</div>
+          <div v-for="g in group.items" :key="g.gameId" class="game-row" :data-game-id="g.gameId" @click="openGame(g)">
+            <div class="game-score-block">
+              <div class="score-head">
+                <div class="score-time">
+                  <span class="score-time-main">{{ formatClock(g.dateTime) }}</span>
+                  <span v-if="g.channel" class="score-time-sub">{{ g.channel }}</span>
+                </div>
+                <div v-if="periodsOf(g).length" class="score-head-labels">
+                  <span v-for="q in periodsOf(g)" :key="`ha-${q.period}`">
+                    {{ q.period }}
+                  </span>
+                  <b>T</b>
+                </div>
+              </div>
+              <div class="score-team" :class="{ winner: isWinner(g, 'away') }">
+                <div class="score-team-label">
+                  <img
+                    v-if="teamLogo(g.awayTeam)"
+                    :src="teamLogo(g.awayTeam)"
+                    alt=""
+                    loading="lazy"
+                    @error="onImgError"
+                  />
+                  <span class="score-team-name">{{ g.awayTeam }}</span>
+                  <span v-if="recordText(g, 'away')" class="score-team-record">
+                    {{ recordText(g, "away") }}
+                  </span>
+                </div>
+                <div class="score-team-values">
+                  <span v-if="periodsOf(g).length" class="score-quarters">
+                    <span v-for="q in periodsOf(g)" :key="`a-${q.period}`">
+                      {{ q.awayScore ?? 0 }}
+                    </span>
+                  </span>
+                  <b class="score-num">{{ hasScore(g) ? (g.awayTeamScore ?? 0) : "-" }}</b>
+                </div>
+              </div>
+              <div class="score-team" :class="{ winner: isWinner(g, 'home') }">
+                <div class="score-team-label">
+                  <img
+                    v-if="teamLogo(g.homeTeam)"
+                    :src="teamLogo(g.homeTeam)"
+                    alt=""
+                    loading="lazy"
+                    @error="onImgError"
+                  />
+                  <span class="score-team-name">{{ g.homeTeam }}</span>
+                  <span v-if="recordText(g, 'home')" class="score-team-record">
+                    {{ recordText(g, "home") }}
+                  </span>
+                </div>
+                <div class="score-team-values">
+                  <span v-if="periodsOf(g).length" class="score-quarters">
+                    <span v-for="q in periodsOf(g)" :key="`h-${q.period}`">
+                      {{ q.homeScore ?? 0 }}
+                    </span>
+                  </span>
+                  <b class="score-num">{{ hasScore(g) ? (g.homeTeamScore ?? 0) : "-" }}</b>
+                </div>
+              </div>
             </div>
 
-            <div class="team away">
-              <span class="team-name">{{ g.awayTeam }}</span>
-              <img
-                v-if="teamLogo(g.awayTeam)"
-                :src="teamLogo(g.awayTeam)"
-                class="team-logo"
-                loading="lazy"
-                @error="onImgError"
-              />
-            </div>
-
-            <div class="game-center">
-              <template v-if="hasScore(g)">
-                <span class="score" :class="{ win: (g.awayTeamScore ?? 0) > (g.homeTeamScore ?? 0) }">{{ g.awayTeamScore ?? 0 }}</span>
-                <span class="vs-sep">-</span>
-                <span class="score" :class="{ win: (g.homeTeamScore ?? 0) > (g.awayTeamScore ?? 0) }">{{ g.homeTeamScore ?? 0 }}</span>
+            <div class="game-middle">
+              <template v-if="g.status === 'InProgress'">
+                <span class="live-pill"><i></i>{{ liveText(g) }}</span>
               </template>
-              <span v-else class="vs-text">VS</span>
+              <template v-else-if="hasScore(g)">
+                <button
+                  v-if="highlightOf(g)"
+                  class="hl-preview"
+                  type="button"
+                  @click.stop="openHighlights(g)"
+                >
+                  <img :src="highlightOf(g).thumbnail" alt="" loading="lazy" />
+                  <span class="hl-preview-text">
+                    <span class="hl-preview-title">
+                      {{ highlightOf(g).headline || "高光时刻" }}
+                    </span>
+                    <span class="hl-preview-desc">
+                      {{ highlightDesc(g) }}
+                    </span>
+                  </span>
+                </button>
+                <button v-else class="highlight-btn" type="button" @click.stop="openHighlights(g)">
+                  <el-icon><VideoPlay /></el-icon>
+                  <span>高光时刻</span>
+                </button>
+              </template>
+              <template v-else>
+                <el-tag :type="statusInfo(g).type" size="small" effect="dark">
+                  {{ statusInfo(g).text }}
+                </el-tag>
+              </template>
             </div>
 
-            <div class="team home">
-              <img
-                v-if="teamLogo(g.homeTeam)"
-                :src="teamLogo(g.homeTeam)"
-                class="team-logo"
-                loading="lazy"
-                @error="onImgError"
-              />
-              <span class="team-name">{{ g.homeTeam }}</span>
-            </div>
-
-            <div class="game-status">
-              <el-tag :type="statusInfo(g).type" size="small" effect="dark">
-                {{ statusInfo(g).text }}
-              </el-tag>
-              <span class="channel" v-if="g.channel">{{ g.channel }}</span>
+            <div class="game-performers">
+              <div class="perf-title">
+                <span>{{ hasScore(g) ? "Top Performers" : "赛前信息" }}</span>
+                <span v-if="topPlayers(g).length" class="perf-more">详情 ›</span>
+              </div>
+              <div v-if="topPlayers(g).length" class="perf-list">
+                <div
+                  v-for="p in topPlayers(g)"
+                  :key="`${g.gameId}-${p.side}`"
+                  class="perf-row"
+                >
+                  <img
+                    v-if="playerHeadshot(p)"
+                    class="perf-avatar"
+                    :src="playerHeadshot(p)"
+                    alt=""
+                    loading="lazy"
+                    @error="onAvatarError(p)"
+                  />
+                  <span v-else class="perf-avatar perf-avatar-fallback">
+                    {{ playerInitial(p) }}
+                  </span>
+                  <div class="perf-info">
+                    <div class="perf-head">
+                      <span class="perf-name">{{ playerShortName(p) }}</span>
+                      <span v-if="playerMeta(p)" class="perf-meta">{{ playerMeta(p) }}</span>
+                    </div>
+                    <div class="perf-stats">
+                      <b>{{ p.points ?? 0 }}</b> PTS
+                      <span>{{ p.rebounds ?? 0 }} REB</span>
+                      <span>{{ p.assists ?? 0 }} AST</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div v-else class="perf-empty">
+                <span>{{ hasScore(g) ? "暂无球员数据" : "比赛尚未开始" }}</span>
+                <span class="perf-more">详情 ›</span>
+              </div>
             </div>
           </div>
         </div>
 
-        <!-- 底部哨兵：接近页尾时加载更晚的比赛 -->
-        <div ref="bottomRef" class="load-sentinel">
-          <div v-if="loadingNewer" class="load-status">
-            <el-icon class="is-loading" :size="16"><Loading /></el-icon>
-            <span>正在加载更晚的比赛…</span>
-          </div>
-          <div v-else-if="noMoreNewer && games.length" class="load-end">
-            — 已经是本赛季最新的比赛 —
-          </div>
-        </div>
-
-        <el-empty v-if="!loading && !games.length" description="暂无赛程数据" />
+        <el-empty v-if="!loading && !games.length" description="当日暂无比赛" />
       </div>
     </template>
 
@@ -148,37 +236,127 @@
           <h3 class="day-title">{{ selectedDayText }} 的比赛</h3>
           <div v-loading="loadingDayGames" class="day-list">
             <div v-for="g in calendarGames" :key="g.gameId" class="day-item" @click="openGame(g)">
-              <div class="day-time">{{ formatClock(g.dateTime) }}</div>
-              <div class="day-match">
-                <span class="team-name">{{ g.awayTeam }}</span>
-                <img
-                  v-if="teamLogo(g.awayTeam)"
-                  :src="teamLogo(g.awayTeam)"
-                  class="team-logo-sm"
-                  loading="lazy"
-                  @error="onImgError"
-                />
-                <span class="day-center">
-                  <template v-if="hasScore(g)">
-                    <span class="score-sm" :class="{ win: (g.awayTeamScore ?? 0) > (g.homeTeamScore ?? 0) }">{{ g.awayTeamScore ?? 0 }}</span>
-                    <span class="vs-sep">-</span>
-                    <span class="score-sm" :class="{ win: (g.homeTeamScore ?? 0) > (g.awayTeamScore ?? 0) }">{{ g.homeTeamScore ?? 0 }}</span>
-                  </template>
-                  <span v-else class="vs-text">VS</span>
-                </span>
-                <img
-                  v-if="teamLogo(g.homeTeam)"
-                  :src="teamLogo(g.homeTeam)"
-                  class="team-logo-sm"
-                  loading="lazy"
-                  @error="onImgError"
-                />
-                <span class="team-name">{{ g.homeTeam }}</span>
+              <div class="game-score-block">
+                <div class="cal-time">
+                  <span class="cal-time-main">{{ formatClock(g.dateTime) }}</span>
+                  <span v-if="g.channel" class="cal-time-sub">{{ g.channel }}</span>
+                </div>
+                <div v-if="periodsOf(g).length" class="score-head">
+                  <span class="score-head-logo"></span>
+                  <div class="score-head-info">
+                    <span class="score-head-name"></span>
+                    <span class="score-head-labels">
+                      <span v-for="q in periodsOf(g)" :key="`hca-${q.period}`">
+                        {{ q.period }}
+                      </span>
+                      <b>T</b>
+                    </span>
+                  </div>
+                </div>
+                <div class="score-team" :class="{ winner: isWinner(g, 'away') }">
+                  <div class="score-team-info">
+                    <div class="score-team-main">
+                      <span class="score-team-name">{{ g.awayTeam }}</span>
+                      <span class="score-tail">
+                        <span v-if="periodsOf(g).length" class="score-quarters">
+                          <span v-for="q in periodsOf(g)" :key="`ca-${q.period}`">
+                            {{ q.awayScore ?? 0 }}
+                          </span>
+                        </span>
+                        <b class="score-num">{{ hasScore(g) ? (g.awayTeamScore ?? 0) : "-" }}</b>
+                      </span>
+                    </div>
+                    <div v-if="recordText(g, 'away')" class="score-team-record">
+                      {{ recordText(g, "away") }}
+                    </div>
+                  </div>
+                </div>
+                <div class="score-team" :class="{ winner: isWinner(g, 'home') }">
+                  <div class="score-team-info">
+                    <div class="score-team-main">
+                      <span class="score-team-name">{{ g.homeTeam }}</span>
+                      <span class="score-tail">
+                        <span v-if="periodsOf(g).length" class="score-quarters">
+                          <span v-for="q in periodsOf(g)" :key="`ch-${q.period}`">
+                            {{ q.homeScore ?? 0 }}
+                          </span>
+                        </span>
+                        <b class="score-num">{{ hasScore(g) ? (g.homeTeamScore ?? 0) : "-" }}</b>
+                      </span>
+                    </div>
+                    <div v-if="recordText(g, 'home')" class="score-team-record">
+                      {{ recordText(g, "home") }}
+                    </div>
+                  </div>
+                </div>
               </div>
-              <div class="day-status">
-                <el-tag :type="statusInfo(g).type" size="small" effect="dark">
-                  {{ statusInfo(g).text }}
-                </el-tag>
+
+              <div class="game-middle">
+                <template v-if="g.status === 'InProgress'">
+                  <span class="live-pill"><i></i>{{ liveText(g) }}</span>
+                </template>
+                <template v-else-if="hasScore(g)">
+                  <button
+                    v-if="highlightOf(g)"
+                    class="hl-preview"
+                    type="button"
+                    @click.stop="openHighlights(g)"
+                  >
+                    <img :src="highlightOf(g).thumbnail" alt="" loading="lazy" />
+                    <span class="hl-preview-text">
+                      <span class="hl-preview-title">
+                        {{ highlightOf(g).headline || "高光时刻" }}
+                      </span>
+                      <span class="hl-preview-desc">
+                        {{ highlightDesc(g) }}
+                      </span>
+                    </span>
+                  </button>
+                  <button v-else class="highlight-btn" type="button" @click.stop="openHighlights(g)">
+                    <el-icon><VideoPlay /></el-icon>
+                    <span>高光时刻</span>
+                  </button>
+                </template>
+                <template v-else>
+                  <el-tag :type="statusInfo(g).type" size="small" effect="dark">
+                    {{ statusInfo(g).text }}
+                  </el-tag>
+                </template>
+              </div>
+
+              <div class="game-performers">
+                <div class="perf-title">Top Performers</div>
+                <template v-if="topPlayers(g).length">
+                  <div
+                    v-for="p in topPlayers(g)"
+                    :key="`${g.gameId}-${p.side}`"
+                    class="perf-row"
+                  >
+                    <img
+                      v-if="playerHeadshot(p)"
+                      class="perf-avatar"
+                      :src="playerHeadshot(p)"
+                      alt=""
+                      loading="lazy"
+                      @error="onAvatarError(p)"
+                    />
+                    <span v-else class="perf-avatar perf-avatar-fallback">
+                      {{ playerInitial(p) }}
+                    </span>
+                    <div class="perf-info">
+                      <div class="perf-head">
+                        <span class="perf-name">{{ playerShortName(p) }}</span>
+                        <span v-if="playerMeta(p)" class="perf-meta">{{ playerMeta(p) }}</span>
+                      </div>
+                      <div class="perf-stats">
+                        <b>{{ p.points ?? 0 }}</b> PTS
+                        <span>{{ p.rebounds ?? 0 }} REB</span>
+                        <span>{{ p.assists ?? 0 }} AST</span>
+                      </div>
+                    </div>
+                  </div>
+                </template>
+                <span v-else class="no-perf">{{ hasScore(g) ? "暂无球员数据" : "待开赛" }}</span>
               </div>
             </div>
           </div>
@@ -190,16 +368,26 @@
         </div>
       </div>
     </template>
+  <GameHighlightsDialog ref="highlightsRef" @open-detail="openGame" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
 import { useRouter } from "vue-router";
-import { Loading } from "@element-plus/icons-vue";
-import { getGamePage, getGameCalendar, getTeamPage, openScoreStream } from "@/api/portal";
+import { VideoPlay } from "@element-plus/icons-vue";
+import GameHighlightsDialog from "@/components/GameHighlightsDialog.vue";
+import { getGamePage, getGameCalendar, getGameDetail } from "@/api/portal";
+import { useScoreStream } from "@/composables/useScoreStream";
+import { useTeams } from "@/composables/useTeams";
 
 const router = useRouter();
+
+const highlightsRef = ref<InstanceType<typeof GameHighlightsDialog> | null>(null);
+
+const openHighlights = (game: any) => {
+  highlightsRef.value?.open(game);
+};
 
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
@@ -219,11 +407,6 @@ const currentSeason = () => {
   const [y, m] = todayStr.value.split("-").map(Number);
   return m >= 7 ? y + 1 : y;
 };
-
-const seasonLabel = computed(() => {
-  const s = currentSeason();
-  return `${s - 1}-${String(s % 100).padStart(2, "0")}`;
-});
 
 const shiftDay = (day: string, delta: number) => {
   const [y, m, d] = day.split("-").map(Number);
@@ -259,6 +442,60 @@ const formatClock = (dt: string) => {
   return m ? `${m[4]}:${m[5]}` : dt;
 };
 
+/* ---------- 日期切换 ---------- */
+
+const selectedDay = ref(todayStr.value);
+
+/** 以选中日期为中心的 7 天窗口（ESPN 式左右切换） */
+const dateWindow = computed(() =>
+  Array.from({ length: 7 }, (_, index) => {
+    const day = shiftDay(selectedDay.value, index - 3);
+    const [y, m, d] = day.split("-").map(Number);
+    return {
+      day,
+      week: WEEKDAYS[new Date(y, m - 1, d).getDay()],
+      md: `${m}/${d}`,
+      today: day === todayStr.value,
+    };
+  }),
+);
+
+const fetchSelectedDay = async () => {
+  loading.value = true;
+  games.value = [];
+  noMoreOlder.value = true;
+  noMoreNewer.value = true;
+  try {
+    const res = await getGamePage({
+      currentPage: 1,
+      pageSize: 50,
+      season: 0,
+      date: selectedDay.value,
+      teamId: selectedTeamId.value || 0,
+    });
+    if (res.code === 200) {
+      games.value = sortGames(res.data?.games || []);
+    }
+  } catch (error) {
+    console.error("加载当日赛程失败:", error);
+  } finally {
+    loading.value = false;
+  }
+};
+
+const selectDay = (day: string) => {
+  if (!day || day === selectedDay.value) {
+    return;
+  }
+  selectedDay.value = day;
+  fetchSelectedDay();
+  window.scrollTo({ top: 0, behavior: "auto" });
+};
+
+const shiftSelectedDay = (delta: number) => {
+  selectDay(shiftDay(selectedDay.value, delta));
+};
+
 /* ---------- 列表时间线 ---------- */
 
 const games = ref<any[]>([]);
@@ -271,7 +508,7 @@ const topRef = ref<HTMLElement | null>(null);
 const bottomRef = ref<HTMLElement | null>(null);
 
 const selectedTeamId = ref<number | null>(null);
-const teams = ref<any[]>([]);
+const { teams, loadTeams } = useTeams();
 const teamLogoMap = ref<Record<string, string>>({});
 
 const teamLogo = (key: string) => teamLogoMap.value[key] || "";
@@ -346,31 +583,61 @@ const timelineReq = (mode: "forward" | "backward") => {
   return params;
 };
 
-const loadInitial = async () => {
-  loading.value = true;
-  games.value = [];
-  noMoreOlder.value = false;
-  noMoreNewer.value = false;
-  try {
-    const res = await getGamePage(timelineReq("forward"));
-    if (res.code === 200) {
-      const batch = res.data?.games || [];
-      if (batch.length) {
-        mergeGames(batch);
-      }
-      noMoreNewer.value = batch.length < PAGE_SIZE;
+/** 记录视口内第一条比赛行作为滚动锚点，插入更早数据后据此还原位置 */
+const captureScrollAnchor = () => {
+  const rows = document.querySelectorAll<HTMLElement>(".game-row[data-game-id]");
+  for (const row of rows) {
+    const rect = row.getBoundingClientRect();
+    if (rect.bottom > 0) {
+      return { gameId: row.dataset.gameId || "", top: rect.top };
     }
-  } catch (error) {
-    console.error("加载赛程失败:", error);
-  } finally {
-    loading.value = false;
   }
-  await nextTick();
-  if (!games.value.length) {
-    // 当天及以后没有比赛（休赛期/赛季末）：向前取最近的比赛
-    await loadOlder();
+  return null;
+};
+
+const restoreScrollAnchor = (
+  anchor: { gameId: string; top: number } | null,
+  prevScroll: number,
+  delta: number,
+) => {
+  if (anchor?.gameId) {
+    const el = document.querySelector<HTMLElement>(
+      `.game-row[data-game-id="${anchor.gameId}"]`,
+    );
+    if (el) {
+      window.scrollBy(0, el.getBoundingClientRect().top - anchor.top);
+      return;
+    }
   }
-  maybeLoadNewer();
+  if (delta > 0) {
+    window.scrollTo(0, prevScroll + delta);
+  }
+};
+
+/** 视口落在列表空白处时，自动滚到最近的一场比赛，避免整栏“消失” */
+const ensureGameRowVisible = () => {
+  const rows = Array.from(document.querySelectorAll<HTMLElement>(".game-row"));
+  if (!rows.length) {
+    return;
+  }
+  const visible = rows.some((row) => {
+    const rect = row.getBoundingClientRect();
+    return rect.bottom > 0 && rect.top < window.innerHeight;
+  });
+  if (visible) {
+    return;
+  }
+  let nearest: HTMLElement | null = null;
+  let nearestDistance = Number.POSITIVE_INFINITY;
+  for (const row of rows) {
+    const rect = row.getBoundingClientRect();
+    const distance = rect.bottom <= 0 ? -rect.bottom : rect.top - window.innerHeight;
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearest = row;
+    }
+  }
+  nearest?.scrollIntoView({ block: "center" });
 };
 
 const loadOlder = async () => {
@@ -380,6 +647,7 @@ const loadOlder = async () => {
   loadingOlder.value = true;
   const prevHeight = document.documentElement.scrollHeight;
   const prevScroll = window.scrollY;
+  const anchor = captureScrollAnchor();
   try {
     const res = await getGamePage(timelineReq("backward"));
     if (res.code === 200) {
@@ -388,9 +656,10 @@ const loadOlder = async () => {
         mergeGames(batch);
         await nextTick();
         const delta = document.documentElement.scrollHeight - prevHeight;
-        // 顶部插入后补偿滚动位置：视口内容不跳变
-        if (delta > 0) {
-          window.scrollTo(0, prevScroll + delta);
+        // 以视口内比赛行为锚点还原位置，避免与浏览器滚动锚定叠加导致跳到空白页尾
+        if (viewMode.value === "list") {
+          restoreScrollAnchor(anchor, prevScroll, delta);
+          ensureGameRowVisible();
         }
       }
       noMoreOlder.value = batch.length < PAGE_SIZE;
@@ -441,6 +710,30 @@ const maybeLoadNewer = () => {
 
 /** 顶部哨兵进入触发区（页首附近）则加载更早的比赛；仅在向上滚动时触发，避免下滑浏览时无谓预取 */
 let lastScrollY = 0;
+let blankCheckTimer = 0;
+
+const elementInViewport = (el: Element) => {
+  const rect = el.getBoundingClientRect();
+  return rect.bottom > 0 && rect.top < window.innerHeight;
+};
+
+/** 滚动后若视口既无比赛行也无加载哨兵，说明落在了空白区域，自动回到最近一场比赛 */
+const checkBlankViewport = () => {
+  window.clearTimeout(blankCheckTimer);
+  blankCheckTimer = window.setTimeout(() => {
+    if (viewMode.value !== "list" || !games.value.length || loading.value) {
+      return;
+    }
+    if (Array.from(document.querySelectorAll(".game-row")).some(elementInViewport)) {
+      return;
+    }
+    if (Array.from(document.querySelectorAll(".load-sentinel")).some(elementInViewport)) {
+      return;
+    }
+    ensureGameRowVisible();
+  }, 200);
+};
+
 const onScroll = () => {
   if (viewMode.value !== "list") {
     return;
@@ -455,6 +748,7 @@ const onScroll = () => {
     }
   }
   maybeLoadNewer();
+  checkBlankViewport();
 };
 
 /** 页首向上滑动意图（滚轮/触摸）：页面已无法继续向上滚动时，同样加载更早的比赛 */
@@ -495,6 +789,8 @@ const groupedGames = computed(() => {
 /* ---------- 日历视图 ---------- */
 
 const viewMode = ref<"list" | "calendar">("list");
+/** 列表滚动位置：切换视图后恢复，避免回到列表时停在错误位置 */
+let listScrollY = 0;
 const calendarDate = ref(new Date());
 const calendarMonth = ref("");
 const dayCountMap = ref<Record<string, number>>({});
@@ -518,7 +814,7 @@ const pageSub = computed(() => {
   if (viewMode.value === "calendar") {
     return "翻月浏览或选择任意日期查看赛程，可查看往年赛季";
   }
-  return `${seasonLabel.value} 赛季 · 从今天开始：向上滑动查看更早，向下滑动查看更晚`;
+  return "左右切换日期查看比赛，可查看任意历史比赛日";
 });
 
 /** 日历不做赛季过滤：任何月份的赛程（含往赛季）都能查到 */
@@ -571,17 +867,14 @@ const fetchDayGames = async () => {
 
 const fetchTeams = async () => {
   try {
-    const res = await getTeamPage({ currentPage: 1, pageSize: 50 });
-    if (res.code === 200) {
-      teams.value = res.data?.teams || [];
-      const map: Record<string, string> = {};
-      for (const t of teams.value) {
-        if (t.key && t.nbaDotComTeamId) {
-          map[t.key] = `https://cdn.nba.com/logos/nba/${t.nbaDotComTeamId}/global/L/logo.svg`;
-        }
+    const list = await loadTeams();
+    const map: Record<string, string> = {};
+    for (const t of list) {
+      if (t.key && t.nbaDotComTeamId) {
+        map[t.key] = `https://cdn.nba.com/logos/nba/${t.nbaDotComTeamId}/global/L/logo.svg`;
       }
-      teamLogoMap.value = map;
     }
+    teamLogoMap.value = map;
   } catch (error) {
     console.error("加载球队信息失败:", error);
   }
@@ -596,18 +889,32 @@ const openGame = (g: any) => {
 
 const handleViewChange = (mode: "list" | "calendar") => {
   if (viewMode.value === mode) return;
+  if (viewMode.value === "list") {
+    listScrollY = window.scrollY;
+  }
   viewMode.value = mode;
   if (mode === "calendar") {
     fetchCalendar();
     fetchDayGames();
-  } else if (!games.value.length) {
-    loadInitial();
+    return;
   }
+  if (!games.value.length) {
+    listScrollY = 0;
+    fetchSelectedDay();
+  }
+  // 列表重新挂载后恢复进入日历前的滚动位置，避免停在空白或越界位置
+  nextTick(() => {
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    window.scrollTo(0, Math.min(listScrollY, maxScroll));
+    lastScrollY = window.scrollY;
+    ensureGameRowVisible();
+    maybeLoadNewer();
+  });
 };
 
 const handleTeamChange = () => {
   if (viewMode.value === "list") {
-    loadInitial();
+    fetchSelectedDay();
   } else {
     fetchCalendar();
     fetchDayGames();
@@ -633,14 +940,132 @@ const statusInfo = (g: any): { text: string; type: "primary" | "warning" | "info
 /** 已结束或进行中的比赛都有比分（未开赛只显示 VS） */
 const hasScore = (g: any) => Boolean(g.isClosed) || g.status === "InProgress" || g.status === "Final";
 
+const periodLabel = (period: number) => {
+  if (!period || period < 1) return "";
+  if (period <= 4) return `第${period}节`;
+  return period === 5 ? "加时" : `加时${period - 4}`;
+};
+
+/** 实时状态文案：优先中场等特殊状态，其次节次+剩余时间 */
+const liveText = (g: any) => {
+  if (!g || g.status !== "InProgress") return "";
+  const detail = String(g.statusDetail || "");
+  if (/halftime/i.test(detail)) return "中场休息";
+  const period = Number(g.period || 0);
+  const clock = String(g.clock || "");
+  if (period > 0) return `${periodLabel(period)}${clock ? ` ${clock}` : ""}`;
+  return "进行中";
+};
+
+/** 每节比分（详情未同步时为空） */
+const periodsOf = (g: any) => (Array.isArray(g?.periods) ? g.periods : []);
+
+/** 球队战绩：总战绩 + 本场身份对应的主/客场战绩 */
+const recordText = (g: any, side: "away" | "home") => {
+  const record = side === "away" ? g?.awayRecord : g?.homeRecord;
+  if (!record) return "";
+  const total = `${record.wins ?? 0}-${record.losses ?? 0}`;
+  const split =
+    side === "away"
+      ? `客场 ${record.awayWins ?? 0}-${record.awayLosses ?? 0}`
+      : `主场 ${record.homeWins ?? 0}-${record.homeLosses ?? 0}`;
+  return `${total} · ${split}`;
+};
+
+/** 两队表现最佳球员（后端按得分优先、篮板+助攻次之选出） */
+const topPlayers = (g: any) => {
+  const players: any[] = [];
+  if (g?.awayTop) players.push({ ...g.awayTop, team: g.awayTeam, side: "away" });
+  if (g?.homeTop) players.push({ ...g.homeTop, team: g.homeTeam, side: "home" });
+  return players;
+};
+
+const avatarFailures = ref<Record<string, boolean>>({});
+
+const headshotUrl = (p: any) =>
+  p?.headshot ||
+  (p?.playerId ? `https://a.espncdn.com/i/headshots/nba/players/full/${p.playerId}.png` : "");
+
+const playerHeadshot = (p: any) => {
+  const url = headshotUrl(p);
+  return url && !avatarFailures.value[url] ? url : "";
+};
+
+const onAvatarError = (p: any) => {
+  const url = headshotUrl(p);
+  if (url) avatarFailures.value = { ...avatarFailures.value, [url]: true };
+};
+
+const playerShortName = (p: any) => {
+  const shortName = String(p?.shortName || "").trim();
+  if (shortName) return shortName;
+  const parts = String(p?.name || "").trim().split(/\s+/);
+  return parts.length > 1 ? `${parts[0][0]}. ${parts[parts.length - 1]}` : String(p?.name || "");
+};
+
+const playerInitial = (p: any) => String(playerShortName(p) || "?").charAt(0).toUpperCase();
+
+const playerMeta = (p: any) =>
+  [p?.jersey ? `#${p.jersey}` : "", p?.team].filter(Boolean).join(" - ");
+
+const isWinner = (g: any, side: "away" | "home") => {
+  if (!hasScore(g)) return false;
+  const away = Number(g.awayTeamScore ?? 0);
+  const home = Number(g.homeTeamScore ?? 0);
+  return side === "away" ? away > home : home > away;
+};
+
+/** 首条高光视频（详情同步时写入，卡片做预览+说明） */
+const highlightOf = (g: any) => {
+  const video = g?.highlight;
+  return video && video.thumbnail ? video : null;
+};
+
+/** 说明文案：与标题重复时用默认文案 */
+const highlightDesc = (g: any) => {
+  const video = highlightOf(g);
+  if (!video) return "";
+  const desc = String(video.description || "").trim();
+  if (!desc || desc === String(video.headline || "").trim()) return "点击播放本场高光";
+  return desc;
+};
+
+const applyDetailInfo = (g: any, info: any) => {
+  if (!g || !info) return;
+  g.awayTop = info.awayTop || null;
+  g.homeTop = info.homeTop || null;
+  g.period = info.period ?? g.period;
+  g.clock = info.clock ?? g.clock;
+  g.statusDetail = info.statusDetail ?? g.statusDetail;
+  g.highlight = info.highlight || g.highlight;
+  if (info.status) g.status = info.status;
+  g.isClosed = Boolean(info.isClosed);
+};
+
+const detailRefreshing = new Set<number>();
+
+/** 详情同步后刷新单场最佳球员（详情任务每分钟推送一次失效通知） */
+const refreshGameCard = async (gameId: number) => {
+  if (!gameId || detailRefreshing.has(gameId)) return;
+  detailRefreshing.add(gameId);
+  try {
+    const res = await getGameDetail({ gameId });
+    const info = res?.code === 200 ? res.data?.detail?.game : null;
+    if (!info) return;
+    games.value.forEach((g) => Number(g.gameId) === gameId && applyDetailInfo(g, info));
+    calendarGames.value.forEach((g) => Number(g.gameId) === gameId && applyDetailInfo(g, info));
+  } catch {
+    // 实时增强失败不影响主列表展示
+  } finally {
+    detailRefreshing.delete(gameId);
+  }
+};
+
 const onImgError = (e: Event) => {
   (e.target as HTMLImageElement).style.visibility = "hidden";
 };
 
 /* ---------- 比分实时推送：更新列表/日历中已加载的比赛 ---------- */
-
-let scoreSource: EventSource | null = null;
-let scoreRetryTimer: number | null = null;
 
 const applyScore = (g: any, data: any) => {
   if (!g || Number(g.gameId) !== Number(data.gameId)) {
@@ -652,37 +1077,33 @@ const applyScore = (g: any, data: any) => {
   if (data.status) {
     g.status = data.status;
   }
+  g.period = data.period ?? g.period;
+  g.clock = data.clock ?? g.clock;
+  g.statusDetail = data.statusDetail ?? g.statusDetail;
 };
 
-const handleScoreUpdate = (e: MessageEvent) => {
-  let data: any;
-  try {
-    data = JSON.parse(e.data);
-  } catch (error) {
-    console.error("解析比分推送失败:", error);
-    return;
-  }
-  games.value.forEach((g) => applyScore(g, data));
-  calendarGames.value.forEach((g) => applyScore(g, data));
-};
-
-const connectScoreStream = () => {
-  scoreSource = openScoreStream();
-  scoreSource.addEventListener("scoreUpdate", handleScoreUpdate as EventListener);
-  scoreSource.onerror = () => {
-    scoreSource?.close();
-    scoreSource = null;
-    if (scoreRetryTimer) {
-      window.clearTimeout(scoreRetryTimer);
+useScoreStream({
+  onScoreUpdate: (data) => {
+    games.value.forEach((g) => applyScore(g, data));
+    calendarGames.value.forEach((g) => applyScore(g, data));
+    const updated =
+      games.value.find((g) => Number(g.gameId) === Number(data.gameId)) ||
+      calendarGames.value.find((g) => Number(g.gameId) === Number(data.gameId));
+    if (updated && hasScore(updated) && !updated.awayTop && !updated.homeTop) {
+      refreshGameCard(Number(data.gameId));
     }
-    scoreRetryTimer = window.setTimeout(connectScoreStream, 10_000);
-  };
-};
+  },
+  onGameDetailUpdate: (data) => {
+    const id = Number(data?.gameId);
+    if (id) {
+      refreshGameCard(id);
+    }
+  },
+});
 
 onMounted(() => {
-  loadInitial();
+  fetchSelectedDay();
   fetchTeams();
-  connectScoreStream();
   window.addEventListener("scroll", onScroll, { passive: true });
   window.addEventListener("resize", onScroll, { passive: true });
   window.addEventListener("wheel", onWheel, { passive: true });
@@ -691,12 +1112,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
-  scoreSource?.close();
-  scoreSource = null;
-  if (scoreRetryTimer) {
-    window.clearTimeout(scoreRetryTimer);
-    scoreRetryTimer = null;
-  }
+  window.clearTimeout(blankCheckTimer);
   window.removeEventListener("scroll", onScroll);
   window.removeEventListener("resize", onScroll);
   window.removeEventListener("wheel", onWheel);
@@ -797,6 +1213,91 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 10px;
   min-height: 320px;
+  overflow-anchor: none;
+}
+
+/* 日期切换栏（ESPN 式左右切换） */
+.date-bar {
+  position: sticky;
+  top: 64px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 6px 8px;
+  background: #0f172a;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+}
+
+.date-arrow {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.date-arrow:hover {
+  color: #fb923c;
+  border-color: rgba(249, 115, 22, 0.6);
+}
+
+.date-track {
+  flex: 1;
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+
+.date-chip {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.date-chip:hover {
+  color: #f1f5f9;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.date-chip.today:not(.active) {
+  color: #fb923c;
+}
+
+.date-chip.active {
+  color: #fff;
+  font-weight: 700;
+  background: linear-gradient(135deg, #f97316, #ea580c);
+}
+
+.date-week {
+  font-size: 10.5px;
+  line-height: 1;
+}
+
+.date-md {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
 }
 
 .day-group {
@@ -807,15 +1308,14 @@ onUnmounted(() => {
 
 .day-header {
   position: sticky;
-  top: 72px;
+  top: 64px;
   z-index: 10;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 6px 14px;
   border-radius: 10px;
-  background: rgba(15, 23, 42, 0.92);
-  backdrop-filter: blur(8px);
+  background: #0f172a;
   border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
@@ -833,7 +1333,8 @@ onUnmounted(() => {
 
 .game-row {
   display: grid;
-  grid-template-columns: 90px 1fr 120px 1fr 160px;
+  grid-template-columns: 380px 214px minmax(230px, 1fr);
+  gap: 10px 14px;
   align-items: center;
   background: rgba(30, 41, 59, 0.75);
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -848,17 +1349,58 @@ onUnmounted(() => {
   background: rgba(30, 41, 59, 0.95);
 }
 
-.game-time {
+.score-time {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  align-items: baseline;
+  gap: 8px;
+  width: 200px;
+  flex-shrink: 0;
+  min-width: 0;
 }
 
-.time-main {
-  font-size: 15px;
+.score-time-main {
+  font-size: 13px;
   font-weight: 700;
   color: #f1f5f9;
   font-variant-numeric: tabular-nums;
+}
+
+.score-time-sub {
+  font-size: 11px;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.score-team-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 200px;
+  flex: 0 0 200px;
+  min-width: 0;
+}
+
+.game-row .score-team-label img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.score-team-values {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.game-row .score-team-record {
+  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .team {
@@ -939,6 +1481,495 @@ onUnmounted(() => {
 .channel {
   font-size: 12px;
   color: #64748b;
+}
+
+.game-score-block {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  min-width: 0;
+}
+
+.game-row .game-score-block {
+  align-items: stretch;
+  width: 100%;
+}
+
+.game-row .score-head {
+  justify-content: flex-start;
+  width: 100%;
+}
+
+.game-row .score-team {
+  justify-content: flex-start;
+  width: 100%;
+}
+
+.score-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.score-head-logo {
+  width: 28px;
+  flex-shrink: 0;
+}
+
+.score-head-info {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.score-head-name {
+  min-width: 44px;
+}
+
+.score-head-labels {
+  display: flex;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.score-head-labels span,
+.score-head-labels b {
+  width: 20px;
+  text-align: right;
+}
+
+.score-head-labels b {
+  width: 40px;
+  color: #fb923c;
+}
+
+.score-team {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.score-team-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.score-team-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.score-team-record {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.score-team img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.score-team-name {
+  min-width: 44px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #e2e8f0;
+  letter-spacing: 0.5px;
+}
+
+.score-tail {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.score-quarters {
+  display: flex;
+  gap: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.score-quarters > span {
+  width: 20px;
+  text-align: right;
+}
+
+.score-num {
+  min-width: 40px;
+  text-align: right;
+  font-size: 24px;
+  font-weight: 900;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+.score-team.winner .score-num {
+  color: #fb923c;
+}
+
+.game-middle {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #fb923c;
+}
+
+.live-pill i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fb923c;
+  animation: live-pulse 1.6s ease-out infinite;
+}
+
+@keyframes live-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(249, 115, 22, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(249, 115, 22, 0);
+  }
+}
+
+.highlight-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(249, 115, 22, 0.45);
+  background: rgba(249, 115, 22, 0.1);
+  color: #fb923c;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.highlight-btn:hover {
+  background: rgba(249, 115, 22, 0.22);
+}
+
+.hl-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  width: 100%;
+  padding: 5px;
+  border-radius: 8px;
+  border: 1px solid rgba(249, 115, 22, 0.35);
+  background: rgba(249, 115, 22, 0.08);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.hl-preview:hover {
+  border-color: rgba(249, 115, 22, 0.7);
+  background: rgba(249, 115, 22, 0.16);
+}
+
+.hl-preview img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 5px;
+  object-fit: cover;
+  background: #0f172a;
+}
+
+.hl-preview-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 2px 1px;
+}
+
+.hl-preview-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fdba74;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hl-preview-desc {
+  font-size: 11px;
+  line-height: 1.3;
+  color: #94a3b8;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.game-performers {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+/* 列表模式：右侧信息铺满列宽，避免大面积留白 */
+.game-row .perf-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.game-row .perf-more {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.game-row .perf-list {
+  display: flex;
+  gap: 18px;
+  width: 100%;
+}
+
+.game-row .perf-list .perf-row {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.game-row .perf-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px dashed rgba(148, 163, 184, 0.25);
+  border-radius: 10px;
+  font-size: 11px;
+  color: #64748b;
+}
+
+@media (max-width: 560px) {
+  .game-row .perf-list {
+    flex-direction: column;
+    gap: 8px;
+  }
+}
+
+.perf-title {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.perf-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.perf-avatar {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: top center;
+  background: #1e293b;
+}
+
+.perf-avatar-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  font-size: 15px;
+  font-weight: 800;
+  color: #94a3b8;
+}
+
+.perf-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.perf-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.perf-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.perf-meta {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.perf-stats {
+  display: flex;
+  gap: 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.perf-stats b {
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #fb923c;
+}
+
+.no-perf {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.day-item .score-team-name {
+  min-width: 34px;
+  font-size: 13px;
+}
+
+.day-item .score-num {
+  min-width: 30px;
+  font-size: 16px;
+}
+
+.day-item .score-head-logo {
+  display: none;
+}
+
+.day-item .score-head-name {
+  min-width: 34px;
+}
+
+.day-item .score-head-labels {
+  gap: 5px;
+  font-size: 10px;
+}
+
+.day-item .score-head-labels span {
+  width: 16px;
+}
+
+.day-item .score-head-labels b {
+  width: 30px;
+}
+
+.day-item .score-quarters {
+  gap: 5px;
+  font-size: 10.5px;
+}
+
+.day-item .score-quarters > span {
+  width: 16px;
+}
+
+.day-item .score-team-record {
+  font-size: 9.5px;
+}
+
+.day-item .score-tail {
+  gap: 5px;
+}
+
+.day-item .perf-row {
+  gap: 7px;
+}
+
+.day-item .perf-avatar {
+  width: 30px;
+  height: 30px;
+}
+
+.day-item .perf-avatar-fallback {
+  font-size: 12px;
+}
+
+.day-item .perf-name {
+  font-size: 11px;
+}
+
+.day-item .perf-meta {
+  font-size: 9.5px;
+}
+
+.day-item .perf-stats {
+  gap: 5px;
+  font-size: 9.5px;
+}
+
+.day-item .perf-stats b {
+  font-size: 11px;
+}
+
+.day-item .live-pill {
+  font-size: 12px;
+}
+
+.day-item .highlight-btn {
+  font-size: 11px;
+  padding: 4px 9px;
+}
+
+.day-item .hl-preview {
+  gap: 4px;
+  padding: 4px;
+}
+
+.day-item .hl-preview-title {
+  font-size: 10.5px;
+}
+
+.day-item .hl-preview-desc {
+  font-size: 10px;
+  -webkit-line-clamp: 1;
 }
 
 /* 滚动加载状态 */
@@ -1102,9 +2133,9 @@ onUnmounted(() => {
 
 .day-item {
   display: grid;
-  grid-template-columns: 90px 1fr 90px;
+  grid-template-columns: minmax(0, 1.15fr) 136px minmax(0, 1.15fr);
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   background: rgba(30, 41, 59, 0.75);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
@@ -1117,11 +2148,30 @@ onUnmounted(() => {
   border-color: rgba(249, 115, 22, 0.4);
 }
 
-.day-time {
-  font-size: 13px;
-  font-weight: 600;
+.cal-time {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.day-item .game-score-block {
+  gap: 8px;
+}
+
+.cal-time-main {
+  font-size: 12px;
+  font-weight: 700;
   color: #f1f5f9;
   font-variant-numeric: tabular-nums;
+}
+
+.cal-time-sub {
+  font-size: 9.5px;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .day-match {
@@ -1168,7 +2218,7 @@ onUnmounted(() => {
 }
 
 /* 响应式 */
-@media (max-width: 900px) {
+@media (max-width: 940px) {
   .game-row {
     grid-template-columns: 1fr;
     gap: 10px;
@@ -1176,9 +2226,6 @@ onUnmounted(() => {
   .team.away,
   .team.home {
     justify-content: center;
-  }
-  .day-header {
-    top: 66px;
   }
   .calendar-layout {
     flex-direction: column;

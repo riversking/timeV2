@@ -49,6 +49,7 @@
 import { ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { getNewsDetail } from "@/api/portal";
+import { formatDateTime as formatTime } from "@/utils/format";
 
 const props = defineProps<{
   /** 当前新闻条目（列表项，含 id） */
@@ -94,15 +95,6 @@ const loadDetail = async () => {
 const parseIdFromLink = (link: string) => {
   const matched = /\/id\/(\d+)/.exec(link || "");
   return matched ? matched[1] : "";
-};
-
-/** ESPN 发布时间 ISO 串 → "YYYY-MM-DD HH:mm" */
-const formatTime = (iso: string) => {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return iso;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
 const onImgError = (e: Event) => {

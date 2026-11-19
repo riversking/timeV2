@@ -206,7 +206,9 @@
 import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ArrowLeft } from "@element-plus/icons-vue";
-import { getGameDetail, getTeamPage, openScoreStream } from "@/api/portal";
+import { getGameDetail } from "@/api/portal";
+import { useScoreStream } from "@/composables/useScoreStream";
+import { useTeams } from "@/composables/useTeams";
 
 const route = useRoute();
 const router = useRouter();
@@ -314,8 +316,10 @@ const formatClock = (dt: string) => {
   return m ? `${m[4]}:${m[5]}` : dt;
 };
 
-const load = async () => {
-  loading.value = true;
+const load = async (showLoading = true) => {
+  if (showLoading) {
+    loading.value = true;
+  }
   errorMsg.value = "";
   try {
     const res = await getGameDetail({ gameId });
@@ -332,85 +336,63 @@ const load = async () => {
     console.error("加载比赛详情失败:", error);
     errorMsg.value = "加载失败，请稍后重试";
   } finally {
-    loading.value = false;
+    if (showLoading) {
+      loading.value = false;
+    }
   }
 };
 
 /* 球队 logo（库内 key → NBA 官方 CDN） */
 const teamLogoMap = ref<Record<string, string>>({});
+const { loadTeams } = useTeams();
 const teamLogo = (key: string) => teamLogoMap.value[key] || "";
 
 const fetchTeams = async () => {
   try {
-    const res = await getTeamPage({ currentPage: 1, pageSize: 50 });
-    if (res.code === 200) {
-      const map: Record<string, string> = {};
-      for (const t of res.data?.teams || []) {
-        if (t.key && t.nbaDotComTeamId) {
-          map[t.key] = `https://cdn.nba.com/logos/nba/${t.nbaDotComTeamId}/global/L/logo.svg`;
-        }
+    const list = await loadTeams();
+    const map: Record<string, string> = {};
+    for (const t of list) {
+      if (t.key && t.nbaDotComTeamId) {
+        map[t.key] = `https://cdn.nba.com/logos/nba/${t.nbaDotComTeamId}/global/L/logo.svg`;
       }
-      teamLogoMap.value = map;
     }
+    teamLogoMap.value = map;
   } catch (error) {
     console.error("加载球队信息失败:", error);
   }
 };
 
-/* 比分实时推送：更新比分板；完场后重拉详情补齐每节比分与球员数据 */
-let scoreSource: EventSource | null = null;
-let scoreRetryTimer: number | null = null;
-
-const handleScoreUpdate = (e: MessageEvent) => {
-  let data: any;
+/* 详情实时推送：后台只发 gameId 失效通知，匹配后按需重拉库内详情 */
+let detailReloading = false;
+const reloadDetail = async () => {
+  if (detailReloading) return;
+  detailReloading = true;
   try {
-    data = JSON.parse(e.data);
-  } catch (error) {
-    console.error("解析比分推送失败:", error);
-    return;
-  }
-  if (!game.value || data.gameId !== gameId) {
-    return;
-  }
-  const wasClosed = !!game.value.isClosed;
-  game.value.awayTeamScore = data.awayTeamScore;
-  game.value.homeTeamScore = data.homeTeamScore;
-  game.value.isClosed = data.isClosed;
-  if (!wasClosed && data.isClosed) {
-    load();
+    await load(false);
+  } finally {
+    detailReloading = false;
   }
 };
 
-/* 详情实时推送：后台定时同步每节比分与球员数据后直接下发，按 gameId 匹配后原地渲染 */
-const handleDetailUpdate = (e: MessageEvent) => {
-  let data: any;
-  try {
-    data = JSON.parse(e.data);
-  } catch (error) {
-    console.error("解析详情推送失败:", error);
-    return;
-  }
-  if (data.gameId !== gameId || !data.detail) {
-    return;
-  }
-  periods.value = data.detail.periods || [];
-  awayBox.value = data.detail.awayBox || {};
-  homeBox.value = data.detail.homeBox || {};
-};
-
-const connectScoreStream = () => {
-  scoreSource = openScoreStream();
-  scoreSource.addEventListener("scoreUpdate", handleScoreUpdate as EventListener);
-  scoreSource.addEventListener("gameDetailUpdate", handleDetailUpdate as EventListener);
-  scoreSource.onerror = () => {
-    scoreSource?.close();
-    scoreSource = null;
-    if (scoreRetryTimer) {
-      window.clearTimeout(scoreRetryTimer);
+useScoreStream({
+  onScoreUpdate: (data) => {
+    if (!game.value || data.gameId !== gameId) {
+      return;
     }
-    scoreRetryTimer = window.setTimeout(connectScoreStream, 10_000);
-  };
-};
+    const wasClosed = !!game.value.isClosed;
+    game.value.awayTeamScore = data.awayTeamScore;
+    game.value.homeTeamScore = data.homeTeamScore;
+    game.value.isClosed = data.isClosed;
+    if (!wasClosed && data.isClosed) {
+      load();
+    }
+  },
+  onGameDetailUpdate: (data) => {
+    if (Number(data.gameId) === gameId) {
+      reloadDetail();
+    }
+  },
+});
 
 const goBack = () => {
   if (window.history.state?.back) {
@@ -427,16 +409,6 @@ const onImgError = (e: Event) => {
 onMounted(() => {
   load();
   fetchTeams();
-  connectScoreStream();
-});
-
-onBeforeUnmount(() => {
-  if (scoreRetryTimer) {
-    window.clearTimeout(scoreRetryTimer);
-    scoreRetryTimer = null;
-  }
-  scoreSource?.close();
-  scoreSource = null;
 });
 </script>
 

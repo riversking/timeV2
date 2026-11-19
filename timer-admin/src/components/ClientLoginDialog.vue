@@ -62,6 +62,13 @@
           </div>
         </div>
       </el-form-item>
+      <el-form-item v-if="!isRegister" label="安全验证" required>
+        <SliderCaptcha
+          ref="sliderRef"
+          @success="onSliderSuccess"
+          @reset="sliderTicket = ''"
+        />
+      </el-form-item>
       <div v-if="error" class="error-tip">{{ error }}</div>
       <el-button
         type="primary"
@@ -88,8 +95,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
+import SliderCaptcha from "@/components/SliderCaptcha.vue";
 import { useClientAuth } from "@/composables/useClientAuth";
 
 const { loginDialogVisible, clientLogin, clientRegister, fetchCaptcha, closeLoginDialog } =
@@ -102,6 +110,18 @@ const isRegister = computed(() => mode.value === "register");
 const captchaId = ref("");
 const captchaImage = ref("");
 const captchaLoading = ref(false);
+
+const sliderRef = ref<InstanceType<typeof SliderCaptcha> | null>(null);
+const sliderTicket = ref("");
+
+const onSliderSuccess = (ticket: string) => {
+  sliderTicket.value = ticket;
+};
+
+const refreshSlider = () => {
+  sliderTicket.value = "";
+  nextTick(() => sliderRef.value?.refresh());
+};
 
 const loadCaptcha = async () => {
   if (captchaLoading.value) return;
@@ -129,6 +149,7 @@ watch(loginDialogVisible, (val) => {
     form.value.captchaCode = "";
     captchaId.value = "";
     captchaImage.value = "";
+    refreshSlider();
   }
 });
 watch(visible, (val) => {
@@ -146,7 +167,7 @@ const canSubmit = computed(() => {
     return false;
   }
   if (!isRegister.value) {
-    return true;
+    return !!sliderTicket.value;
   }
   return !!form.value.confirmPassword && !!form.value.captchaCode;
 });
@@ -156,8 +177,11 @@ const switchMode = (next: "login" | "register") => {
   error.value = null;
   form.value.confirmPassword = "";
   form.value.captchaCode = "";
+  sliderTicket.value = "";
   if (next === "register") {
     loadCaptcha();
+  } else {
+    refreshSlider();
   }
 };
 
@@ -171,6 +195,10 @@ const handleSubmit = async () => {
     error.value = "请先获取并输入图片验证码";
     return;
   }
+  if (!isRegister.value && !sliderTicket.value) {
+    error.value = "请先完成滑块验证";
+    return;
+  }
   loading.value = true;
   try {
     if (isRegister.value) {
@@ -182,18 +210,22 @@ const handleSubmit = async () => {
       );
       ElMessage.success("注册成功，已自动登录！");
     } else {
-      await clientLogin(form.value.username, form.value.password);
+      await clientLogin(form.value.username, form.value.password, sliderTicket.value);
       ElMessage.success("登录成功！");
     }
     closeLoginDialog();
     form.value.password = "";
     form.value.confirmPassword = "";
     form.value.captchaCode = "";
+    sliderTicket.value = "";
   } catch (err: any) {
     if (isRegister.value) {
       // 验证码一次性消费，失败后刷新
       form.value.captchaCode = "";
       loadCaptcha();
+    } else {
+      // 登录票据一次性消费，失败后需重新滑块验证
+      refreshSlider();
     }
     if (err?.response?.status === 401) {
       error.value = "用户名或密码错误";

@@ -291,13 +291,14 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { useRoute } from "vue-router";
 import { ElMessage } from "element-plus";
 import { Lock } from "@element-plus/icons-vue";
-import { getPlayerPage, getPlayerDetail, getPlayerSeasonStats, getTeamPage } from "@/api/portal";
+import { getPlayerPage, getPlayerDetail, getPlayerSeasonStats } from "@/api/portal";
 import { useClientAuth } from "@/composables/useClientAuth";
+import { useTeams } from "@/composables/useTeams";
 
 const route = useRoute();
 const { isClientLoggedIn, openLoginDialog } = useClientAuth();
 
-const teams = ref<any[]>([]);
+const { teams, loadTeams } = useTeams();
 const teamsLoading = ref(false);
 const selectedTeamId = ref<number | null>(null);
 
@@ -438,9 +439,8 @@ const teamLogo = (t: any) =>
 const fetchTeams = async () => {
   teamsLoading.value = true;
   try {
-    const res = await getTeamPage({ currentPage: 1, pageSize: 50 });
-    if (res.code === 200) {
-      teams.value = res.data?.teams || [];
+    const list = await loadTeams();
+    if (list.length) {
       const first = eastTeams.value[0] || westTeams.value[0];
       if (first) {
         selectedTeamId.value = first.teamId;

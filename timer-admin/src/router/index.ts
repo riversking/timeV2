@@ -37,13 +37,13 @@ const router = createRouter({
     },
     {
       path: "/home",
-      name: "首页",
+      name: "Home",
       component: () => import("@/views/Home.vue"),
       meta: { requiresAuth: true },
     },
     {
       path: "/",
-      name: "首页",
+      name: "Root",
       component: () => import("@/views/Home.vue"),
       meta: { requiresAuth: true },
     },
@@ -128,7 +128,7 @@ function convertToRoutes(menuList: MenuTreeVO[]): RouteRecordRaw[] {
         name: item.menuName,
         component: componentPath,
         children: item.children ? convertToRoutes(item.children) : [],
-        meta: { keepAlive: true },
+        meta: { keepAlive: true, isKeepAlive: true },
       };
     })
     .filter(Boolean);
@@ -165,6 +165,26 @@ export async function ensurePortalRoutes() {
     });
   });
 }
+
+const PORTAL_FAVICON = "/nba-favicon.svg";
+const DEFAULT_FAVICON = "/vite.svg";
+
+function applyFavicon(path: string) {
+  const href = path === "/portal" || path.startsWith("/portal/") ? PORTAL_FAVICON : DEFAULT_FAVICON;
+  let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  if (!link) {
+    link = document.createElement("link");
+    link.rel = "icon";
+    document.head.appendChild(link);
+  }
+  if (link.getAttribute("href") !== href) {
+    link.setAttribute("href", href);
+  }
+}
+
+router.afterEach((to) => {
+  applyFavicon(to.path);
+});
 
 router.beforeEach(async (to, from, next) => {
   const userStore = useUserStore();

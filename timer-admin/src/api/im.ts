@@ -37,3 +37,14 @@ export async function getGroupInfo(data?: any) {
     .post(`${API_PREFIX}/group/getGroupInfo`, data || {})
     .then((res) => res.data);
 }
+
+export async function getChatHistory(data: {
+  chatType: "private" | "group";
+  targetId: string;
+  beforeId?: number;
+  pageSize?: number;
+}) {
+  return http
+    .post(`${API_PREFIX}/message/getChatHistory`, data)
+    .then((res) => res.data);
+}

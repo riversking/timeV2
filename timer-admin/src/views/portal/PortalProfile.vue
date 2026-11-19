@@ -329,11 +329,11 @@ import {
   getMySocial,
   getMomentPage,
   getPortalProfile,
-  getTeamPage,
   unfollowUser,
   updatePortalJersey,
 } from "@/api/portal";
 import { useClientAuth } from "@/composables/useClientAuth";
+import { useTeams } from "@/composables/useTeams";
 
 const router = useRouter();
 const { clientUsername, isClientLoggedIn, openLoginDialog } = useClientAuth();
@@ -342,7 +342,7 @@ const loading = ref(false);
 const avatarError = ref(false);
 const profile = ref<any>(null);
 const social = ref<any>({ communityTeamIds: [], following: [], followers: [] });
-const teams = ref<any[]>([]);
+const { teams, loadTeams } = useTeams();
 const moments = ref<any[]>([]);
 const momentTotal = ref(0);
 const page = ref(1);
@@ -549,10 +549,10 @@ const load = async () => {
   }
   loading.value = true;
   try {
-    const [profileRes, socialRes, teamRes] = await Promise.all([
+    const [profileRes, socialRes, teamList] = await Promise.all([
       getPortalProfile(),
       getMySocial(),
-      getTeamPage({ currentPage: 1, pageSize: 50 }),
+      loadTeams(),
     ]);
     if (profileRes.code !== 200) {
       ElMessage.error(profileRes.message || "加载个人资料失败");
@@ -562,8 +562,8 @@ const load = async () => {
     if (socialRes.code === 200) {
       social.value = socialRes.data || social.value;
     }
-    if (teamRes.code === 200) {
-      teams.value = teamRes.data?.teams || [];
+    if (teamList) {
+      teams.value = teamList;
     }
     await loadMoments(1);
   } catch (error) {

@@ -125,6 +125,16 @@
                 <span class="moment-author">{{ moment.userName || moment.userId }}</span>
                 <span class="moment-sub">
                   <span class="moment-time">{{ relativeTime(moment.createTime) }}</span>
+                  <span v-if="moment.status === 'PENDING_REVIEW'" class="moment-status pending">
+                    审核中
+                  </span>
+                  <span
+                    v-else-if="moment.status === 'REJECTED'"
+                    class="moment-status rejected"
+                    :title="moment.rejectReason || '审核未通过'"
+                  >
+                    未通过
+                  </span>
                   <button
                     v-if="communityLabel(moment.teamId)"
                     class="moment-community"
@@ -622,7 +632,6 @@ import {
   addMomentComment,
   recordMomentShare,
   getNews,
-  getTeamPage,
   getMySocial,
   joinCommunity,
   leaveCommunity,
@@ -630,7 +639,9 @@ import {
   unfollowUser,
 } from "@/api/portal";
 import { useClientAuth } from "@/composables/useClientAuth";
+import { useTeams } from "@/composables/useTeams";
 import NewsDetailDialog from "@/components/NewsDetailDialog.vue";
+import { formatRelativeTime as relativeTime, formatMonthDay as newsTime } from "@/utils/format";
 
 const PAGE_SIZE = 10;
 const COMMENT_PAGE_SIZE = 10;
@@ -650,6 +661,8 @@ interface MomentItem {
   commentCount?: number;
   shareCount?: number;
   liked?: boolean;
+  status?: string;
+  rejectReason?: string;
 }
 
 interface CommentItem {
@@ -723,7 +736,7 @@ const commentLoading = ref(false);
 const commentContent = ref("");
 const commentSubmitting = ref(false);
 
-const teams = ref<PortalTeam[]>([]);
+const { teams, loadTeams: loadSharedTeams } = useTeams();
 const teamsLoading = ref(false);
 const myCommunityIds = ref<number[]>([]);
 const communityUpdating = ref<number | null>(null);
@@ -751,30 +764,6 @@ const commentPlaceholder = computed(() => {
 
 function initial(name?: string | null) {
   return (name || "U").charAt(0).toUpperCase();
-}
-
-/** 服务端时间形如 "yyyy-MM-dd HH:mm:ss"，替换空格以兼容 Safari 解析 */
-function relativeTime(time: string) {
-  if (!time) return "";
-  const date = new Date(time.replace(" ", "T"));
-  if (Number.isNaN(date.getTime())) return time;
-  const diff = Date.now() - date.getTime();
-  if (diff < 60_000) return "刚刚";
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
-  if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)} 天前`;
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}`;
-}
-
-function newsTime(iso: string) {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 function imageList(moment: MomentItem) {
@@ -898,7 +887,13 @@ async function handlePublish() {
     draftImages.value = [];
     imageUrl.value = "";
     composeVisible.value = false;
-    ElMessage.success(teamId ? "已发布到社区" : "发布成功");
+    ElMessage.success(
+      res.data.moment.status === "PENDING_REVIEW"
+        ? "已提交审核，通过后对其他人可见"
+        : teamId
+          ? "已发布到社区"
+          : "发布成功",
+    );
   } catch (error) {
     console.error("发布动态失败:", error);
     ElMessage.error("发布失败，请稍后重试");
@@ -1234,10 +1229,7 @@ function openCommunityById(teamId?: number) {
 async function loadTeams() {
   teamsLoading.value = true;
   try {
-    const res = await getTeamPage({ currentPage: 1, pageSize: 50 });
-    if (res.code === 200) {
-      teams.value = res.data?.teams || [];
-    }
+    await loadSharedTeams();
   } catch (error) {
     console.error("加载球队社区失败:", error);
   } finally {
@@ -1662,6 +1654,23 @@ onMounted(() => {
 .moment-time {
   font-size: 12px;
   color: #64748b;
+}
+
+.moment-status {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.moment-status.pending {
+  color: #fdba74;
+  background: rgba(249, 115, 22, 0.16);
+}
+
+.moment-status.rejected {
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.16);
 }
 
 .moment-sub {

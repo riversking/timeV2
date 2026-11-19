@@ -31,11 +31,26 @@
             <div class="hero-meta">
               <span class="hero-chip">{{ team.key }}</span>
               <span v-if="team.headCoach" class="hero-chip">主教练 {{ team.headCoach }}</span>
-              <span v-if="standing" class="hero-chip accent">
-                {{ standing.wins }}-{{ standing.losses }} · {{ pctText }}
-              </span>
               <span v-if="standing" class="hero-chip">{{ rankText }}</span>
             </div>
+          </div>
+          <div v-if="standing" class="hero-record">
+            <div class="hero-record-top">
+              <b class="record-wins">{{ standing.wins }}<small>胜</small></b>
+              <b class="record-losses">{{ standing.losses }}<small>负</small></b>
+            </div>
+            <div
+              class="hero-record-bar"
+              role="img"
+              :aria-label="`${standing.wins} 胜 ${standing.losses} 负`"
+            >
+              <i class="record-win" :style="{ width: `${winPercent}%` }"></i>
+              <i
+                class="record-loss"
+                :style="{ width: recordTotal ? `${100 - winPercent}%` : '0%' }"
+              ></i>
+            </div>
+            <em v-if="seasonText" class="hero-record-season">{{ seasonText }}</em>
           </div>
           <div class="hero-actions">
             <button
@@ -298,13 +313,13 @@ import {
   getMySocial,
   getPlayerPage,
   getTeamDetail,
-  getTeamPage,
   getTeamSeasonStats,
   getTeamStandings,
   joinCommunity,
   leaveCommunity,
 } from "@/api/portal";
 import { useClientAuth } from "@/composables/useClientAuth";
+import { useTeams } from "@/composables/useTeams";
 
 const route = useRoute();
 const router = useRouter();
@@ -313,7 +328,7 @@ const { isClientLoggedIn, openLoginDialog } = useClientAuth();
 const teamId = Number(route.params.teamId);
 const loading = ref(true);
 const team = ref<any>(null);
-const teams = ref<any[]>([]);
+const { teams, loadTeams } = useTeams();
 const standing = ref<any>(null);
 const pastGames = ref<any[]>([]);
 const futureGames = ref<any[]>([]);
@@ -340,6 +355,14 @@ const secondaryColor = computed(() =>
 const pctText = computed(() =>
   standing.value ? `${(Number(standing.value.winPct || 0) * 100).toFixed(1)}%` : "-",
 );
+const recordTotal = computed(
+  () => Number(standing.value?.wins || 0) + Number(standing.value?.losses || 0),
+);
+const winPercent = computed(() => {
+  if (!recordTotal.value) return 0;
+  return Math.round((Number(standing.value?.wins || 0) / recordTotal.value) * 1000) / 10;
+});
+const seasonText = ref("");
 const rankText = computed(() => {
   if (!standing.value) return "";
   const conf = conferenceLabel(team.value?.conference);
@@ -511,9 +534,9 @@ const load = async () => {
   }
   loading.value = true;
   try {
-    const [detailRes, teamsRes, standingsRes, socialRes] = await Promise.all([
+    const [detailRes, teamList, standingsRes, socialRes] = await Promise.all([
       getTeamDetail({ teamId }),
-      getTeamPage({ currentPage: 1, pageSize: 50 }),
+      loadTeams(),
       getTeamStandings({ season: 0 }),
       getMySocial().catch(() => null),
     ]);
@@ -522,7 +545,7 @@ const load = async () => {
       return;
     }
     team.value = detailRes.data.team;
-    teams.value = teamsRes.code === 200 ? teamsRes.data?.teams || [] : [];
+    teams.value = teamList || [];
     const standings = standingsRes.code === 200 ? standingsRes.data?.standings || [] : [];
     standing.value =
       standings.find((s: any) => Number(s.teamId) === Number(teamId)) || null;
@@ -533,6 +556,9 @@ const load = async () => {
     }
 
     const season = seasonOf(standingsRes) || 0;
+    seasonText.value = season
+      ? `${String(season - 1).slice(-2)}-${String(season).slice(-2)}常规赛`
+      : "";
     const [rosterRes, statsRes] = await Promise.all([
       getPlayerPage({ currentPage: 1, pageSize: 100, teamId }),
       getTeamSeasonStats({ teamId, season }),
@@ -716,6 +742,69 @@ onMounted(load);
 
 .hero-actions {
   flex-shrink: 0;
+}
+
+.hero-record {
+  flex-shrink: 0;
+  width: 240px;
+  padding: 2px 0;
+}
+
+.hero-record-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.hero-record-top b {
+  font-size: 26px;
+  font-weight: 900;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-record-top b small {
+  margin-left: 2px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hero-record-top .record-wins {
+  color: #93c5fd;
+}
+
+.hero-record-top .record-losses {
+  color: #fca5a5;
+}
+
+.hero-record-bar {
+  display: flex;
+  height: 8px;
+  margin: 8px 0 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.25);
+}
+
+.hero-record-bar i {
+  display: block;
+  height: 100%;
+  transition: width 0.5s ease;
+}
+
+.hero-record-bar .record-win {
+  background: linear-gradient(90deg, #60a5fa, #3b82f6);
+}
+
+.hero-record-bar .record-loss {
+  background: linear-gradient(90deg, #f87171, #ef4444);
+  opacity: 0.9;
+}
+
+.hero-record-season {
+  font-size: 11.5px;
+  font-style: normal;
+  color: rgba(203, 213, 225, 0.72);
 }
 
 .join-btn {
@@ -1407,6 +1496,9 @@ onMounted(load);
     font-size: 20px;
   }
   .hero-actions {
+    width: 100%;
+  }
+  .hero-record {
     width: 100%;
   }
   .stat-cards {

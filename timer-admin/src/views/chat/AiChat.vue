@@ -601,6 +601,7 @@ import {
   getFriendPage,
   getMyGroups,
   getGroupMembers,
+  getChatHistory,
 } from "@/api/im";
 import { useUserStore } from "@/store/user";
 import AddFriendModal from "./AddFriendModal.vue";
@@ -874,6 +875,37 @@ const generateMsgFingerprint = (payload: any): string => {
   return `hash_${payload.from}_${payload.content}_${secondTimestamp}`;
 };
 
+/** 打开会话时从服务端拉取历史，与本地缓存合并（服务端为底，保留未落库的临时消息） */
+const loadChatHistory = async (chatType: "private" | "group", targetId: string) => {
+  try {
+    const res = await getChatHistory({ chatType, targetId, pageSize: 30 });
+    if (res.code !== 200 || !res.data?.messages) return;
+    // 请求期间已切换会话则丢弃结果
+    if (chatType === "private" && selectedUser.value?.friendId !== targetId) return;
+    if (chatType === "group" && String(selectedGroup.value?.groupId) !== targetId) return;
+    const history: ChatMessage[] = res.data.messages.map((m: any) => ({
+      id: String(m.id),
+      type: m.fromUserId === currentUserId.value ? "user" : "ai",
+      content: m.content,
+      fromUserId: m.fromUserId,
+    }));
+    const cacheKey = chatType === "group" ? `group:${targetId}` : targetId;
+    const cached: ChatMessage[] = messageCache.value.get(cacheKey) || [];
+    const serverOwnContents = new Set(
+      history.filter((m) => m.type === "user").map((m) => m.content),
+    );
+    const localOnly = cached
+      .filter((m) => !m.id || !/^\d+$/.test(String(m.id)))
+      .filter((m) => m.type !== "user" || !serverOwnContents.has(m.content));
+    const merged = [...history, ...localOnly];
+    messageCache.value.set(cacheKey, merged);
+    chatMessages.value = merged;
+    nextTick(scrollToBottom);
+  } catch (e) {
+    console.error("加载聊天记录失败:", e);
+  }
+};
+
 const selectUser = (user: Friend) => {
   selectedGroup.value = null;
   selectedUser.value = user;
@@ -881,6 +913,7 @@ const selectUser = (user: Friend) => {
   const cached = messageCache.value.get(user.friendId);
   chatMessages.value = cached ? [...cached] : [];
   nextTick(scrollToBottom);
+  loadChatHistory("private", user.friendId);
 };
 
 const selectGroup = async (group: Group) => {
@@ -893,6 +926,7 @@ const selectGroup = async (group: Group) => {
   groupAnnounceText.value = group.announcement || "";
   nextTick(scrollToBottom);
   loadGroupMembers(group.groupId);
+  loadChatHistory("group", String(group.groupId));
 };
 
 const selectChatHistoryUser = (id: string) => {

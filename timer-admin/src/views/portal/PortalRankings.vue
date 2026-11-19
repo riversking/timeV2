@@ -306,7 +306,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
 import { ElMessage } from "element-plus";
-import { getTeamStandings, getPlayerStatLeaders, getDailyLeaders, getTeamPage } from "@/api/portal";
+import { getTeamStandings, getPlayerStatLeaders, getDailyLeaders } from "@/api/portal";
+import { useTeams } from "@/composables/useTeams";
 
 const mainTabs = [
   { label: "球队排名", value: "team" },
@@ -467,6 +468,7 @@ const playerExtra = (row: any) =>
 const teamExtra = (row: any) =>
   isDaily.value ? formatMargin(row.margin) : `${row.games || 0} 场`;
 
+const { loadTeams } = useTeams();
 const teamLogoMap = ref<Record<string, string>>({});
 const teamNameMap = ref<Record<string, string>>({});
 
@@ -620,22 +622,20 @@ const switchStat = (statType: string) => {
 
 const fetchTeams = async () => {
   try {
-    const res = await getTeamPage({ currentPage: 1, pageSize: 50 });
-    if (res.code === 200) {
-      const logos: Record<string, string> = {};
-      const names: Record<string, string> = {};
-      for (const t of res.data?.teams || []) {
-        if (!t.key) continue;
-        if (t.nbaDotComTeamId) {
-          logos[t.key] = `https://cdn.nba.com/logos/nba/${t.nbaDotComTeamId}/global/L/logo.svg`;
-        }
-        if (t.name) {
-          names[t.key] = t.name;
-        }
+    const list = await loadTeams();
+    const logos: Record<string, string> = {};
+    const names: Record<string, string> = {};
+    for (const t of list) {
+      if (!t.key) continue;
+      if (t.nbaDotComTeamId) {
+        logos[t.key] = `https://cdn.nba.com/logos/nba/${t.nbaDotComTeamId}/global/L/logo.svg`;
       }
-      teamLogoMap.value = logos;
-      teamNameMap.value = names;
+      if (t.name) {
+        names[t.key] = t.name;
+      }
     }
+    teamLogoMap.value = logos;
+    teamNameMap.value = names;
   } catch (error) {
     console.error("加载球队队标失败:", error);
   }

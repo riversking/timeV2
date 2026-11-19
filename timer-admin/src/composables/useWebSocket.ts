@@ -66,6 +66,10 @@ export default function useWebSocket(url: string) {
       socket.value.onmessage = (event) => {
         try {
           messages.value.push(JSON.parse(event.data));
+          // 长会话防止内存单调增长
+          if (messages.value.length > 500) {
+            messages.value.splice(0, messages.value.length - 500);
+          }
         } catch (e) {
           console.error("解析消息失败:", e);
         }
