@@ -50,6 +50,13 @@ public interface PortalUserRepository extends ReactiveCrudRepository<PortalUserE
             """)
     Mono<Long> updateJerseyNumber(String portalUserId, int jerseyNumber);
 
+    @Modifying
+    @Query("""
+            UPDATE portal_user SET salt = :salt, password = :password, update_time = NOW()
+            WHERE portal_user_id = :portalUserId AND is_deleted = 0
+            """)
+    Mono<Long> updatePassword(String portalUserId, String salt, String password);
+
     /**
      * 发现用户：仅正常状态、未删除、排除自己，支持用户名/昵称关键字
      */

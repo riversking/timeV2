@@ -1,5 +1,6 @@
 package com.rivers.user.service.impl;
 
+import com.rivers.core.constant.SessionConstant;
 import com.rivers.core.tree.TreeFactory;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.proto.*;
@@ -13,6 +14,7 @@ import com.rivers.user.repository.TimerUserRepository;
 import com.rivers.user.repository.TimerUserRoleRepository;
 import com.rivers.user.service.IUserService;
 import com.rivers.user.util.PasswordGenerator;
+import com.rivers.user.util.PasswordHasher;
 import com.rivers.user.vo.MenuTreeVO;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
@@ -20,6 +22,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -34,6 +37,8 @@ public class UserServiceImpl implements IUserService {
     public static final String USER_EMPTY = "用户ID不能为空";
     private static final Integer NOT_DELETED = 0;
     private static final String ONLINE_KEY_PREFIX = "user:online:";
+    private static final String ADMIN_DISABLED_PREFIX = "admin:user:disabled:";
+    private static final String ADMIN_PWD_RESET_PREFIX = "admin:user:pwd-reset:";
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final TimerUserRepository timerUserRepository;
@@ -75,18 +80,24 @@ public class UserServiceImpl implements IUserService {
                     if (Boolean.TRUE.equals(exists)) {
                         return Mono.just(ResultVO.<Void>fail("用户ID已存在"));
                     }
-                    TimerUser timerUser = new TimerUser();
-                    timerUser.setUsername(saveUserReq.getUsername());
-                    timerUser.setUserId(userId);
-                    timerUser.setPassword(PasswordGenerator.generateComplexPassword(16));
-                    timerUser.setPhone(saveUserReq.getPhone());
-                    timerUser.setMail(saveUserReq.getMail());
-                    timerUser.setUserCode(UUID.randomUUID().toString());
-                    timerUser.setCreateUser(currentUserId);
-                    timerUser.setUpdateUser(currentUserId);
-                    timerUser.setCreateTime(LocalDateTime.now());
-                    timerUser.setUpdateTime(LocalDateTime.now());
-                    return timerUserRepository.save(timerUser).thenReturn(ResultVO.<Void>ok());
+                    String rawPassword = PasswordGenerator.generateComplexPassword(16);
+                    return Mono.fromCallable(() -> {
+                                TimerUser timerUser = new TimerUser();
+                                timerUser.setUsername(saveUserReq.getUsername());
+                                timerUser.setUserId(userId);
+                                timerUser.setPassword(PasswordHasher.hashSelfContained(rawPassword));
+                                timerUser.setPhone(saveUserReq.getPhone());
+                                timerUser.setMail(saveUserReq.getMail());
+                                timerUser.setUserCode(UUID.randomUUID().toString());
+                                timerUser.setCreateUser(currentUserId);
+                                timerUser.setUpdateUser(currentUserId);
+                                timerUser.setCreateTime(LocalDateTime.now());
+                                timerUser.setUpdateTime(LocalDateTime.now());
+                                return timerUser;
+                            })
+                            .subscribeOn(Schedulers.boundedElastic())
+                            .flatMap(timerUserRepository::save)
+                            .thenReturn(ResultVO.<Void>ok());
                 })
                 .onErrorResume(Exception.class, e -> {
                     log.error("保存用户失败", e);
@@ -182,8 +193,11 @@ public class UserServiceImpl implements IUserService {
         if (StringUtils.isBlank(userReq.getUserId())) {
             return Mono.just(ResultVO.fail("用户不能为空"));
         }
-        return timerUserRepository.softDeleteByUserId(userReq.getUserId())
-                .thenReturn(ResultVO.<Void>ok())
+        String userId = userReq.getUserId();
+        return timerUserRepository.softDeleteByUserId(userId)
+                .flatMap(rows -> rows == 0
+                        ? Mono.just(ResultVO.<Void>fail("用户不存在"))
+                        : syncAdminDisabledMark(userId, true).thenReturn(ResultVO.<Void>ok()))
                 .onErrorResume(Exception.class, e -> {
                     log.error("删除用户失败", e);
                     return Mono.just(ResultVO.fail("删除用户失败"));
@@ -262,11 +276,42 @@ public class UserServiceImpl implements IUserService {
         return timerUserRepository.updateDisable(userId, isDisable, loginUser.getUserId())
                 .flatMap(rows -> rows == 0
                         ? Mono.just(ResultVO.<Void>fail("用户不存在"))
-                        : Mono.just(ResultVO.<Void>ok()))
+                        : syncAdminDisabledMark(userId, "1".equals(isDisable))
+                        .thenReturn(ResultVO.<Void>ok()))
                 .onErrorResume(Exception.class, e -> {
                     log.error("修改用户状态失败", e);
                     return Mono.just(ResultVO.fail("修改用户状态失败"));
                 });
+    }
+
+    /**
+     * 密码重置时间戳：网关拒绝签发时间早于该时间戳的后台会话（改密即全端下线）。
+     * 新登录的会话 createdAt 必然大于该值，因此不影响重新登录。
+     */
+    private Mono<Void> syncPasswordResetMark(String userId) {
+        return reactiveRedisTemplate.opsForValue()
+                .set(ADMIN_PWD_RESET_PREFIX + userId, String.valueOf(System.currentTimeMillis()),
+                        SessionConstant.SESSION_TTL)
+                .then()
+                .onErrorResume(e -> {
+                    log.error("写入后台改密时间戳失败，旧会话可能仍有效: userId={}", userId, e);
+                    return Mono.empty();
+                });
+    }
+
+    /**
+     * 后台用户禁用标记：网关据此立即拒绝已签发会话；启用时删除标记。
+     * 标记 TTL 与会话绝对期限一致。
+     */
+    private Mono<Void> syncAdminDisabledMark(String userId, boolean disabled) {
+        Mono<Void> action = disabled
+                ? reactiveRedisTemplate.opsForValue()
+                .set(ADMIN_DISABLED_PREFIX + userId, "1", SessionConstant.SESSION_TTL).then()
+                : reactiveRedisTemplate.delete(ADMIN_DISABLED_PREFIX + userId).then();
+        return action.onErrorResume(e -> {
+            log.error("同步后台用户禁用标记失败: userId={}, disabled={}", userId, disabled, e);
+            return Mono.empty();
+        });
     }
 
     @Override
@@ -281,13 +326,21 @@ public class UserServiceImpl implements IUserService {
             return Mono.just(ResultVO.fail("旧密码不能为空"));
         }
         return timerUserRepository.findByUserIdAndIsDeleted(userId, NOT_DELETED)
-                .flatMap(user -> {
-                    if (!user.getPassword().equals(oldPassword)) {
-                        return Mono.just(ResultVO.<Void>fail("旧密码错误"));
-                    }
-                    return timerUserRepository.updatePassword(userId, newPassword)
-                            .thenReturn(ResultVO.<Void>ok());
-                })
+                .flatMap(user -> Mono.fromCallable(() ->
+                                PasswordHasher.verifySelfContained(oldPassword, user.getPassword()))
+                        .subscribeOn(Schedulers.boundedElastic())
+                        .flatMap(valid -> {
+                            if (!Boolean.TRUE.equals(valid)) {
+                                return Mono.just(ResultVO.<Void>fail("旧密码错误"));
+                            }
+                            return Mono.fromCallable(() -> PasswordHasher.hashSelfContained(newPassword))
+                                    .subscribeOn(Schedulers.boundedElastic())
+                                    .flatMap(hash -> timerUserRepository.updatePassword(userId, hash)
+                                            .flatMap(rows -> rows == 0
+                                                    ? Mono.just(ResultVO.<Void>fail("用户不存在"))
+                                                    : syncPasswordResetMark(userId)
+                                                    .thenReturn(ResultVO.<Void>ok())));
+                        }))
                 .switchIfEmpty(Mono.just(ResultVO.<Void>fail("用户不存在")))
                 .onErrorResume(Exception.class, e -> {
                     log.error("重置密码失败", e);

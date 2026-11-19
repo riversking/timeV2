@@ -18,9 +18,12 @@ import com.rivers.user.util.PortalAccountValidator;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.UUID;
@@ -37,11 +40,17 @@ public class PortalUserServiceImpl implements IPortalUserService {
 
     private static final Integer NOT_DELETED = 0;
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final String PORTAL_DISABLED_PREFIX = "portal:user:disabled:";
+    private static final Duration PORTAL_DISABLED_TTL = Duration.ofDays(30);
 
     private final PortalUserRepository portalUserRepository;
 
-    public PortalUserServiceImpl(PortalUserRepository portalUserRepository) {
+    private final ReactiveStringRedisTemplate redisTemplate;
+
+    public PortalUserServiceImpl(PortalUserRepository portalUserRepository,
+                                 ReactiveStringRedisTemplate redisTemplate) {
         this.portalUserRepository = portalUserRepository;
+        this.redisTemplate = redisTemplate;
     }
 
     @Override
@@ -157,20 +166,24 @@ public class PortalUserServiceImpl implements IPortalUserService {
                     if (Boolean.TRUE.equals(exists)) {
                         return Mono.just(ResultVO.<Void>fail("用户名已存在"));
                     }
-                    PortalUserEntity user = new PortalUserEntity();
-                    user.setPortalUserId("P" + UUID.randomUUID().toString().replace("-", "")
-                            .substring(0, 16).toUpperCase());
-                    user.setUsername(username);
-                    user.setSalt(PasswordHasher.generateSalt());
-                    user.setPassword(PasswordHasher.hash(password, user.getSalt()));
-                    user.setNickname(StringUtils.defaultIfBlank(req.getNickname(), username));
-                    user.setPhone(StringUtils.defaultString(req.getPhone()));
-                    user.setCreateTime(LocalDateTime.now());
-                    user.setUpdateTime(LocalDateTime.now());
-                    return portalUserRepository.save(user)
-                            .doOnNext(saved -> log.info("后台创建门户用户: username={}, portalUserId={}",
-                                    username, saved.getPortalUserId()))
-                            .thenReturn(ResultVO.<Void>ok());
+                    return Mono.fromCallable(() -> {
+                        PortalUserEntity user = new PortalUserEntity();
+                        user.setPortalUserId("P" + UUID.randomUUID().toString().replace("-", "")
+                                .substring(0, 16).toUpperCase());
+                        user.setUsername(username);
+                        user.setSalt(PasswordHasher.generateSalt());
+                        user.setPassword(PasswordHasher.hash(password, user.getSalt()));
+                        user.setNickname(StringUtils.defaultIfBlank(req.getNickname(), username));
+                        user.setPhone(StringUtils.defaultString(req.getPhone()));
+                        user.setCreateTime(LocalDateTime.now());
+                        user.setUpdateTime(LocalDateTime.now());
+                        return user;
+                    })
+                    .subscribeOn(Schedulers.boundedElastic())
+                    .flatMap(portalUserRepository::save)
+                    .doOnNext(saved -> log.info("后台创建门户用户: username={}, portalUserId={}",
+                            username, saved.getPortalUserId()))
+                    .thenReturn(ResultVO.<Void>ok());
                 })
                 .onErrorResume(DuplicateKeyException.class,
                         e -> Mono.just(ResultVO.<Void>fail("用户名已存在")))
@@ -187,13 +200,35 @@ public class PortalUserServiceImpl implements IPortalUserService {
             return Mono.just(ResultVO.fail("状态值非法"));
         }
         return portalUserRepository.updateDisable(req.getId(), isDisable)
-                .flatMap(rows -> rows == 0
-                        ? Mono.just(ResultVO.<Void>fail("用户不存在"))
-                        : Mono.just(ResultVO.<Void>ok()))
+                .flatMap(rows -> {
+                    if (rows == 0) {
+                        return Mono.just(ResultVO.<Void>fail("用户不存在"));
+                    }
+                    return portalUserRepository.findById(req.getId())
+                            .flatMap(user -> syncDisabledMark(user.getPortalUserId(), isDisable))
+                            .thenReturn(ResultVO.<Void>ok());
+                })
                 .onErrorResume(Exception.class, e -> {
                     log.error("更新门户用户状态失败", e);
                     return Mono.just(ResultVO.fail("操作失败"));
                 });
+    }
+
+    /**
+     * 禁用标记供网关拒绝已签发会话；启用时删除。标记 TTL 与会话绝对期限一致。
+     */
+    private Mono<Void> syncDisabledMark(String portalUserId, String isDisable) {
+        if (StringUtils.isBlank(portalUserId)) {
+            return Mono.empty();
+        }
+        String key = PORTAL_DISABLED_PREFIX + portalUserId;
+        Mono<Void> action = "1".equals(isDisable)
+                ? redisTemplate.opsForValue().set(key, "1", PORTAL_DISABLED_TTL).then()
+                : redisTemplate.delete(key).then();
+        return action.onErrorResume(e -> {
+            log.error("同步门户用户禁用标记失败: portalUserId={}, disable={}", portalUserId, isDisable, e);
+            return Mono.empty();
+        });
     }
 
     private PortalUser toProto(PortalUserEntity user) {

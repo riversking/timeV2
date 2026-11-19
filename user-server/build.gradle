@@ -30,7 +30,7 @@ dependencies {
     implementation 'org.springframework.cloud:spring-cloud-starter-bus-amqp'
     implementation 'org.springframework.boot:spring-boot-starter-webflux'
     // 数据访问统一走 R2DBC：排除 rivers-core 传递的 MyBatis-Plus（含 spring-jdbc），避免 JDBC DataSource 自动装配
-    implementation('io.github.riversking:rivers-core:1.0.33') {
+    implementation('io.github.riversking:rivers-core:1.0.40') {
         exclude group: 'com.baomidou'
         exclude group: 'org.mybatis'
     }
@@ -40,6 +40,10 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-redis-reactive'
     implementation 'org.springframework.boot:spring-boot-starter-data-r2dbc'
     implementation 'io.asyncer:r2dbc-mysql:1.3.2'
+    // Flyway 迁移使用独立 JDBC 连接（不引入 JDBC 连接池）
+    runtimeOnly 'org.flywaydb:flyway-core'
+    runtimeOnly 'org.flywaydb:flyway-mysql'
+    runtimeOnly 'com.mysql:mysql-connector-j'
     implementation 'com.github.ben-manes.caffeine:caffeine'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

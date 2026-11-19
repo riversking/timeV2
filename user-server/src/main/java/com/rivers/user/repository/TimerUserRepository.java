@@ -60,6 +60,15 @@ public interface TimerUserRepository extends ReactiveCrudRepository<TimerUser, L
             """)
     Mono<Long> updatePassword(String userId, String password);
 
+    /**
+     * 非 PBKDF2 的历史口令（明文），供启动迁移转换为哈希
+     */
+    @Query("""
+            SELECT * FROM timer_user WHERE is_deleted = 0
+            AND password <> '' AND password NOT LIKE 'pbkdf2$%'
+            """)
+    Flux<TimerUser> findLegacyPasswordUsers();
+
     @Modifying
     @Query("UPDATE timer_user SET is_deleted = 1, update_time = NOW() WHERE user_id = :userId AND is_deleted = 0")
     Mono<Long> softDeleteByUserId(String userId);

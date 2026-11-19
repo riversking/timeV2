@@ -1,9 +1,13 @@
 package com.rivers.user.controller;
 
+import com.rivers.core.constant.SessionConstant;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.proto.*;
 import com.rivers.user.service.ILoginService;
+import com.rivers.user.vo.SliderCaptchaVO;
+import com.rivers.user.vo.SliderVerifyReq;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.http.ResponseCookie;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -20,6 +24,8 @@ import java.util.Optional;
 @RestController
 public class LoginController {
 
+    private static final String SESSION_COOKIE = "NBA_SESSION";
+
     private final ILoginService loginService;
 
     public LoginController(ILoginService loginService) {
@@ -27,12 +33,16 @@ public class LoginController {
     }
 
     @PostMapping("login")
-    public Mono<ResultVO<AutoLoginRes>> login(@RequestBody LoginReq loginReq) {
-        return loginService.login(loginReq);
+    public Mono<ResultVO<AutoLoginRes>> login(
+            @RequestBody LoginReq loginReq,
+            @RequestHeader(value = "X-Client-IP", required = false) String clientIp,
+            ServerWebExchange exchange) {
+        return loginService.login(loginReq, resolveClientIp(clientIp, exchange));
     }
 
     @PostMapping("autoLogin")
-    public Mono<ResultVO<AutoLoginRes>> autoLogin(@RequestHeader("Authorization") String authHeader) {
+    public Mono<ResultVO<AutoLoginRes>> autoLogin(@RequestHeader("Authorization") String authHeader,
+                                                  ServerWebExchange exchange) {
         return loginService.autoLogin(authHeader);
     }
 
@@ -40,8 +50,14 @@ public class LoginController {
      * C 端门户登录：独立用户表与 portal 会话域，与后台管理登录隔离
      */
     @PostMapping("/portal/login")
-    public Mono<ResultVO<AutoLoginRes>> portalLogin(@RequestBody LoginReq loginReq) {
-        return loginService.portalLogin(loginReq);
+    public Mono<ResultVO<AutoLoginRes>> portalLogin(
+            @RequestBody LoginReq loginReq,
+            @RequestHeader(value = "X-Client-IP", required = false) String clientIp,
+            @RequestHeader(value = "X-Captcha-Ticket", required = false) String captchaTicket,
+            ServerWebExchange exchange) {
+        return withSessionCookie(
+                loginService.portalLogin(loginReq, resolveClientIp(clientIp, exchange), captchaTicket),
+                exchange);
     }
 
     /**
@@ -52,7 +68,8 @@ public class LoginController {
                                                        @RequestHeader(value = "X-Client-IP", required = false)
                                                        String clientIp,
                                                        ServerWebExchange exchange) {
-        return loginService.portalRegister(registerReq, resolveClientIp(clientIp, exchange));
+        return withSessionCookie(
+                loginService.portalRegister(registerReq, resolveClientIp(clientIp, exchange)), exchange);
     }
 
     /**
@@ -65,11 +82,58 @@ public class LoginController {
         return loginService.generateCaptcha(resolveClientIp(clientIp, exchange));
     }
 
+    /**
+     * 登录滑块验证码（公开接口，IP 限流）
+     */
+    @GetMapping("/portal/slider/captcha")
+    public Mono<ResultVO<SliderCaptchaVO>> sliderCaptcha(
+            @RequestHeader(value = "X-Client-IP", required = false) String clientIp,
+            ServerWebExchange exchange) {
+        return loginService.generateSliderCaptcha(resolveClientIp(clientIp, exchange));
+    }
+
+    /**
+     * 滑块位置校验，成功返回一次性登录票据（登录时通过 X-Captcha-Ticket 提交）
+     */
+    @PostMapping("/portal/slider/verify")
+    public Mono<ResultVO<String>> verifySlider(
+            @RequestBody SliderVerifyReq req,
+            @RequestHeader(value = "X-Client-IP", required = false) String clientIp,
+            ServerWebExchange exchange) {
+        return loginService.verifySliderCaptcha(req, resolveClientIp(clientIp, exchange));
+    }
+
     private String resolveClientIp(String clientIp, ServerWebExchange exchange) {
         return StringUtils.defaultIfBlank(clientIp,
                 Optional.ofNullable(exchange.getRequest().getRemoteAddress())
                         .map(address -> address.getAddress().getHostAddress())
                         .orElse(""));
+    }
+
+    /**
+     * 登录成功后同时写 HttpOnly Cookie，浏览器端不再需要把 sessionId 存到 localStorage。
+     * token 仍保留在响应中，兼容后台管理端 Bearer 模式。
+     */
+    private Mono<ResultVO<AutoLoginRes>> withSessionCookie(Mono<ResultVO<AutoLoginRes>> result,
+                                                           ServerWebExchange exchange) {
+        return result.map(vo -> {
+            if (vo == null || !Integer.valueOf(200).equals(vo.getCode())
+                    || vo.getData() == null || StringUtils.isBlank(vo.getData().getToken())) {
+                return vo;
+            }
+            String forwardedProto = exchange.getRequest().getHeaders().getFirst("X-Forwarded-Proto");
+            boolean secure = "https".equalsIgnoreCase(forwardedProto)
+                    || "https".equalsIgnoreCase(exchange.getRequest().getURI().getScheme());
+            exchange.getResponse().addCookie(ResponseCookie.from(SESSION_COOKIE, vo.getData().getToken())
+                    .httpOnly(true)
+                    .secure(secure)
+                    .sameSite("Lax")
+                    .path("/")
+                    .maxAge(SessionConstant.SESSION_TTL)
+                    .build());
+            // C 端不再把 sessionId 暴露给 JS；后台 Bearer 登录不经过本方法
+            return ResultVO.ok(AutoLoginRes.getDefaultInstance());
+        });
     }
 
     @PostMapping("/qrcode/generate")
@@ -85,7 +149,9 @@ public class LoginController {
 
     // ✅ HTTP POST - 确认登录（移动端调用）
     @PostMapping("/qrcode/confirm")
-    public Mono<ResultVO<Void>> confirmQrCode(@RequestBody ConfirmQrCodeReq confirmQrCodeReq) {
-        return loginService.confirmQrCode(confirmQrCodeReq);
+    public Mono<ResultVO<Void>> confirmQrCode(
+            @RequestBody ConfirmQrCodeReq confirmQrCodeReq,
+            @RequestHeader(value = "X-User-Id", required = false) String userId) {
+        return loginService.confirmQrCode(confirmQrCodeReq, userId);
     }
 }

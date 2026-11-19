@@ -6,13 +6,11 @@ import com.rivers.proto.DiscoverPortalUserRes;
 import com.rivers.proto.PortalProfileRes;
 import com.rivers.proto.UpdatePortalJerseyReq;
 import com.rivers.user.service.IPortalUserService;
-import org.apache.commons.lang3.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
 
@@ -34,9 +32,9 @@ public class PortalProfileController {
 
     @GetMapping("me")
     public Mono<ResultVO<PortalProfileRes>> me(
-            @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
-            @RequestParam(value = "userId", required = false) String queryUserId) {
-        return portalUserService.getPortalProfile(StringUtils.defaultIfBlank(headerUserId, queryUserId));
+            @RequestHeader(value = "X-User-Id", required = false) String headerUserId) {
+        // 只能查看本人资料：身份由网关注入，忽略客户端 query 参数
+        return portalUserService.getPortalProfile(headerUserId);
     }
 
     /**

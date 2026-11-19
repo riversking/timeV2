@@ -8,3 +8,7 @@ spring:
         file-extension: yml
   config:
     import: nacos:user-server.yml
+
+rivers:
+  flyway:
+    enabled: true
