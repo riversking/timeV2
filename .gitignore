@@ -1,0 +1,48 @@
+# Build outputs
+**/build/
+**/out/
+**/dist/
+**/bin/
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+!protos/*.jar
+
+# Gradle caches
+.gradle/
+
+# Python caches
+__pycache__/
+*.pyc
+
+# Proto scratch output
+proto-util/src/main/proto/build/
+
+# Logs / runtime
+logs/
+*.log
+derby.log
+hs_err_pid*
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Node
+node_modules/
+npm-debug.log*
+yarn-error.log*
+
+# Env / secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Temp
+*.tmp
+*.swp
+.tmp_*
