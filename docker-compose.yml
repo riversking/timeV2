@@ -1,0 +1,116 @@
+name: timev2
+
+x-container-env: &container-env
+  TZ: Asia/Shanghai
+  SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR: host.docker.internal:8848
+  SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR: host.docker.internal:8848
+  SPRING_CLOUD_NACOS_CONFIG_GROUP: CONTAINER
+  SPRING_CLOUD_NACOS_DISCOVERY_GROUP: CONTAINER
+  RIVERS_GATEWAY_SECRET: ${RIVERS_GATEWAY_SECRET:?请先导出 RIVERS_GATEWAY_SECRET}
+
+x-service-base: &service-base
+  restart: unless-stopped
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  mem_limit: 768m
+  stop_grace_period: 30s
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  gateway:
+    <<: *service-base
+    build:
+      context: ./gateway-server
+      dockerfile: Dockerfile
+    image: timev2/gateway:local
+    ports:
+      - "8006:8006"
+    environment:
+      <<: *container-env
+      SPRING_CONFIG_IMPORT: nacos:gateway-server.yml?group=CONTAINER
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError"
+    depends_on:
+      - user-server
+      - nba-server
+      - moment-server
+      - timer-batch
+      - im-server
+      - approval-server
+
+  user-server:
+    <<: *service-base
+    build:
+      context: ./user-server
+      dockerfile: Dockerfile
+    image: timev2/user-server:local
+    environment:
+      <<: *container-env
+      SPRING_CONFIG_IMPORT: nacos:user-server.yml?group=CONTAINER
+      RIVERS_GATEWAY_SECRET_FILTER_ENABLED: "true"
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError"
+
+  nba-server:
+    <<: *service-base
+    build:
+      context: ./nba-server
+      dockerfile: Dockerfile
+    image: timev2/nba-server:local
+    environment:
+      <<: *container-env
+      SPRING_CONFIG_IMPORT: nacos:nba-server.yml?group=CONTAINER
+      RIVERS_GATEWAY_SECRET_FILTER_ENABLED: "true"
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError"
+
+  moment-server:
+    <<: *service-base
+    build:
+      context: ./moment-server
+      dockerfile: Dockerfile
+    image: timev2/moment-server:local
+    environment:
+      <<: *container-env
+      SPRING_CONFIG_IMPORT: nacos:moment-server.yml?group=CONTAINER
+      RIVERS_GATEWAY_SECRET_FILTER_ENABLED: "true"
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError"
+
+  timer-batch:
+    <<: *service-base
+    mem_limit: 1024m
+    build:
+      context: ./timer-batch
+      dockerfile: Dockerfile
+    image: timev2/timer-batch:local
+    environment:
+      <<: *container-env
+      SPRING_CONFIG_IMPORT: nacos:batch-server.yml?group=CONTAINER
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError"
+
+  im-server:
+    <<: *service-base
+    mem_limit: 640m
+    build:
+      context: ./im-server
+      dockerfile: Dockerfile
+    image: timev2/im-server:local
+    environment:
+      <<: *container-env
+      SPRING_CONFIG_IMPORT: nacos:im-server.yml?group=CONTAINER
+      RIVERS_GATEWAY_SECRET_FILTER_ENABLED: "true"
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError"
+
+  approval-server:
+    <<: *service-base
+    mem_limit: 640m
+    build:
+      context: ./approval-server
+      dockerfile: Dockerfile
+    image: timev2/approval-server:local
+    environment:
+      <<: *container-env
+      SPRING_CONFIG_IMPORT: nacos:approval-server.yml?group=CONTAINER
+      RIVERS_GATEWAY_SECRET_FILTER_ENABLED: "true"
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError"
