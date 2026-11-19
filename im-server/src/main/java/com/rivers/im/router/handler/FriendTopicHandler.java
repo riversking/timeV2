@@ -282,8 +282,10 @@ public class FriendTopicHandler implements TopicHandler {
                 .put("from", fromUserId)
                 .put("ts", System.currentTimeMillis());
         TimerMessage msg = new TimerMessage();
-        msg.setFromUserId(0L);
+        msg.setFromUserId("0");
         msg.setToUserId(toUserId);
+        msg.setGroupId(0L);
+        msg.setFileUrl("");
         msg.setMessageType(MSG_TYPE_NOTIFY);
         msg.setContent(content.toString());
         msg.setReadStatus((byte) 0);

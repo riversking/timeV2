@@ -20,6 +20,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * group topic handler
@@ -268,32 +270,36 @@ public class GroupTopicHandler implements TopicHandler {
                                         return sendResult(userId, GROUP_INVITE, false, "群组人数上限未配置");
                                     }
                                     int remaining = maxMembers - count;
-                                    return extractUserIds(userIdsNode, null)
-                                            .take(remaining)
-                                            .concatMap(targetUserId ->
-                                                    timerGroupMemberMapper
-                                                            .selectByGroupIdAndUserId(groupId, targetUserId)
-                                                            .flatMap(_ -> Mono.<String>empty())
-                                                            .switchIfEmpty(Mono.defer(() ->
-                                                                    timerGroupMemberMapper
-                                                                            .upsertMember(groupId, targetUserId,
-                                                                                    (int) ROLE_MEMBER, null, userId, userId)
-                                                                            .thenReturn(targetUserId))))
-                                            .collectList()
-                                            .as(txOperator::transactional)
-                                            .flatMap(joined -> {
-                                                if (joined.isEmpty()) {
-                                                    return sendResult(userId, GROUP_INVITE,
-                                                            false, "所选用户已在群中");
-                                                }
-                                                return pushToUser(userId, "members_invited",
-                                                        objectMapper.createObjectNode()
-                                                                .put(GROUP_ID, groupId)
-                                                                .set(USER_IDS,
-                                                                        objectMapper.valueToTree(joined)))
-                                                        .then(sendResult(userId, GROUP_INVITE,
-                                                                true, "邀请已发送"));
-                                            });
+                                    if (remaining <= 0) {
+                                        return sendResult(userId, GROUP_INVITE, false, "群成员已达上限");
+                                    }
+                                    // 一次性取活跃成员集合，避免逐个 select（N+1）
+                                    return timerGroupMemberMapper.selectByGroupId(groupId)
+                                            .map(TimerGroupMember::getUserId)
+                                            .collect(Collectors.toSet())
+                                            .flatMap(existing -> extractUserIds(userIdsNode, null)
+                                                    .filter(targetUserId -> !existing.contains(targetUserId))
+                                                    .take(remaining)
+                                                    .concatMap(targetUserId ->
+                                                            timerGroupMemberMapper
+                                                                    .upsertMember(groupId, targetUserId,
+                                                                            (int) ROLE_MEMBER, null, userId, userId)
+                                                                    .thenReturn(targetUserId))
+                                                    .collectList()
+                                                    .as(txOperator::transactional)
+                                                    .flatMap(joined -> {
+                                                        if (joined.isEmpty()) {
+                                                            return sendResult(userId, GROUP_INVITE,
+                                                                    false, "所选用户已在群中");
+                                                        }
+                                                        return pushToUser(userId, "members_invited",
+                                                                objectMapper.createObjectNode()
+                                                                        .put(GROUP_ID, groupId)
+                                                                        .set(USER_IDS,
+                                                                                objectMapper.valueToTree(joined)))
+                                                                .then(sendResult(userId, GROUP_INVITE,
+                                                                        true, "邀请已发送"));
+                                                    }));
                                 })))
                 .onErrorResume(e -> {
                     log.error("❌ [Group] 邀请失败: userId={}, groupId={}", userId, groupId, e);

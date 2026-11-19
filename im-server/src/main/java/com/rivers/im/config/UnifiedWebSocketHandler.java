@@ -28,9 +28,11 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -46,9 +48,21 @@ public class UnifiedWebSocketHandler implements WebSocketHandler {
     private final String currentServerId;
     /**
      * 消费组内消费者名：serverId + 随机后缀，构造时生成、进程内稳定。
-     * 每次启动都是新消费者，旧消费者的滞留消息由 reclaimStale 回收。
+     * 每次启动都是新消费者，旧消费者的滞留消息由 reclaimPending 接管重投。
      */
     private final String consumerName;
+
+    private static final int RECLAIM_BATCH = 100;
+
+    private static final long MAX_DELIVERY_COUNT = 5;
+
+    @Value("${im.stream.reclaim-min-idle-ms:30000}")
+    private long reclaimMinIdleMs;
+
+    @Value("${im.stream.reclaim-interval-ms:30000}")
+    private long reclaimIntervalMs;
+
+    private final AtomicLong lastReclaimAt = new AtomicLong(0);
 
     @Nullable
     private Disposable crossServerSubscription;
@@ -83,7 +97,6 @@ public class UnifiedWebSocketHandler implements WebSocketHandler {
                     }
                     return Mono.error(e);
                 })
-                .then(reclaimStale(streamKey))
                 .thenMany(consumeLoop(streamKey))
                 .retryWhen(Retry.backoff(Long.MAX_VALUE, Duration.ofSeconds(1))
                         .maxBackoff(Duration.ofSeconds(30))
@@ -186,15 +199,16 @@ public class UnifiedWebSocketHandler implements WebSocketHandler {
     }
 
     /**
-     * 无限消费循环：BLOCK 1s 读一批（空闲时天然节流），处理后批量 ACK。
+     * 无限消费循环：读取新消息，并定期接管超时未 ACK 的 PEL 消息重投。
      */
     private Flux<Void> consumeLoop(String streamKey) {
-        return Flux.defer(() -> readAndAckBatch(streamKey)).repeat();
+        return Flux.defer(() -> readAndAckBatch(streamKey)
+                .then(maybeReclaimPending(streamKey)))
+                .repeat();
     }
 
     /**
-     * 消费组模式读一批并批量 ACK。
-     * 单条处理失败也照常 ACK，避免毒消息无限重投。
+     * 消费组模式读一批，仅对处理成功的消息 ACK；失败保留在 PEL，由接管逻辑重试。
      */
     private Mono<Void> readAndAckBatch(String streamKey) {
         // 显式具体类型数组：避免 varargs 隐式创建 StreamOffset<K>[] 泛型数组告警
@@ -207,66 +221,127 @@ public class UnifiedWebSocketHandler implements WebSocketHandler {
                         offsets)
                 .concatMap(this::handleStreamRecord)
                 .collectList()
-                .flatMap(ids -> {
-                    if (ids.isEmpty()) {
-                        return Mono.empty();
-                    }
-                    // 显式具体类型数组：避免 IntFunction<T[]> 泛型重载的隐式数组创建告警
-                    RecordId[] recordIds = ids.toArray(new RecordId[0]);
-                    return redisTemplate.opsForStream()
-                            .acknowledge(streamKey, CrossServerChannel.GROUP_NAME, recordIds)
-                            .doOnNext(n -> log.debug("📥 Stream ACK: key={}, count={}", streamKey, n))
-                            .then();
-                });
+                .flatMap(ids -> ackAll(streamKey, ids));
     }
 
-    private Mono<RecordId> handleStreamRecord(MapRecord<String, Object, Object> streamRecord) {
-        return Mono.fromRunnable(() -> {
-                    try {
-                        Map<Object, Object> fields = streamRecord.getValue();
-                        Object connIdObj = fields.get("connId");
-                        Object payloadObj = fields.get("payload");
-                        // 运行时实际为 String（ReactiveStringRedisTemplate 的 hash 序列化器是 String）
-                        String connId = connIdObj != null ? connIdObj.toString() : null;
-                        String payload = payloadObj != null ? payloadObj.toString() : null;
-                        if (connId != null && payload != null) {
-                            sessionManager.pushToLocal(connId, payload);
-                        } else {
-                            log.warn("⚠️ 跨服消息字段缺失: record={}", streamRecord.getId());
-                        }
-                    } catch (Exception e) {
-                        log.error("❌ 跨服消息处理失败, record={}", streamRecord.getId(), e);
-                    }
-                })
-                .thenReturn(streamRecord.getId());
+    private Mono<Void> ackAll(String streamKey, List<RecordId> ids) {
+        if (ids.isEmpty()) {
+            return Mono.empty();
+        }
+        // 显式具体类型数组：避免 IntFunction<T[]> 泛型重载的隐式数组创建告警
+        RecordId[] recordIds = ids.toArray(new RecordId[0]);
+        return redisTemplate.opsForStream()
+                .acknowledge(streamKey, CrossServerChannel.GROUP_NAME, recordIds)
+                .doOnNext(n -> log.debug("📥 Stream ACK: key={}, count={}", streamKey, n))
+                .then();
     }
 
     /**
-     * 死消费者滞留清理：XRANGE 扫全流 + XACK 清消费组 PEL。
-     * XACK 只移除 PEL 中的滞留消息（原消费者已死，对应连接不存在，不再投递）；
-     * 未投递过的消息不在 PEL，不受影响，仍由 ">" 正常补投。
-     * best-effort：失败只告警，不影响消费主循环。
+     * 处理单条跨服消息：推送成功或字段缺失（毒消息丢弃）返回 id 供 ACK；
+     * 处理异常返回空流，不 ACK，等待后续接管重试。
      */
-    private Mono<Void> reclaimStale(String streamKey) {
-        return redisTemplate.opsForStream()
-                .range(streamKey, Range.unbounded())
-                .map(Record::getId)
-                .collectList()
-                .flatMap(ids -> {
-                    if (ids.isEmpty()) {
-                        return Mono.empty();
+    private Mono<RecordId> handleStreamRecord(MapRecord<String, Object, Object> streamRecord) {
+        return Mono.fromCallable(() -> {
+                    Map<Object, Object> fields = streamRecord.getValue();
+                    Object connIdObj = fields.get("connId");
+                    Object payloadObj = fields.get("payload");
+                    // 运行时实际为 String（ReactiveStringRedisTemplate 的 hash 序列化器是 String）
+                    String connId = connIdObj != null ? connIdObj.toString() : null;
+                    String payload = payloadObj != null ? payloadObj.toString() : null;
+                    if (connId != null && payload != null) {
+                        sessionManager.pushToLocal(connId, payload);
+                    } else {
+                        log.warn("⚠️ 跨服消息字段缺失，丢弃: record={}", streamRecord.getId());
                     }
-                    return redisTemplate.opsForStream()
-                            .acknowledge(streamKey, CrossServerChannel.GROUP_NAME,
-                                    ids.toArray(new RecordId[0]))
-                            .doOnSuccess(acked -> log.info("🧹 清理滞留 PEL: key={}, acked={}, scanned={}",
-                                    streamKey, acked, ids.size()))
-                            .then();
+                    return true;
                 })
                 .onErrorResume(e -> {
-                    log.warn("⚠️ 滞留消息清理失败（不影响主流程）: {}", e.getMessage());
+                    log.error("❌ 跨服消息处理失败，等待重投: record={}", streamRecord.getId(), e);
+                    return Mono.just(false);
+                })
+                .flatMap(ok -> ok ? Mono.just(streamRecord.getId()) : Mono.empty());
+    }
+
+    /**
+     * 定期接管超时未确认消息（等价 XAUTOCLAIM：XPENDING 过滤空闲时长 + XCLAIM 批量接管）。
+     * 处理成功或超过最大投递次数才 ACK；失败保留在 PEL，下个周期继续重试。
+     */
+    private Mono<Void> maybeReclaimPending(String streamKey) {
+        long now = System.currentTimeMillis();
+        long last = lastReclaimAt.get();
+        if (now - last < reclaimIntervalMs || !lastReclaimAt.compareAndSet(last, now)) {
+            return Mono.empty();
+        }
+        return reclaimPending(streamKey)
+                .onErrorResume(e -> {
+                    log.warn("⚠️ 滞留消息接管失败（下个周期重试）: {}", e.getMessage());
                     return Mono.empty();
                 });
+    }
+
+    private Mono<Void> reclaimPending(String streamKey) {
+        Duration minIdle = Duration.ofMillis(reclaimMinIdleMs);
+        return redisTemplate.opsForStream()
+                .pending(streamKey, CrossServerChannel.GROUP_NAME, Range.unbounded(), RECLAIM_BATCH)
+                .flatMap(pending -> {
+                    List<PendingMessage> claimable = pending.stream()
+                            .filter(message -> message.getElapsedTimeSinceLastDelivery()
+                                    .compareTo(minIdle) >= 0)
+                            .toList();
+                    if (claimable.isEmpty()) {
+                        return Mono.empty();
+                    }
+                    Map<RecordId, Long> deliveryCounts = claimable.stream()
+                            .collect(Collectors.toMap(PendingMessage::getId,
+                                    PendingMessage::getTotalDeliveryCount));
+                    RecordId[] ids = claimable.stream()
+                            .map(PendingMessage::getId)
+                            .toArray(RecordId[]::new);
+                    return redisTemplate.opsForStream()
+                            .claim(streamKey, CrossServerChannel.GROUP_NAME, consumerName, minIdle, ids)
+                            .collectList()
+                            .flatMap(records -> {
+                                List<RecordId> vanished = Arrays.stream(ids)
+                                        .filter(id -> records.stream()
+                                                .noneMatch(record -> record.getId().equals(id)))
+                                        .toList();
+                                // 已被 XTRIM 删除但仍留在 PEL 的 id：显式 ACK 清理
+                                Mono<Void> cleanVanished = vanished.isEmpty()
+                                        ? Mono.empty()
+                                        : redisTemplate.opsForStream()
+                                                .acknowledge(streamKey, CrossServerChannel.GROUP_NAME,
+                                                        vanished.toArray(new RecordId[0]))
+                                                .then();
+                                return Flux.fromIterable(records)
+                                        .concatMap(record -> processClaimed(record, deliveryCounts))
+                                        .collectList()
+                                        .flatMap(acked -> {
+                                            if (!acked.isEmpty()) {
+                                                log.info("♻️ 接管滞留消息: key={}, claimed={}",
+                                                        streamKey, acked.size());
+                                            }
+                                            return acked.isEmpty()
+                                                    ? Mono.empty()
+                                                    : redisTemplate.opsForStream()
+                                                            .acknowledge(streamKey,
+                                                                    CrossServerChannel.GROUP_NAME,
+                                                                    acked.toArray(new RecordId[0]))
+                                                            .then();
+                                        })
+                                        .then(cleanVanished);
+                            });
+                })
+                .then();
+    }
+
+    private Mono<RecordId> processClaimed(MapRecord<String, Object, Object> record,
+                                          Map<RecordId, Long> deliveryCounts) {
+        long deliveries = deliveryCounts.getOrDefault(record.getId(), 0L) + 1;
+        if (deliveries > MAX_DELIVERY_COUNT) {
+            log.error("❌ 跨服消息投递超过 {} 次，丢弃: record={}", MAX_DELIVERY_COUNT, record.getId());
+            return Mono.just(record.getId());
+        }
+        return handleStreamRecord(record);
     }
 
     private void cleanup(String connId, String userId) {

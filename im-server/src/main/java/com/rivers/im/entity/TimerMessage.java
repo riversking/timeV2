@@ -33,7 +33,7 @@ public class TimerMessage implements Serializable{
      * 发送者ID
      */
     @Column("from_user_id")
-    private Long fromUserId;
+    private String fromUserId;
 
     /**
      * 接收者ID(私聊)
@@ -45,7 +45,7 @@ public class TimerMessage implements Serializable{
      * 群组ID(群聊)
      */
     @Column("group_id")
-    private String groupId;
+    private Long groupId;
 
     /**
      * 消息类型: 1-文本, 2-图片, 3-文件, 4-语音, 5-视频

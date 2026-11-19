@@ -27,7 +27,10 @@ public class WsTicketServiceImpl implements IWsTicketService {
     public Mono<ResultVO<CreateTicketRes>> createTicket(CreateTicketReq createTicketReq) {
         String ticket = UUID.randomUUID().toString().replace("-", "");
         LoginUser loginUser = createTicketReq.getLoginUser();
-        String userId = loginUser.getUserId();
+        String userId = loginUser == null ? "" : loginUser.getUserId();
+        if (userId == null || userId.isBlank()) {
+            return Mono.just(ResultVO.fail(401, "缺少登录身份"));
+        }
         return reactiveStringRedisTemplate.opsForValue()
                 .set(TICKET_PREFIX + ticket, userId, Duration.ofSeconds(30))
                 .flatMap(success -> {

@@ -8,7 +8,7 @@ public interface IGroupService {
 
     Mono<ResultVO<MyGroupsRes>> getMyGroups(MyGroupsReq myGroupsReq);
 
-    Mono<ResultVO<GroupMembersRes>> getGroupMembers(GroupMembersReq groupMembersReq);
+    Mono<ResultVO<GroupMembersRes>> getGroupMembers(GroupMembersReq groupMembersReq, String requesterId);
 
     Mono<ResultVO<GroupDetailRes>> getGroupDetail(GroupDetailReq groupDetailReq);
 }

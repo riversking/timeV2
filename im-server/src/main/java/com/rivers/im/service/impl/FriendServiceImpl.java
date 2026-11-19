@@ -1,5 +1,6 @@
 package com.rivers.im.service.impl;
 
+import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.im.entity.TimerFriend;
 import com.rivers.im.entity.TimerFriendRequest;
@@ -41,10 +42,13 @@ public class FriendServiceImpl implements IFriendService {
 
     @Override
     public Mono<ResultVO<FriendRequestPageRes>> getFriendRequestPage(FriendRequestPageReq friendRequestPageReq) {
-        int pageSize = friendRequestPageReq.getPageSize();
+        int pageSize = PageUtils.size(friendRequestPageReq.getPageSize());
         String lastCreateTime = friendRequestPageReq.getLastCreateTime();
         long lastId = friendRequestPageReq.getLastId();
         LoginUser loginUser = friendRequestPageReq.getLoginUser();
+        if (loginUser == null || loginUser.getUserId().isBlank()) {
+            return Mono.just(ResultVO.fail(401, "缺少登录身份"));
+        }
         String userId = loginUser.getUserId();
         Flux<TimerFriendRequest> dataFlux = friendRequestMapper.selectFriendRequestByPage(
                 userId,
@@ -114,6 +118,9 @@ public class FriendServiceImpl implements IFriendService {
     @Override
     public Mono<ResultVO<FriendListRes>> getFriendList(FriendListReq friendListReq) {
         LoginUser loginUser = friendListReq.getLoginUser();
+        if (loginUser == null || loginUser.getUserId().isBlank()) {
+            return Mono.just(ResultVO.fail(401, "缺少登录身份"));
+        }
         String userId = loginUser.getUserId();
         Flux<TimerFriend> timerFriendFlux = friendMapper.selectAllFriendsByUserId(userId);
         return timerFriendFlux.collectList()

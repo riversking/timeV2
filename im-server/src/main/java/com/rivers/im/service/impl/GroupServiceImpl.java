@@ -40,6 +40,9 @@ public class GroupServiceImpl implements IGroupService {
     @Override
     public Mono<ResultVO<MyGroupsRes>> getMyGroups(MyGroupsReq myGroupsReq) {
         LoginUser loginUser = myGroupsReq.getLoginUser();
+        if (loginUser == null || loginUser.getUserId().isBlank()) {
+            return Mono.just(ResultVO.fail(401, "缺少登录身份"));
+        }
         String userId = loginUser.getUserId();
         return timerGroupMemberMapper.selectGroupIdsByUserId(userId)
                 .collectList()
@@ -76,8 +79,23 @@ public class GroupServiceImpl implements IGroupService {
     }
 
     @Override
-    public Mono<ResultVO<GroupMembersRes>> getGroupMembers(GroupMembersReq groupMembersReq) {
+    public Mono<ResultVO<GroupMembersRes>> getGroupMembers(GroupMembersReq groupMembersReq,
+                                                           String requesterId) {
         long groupId = groupMembersReq.getGroupId();
+        if (requesterId == null || requesterId.isBlank()) {
+            return Mono.just(ResultVO.fail("缺少登录身份"));
+        }
+        // 仅群成员可查看成员列表，防止枚举任意群成员
+        return timerGroupMemberMapper.selectByGroupIdAndUserId(groupId, requesterId)
+                .flatMap(member -> loadGroupMembers(groupId))
+                .switchIfEmpty(Mono.defer(() -> Mono.just(ResultVO.fail("无权查看该群成员"))))
+                .onErrorResume(e -> {
+                    log.error("❌ [Group] 获取群成员失败: groupId={}, requester={}", groupId, requesterId, e);
+                    return Mono.just(ResultVO.fail("获取群成员失败"));
+                });
+    }
+
+    private Mono<ResultVO<GroupMembersRes>> loadGroupMembers(long groupId) {
         return timerGroupMemberMapper.selectByGroupId(groupId)
                 .collectList()
                 .flatMap(i -> {
@@ -115,32 +133,35 @@ public class GroupServiceImpl implements IGroupService {
                                         .build();
                             })
                             .map(ResultVO::ok);
-                })
-                .onErrorResume(e -> {
-                    log.error("❌ [Group] 获取群成员失败: groupId={}", groupId, e);
-                    return Mono.just(ResultVO.fail("获取群成员失败"));
                 });
     }
 
     @Override
     public Mono<ResultVO<GroupDetailRes>> getGroupDetail(GroupDetailReq groupDetailReq) {
         long groupId = groupDetailReq.getGroupId();
-        return timerGroupMapper.findById(groupId)
-                .map(i ->
-                        GroupDetailRes.newBuilder()
-                                .setGroupId(i.getId())
-                                .setGroupName(i.getName())
-                                .setGroupAvatar(i.getAvatar())
-                                .setGroupDesc(i.getDescription())
-                                .setAnnouncement(i.getAnnouncement())
-                                .setCreateTime(DateTimeFormatter
-                                        .ofPattern(YYYY_MM_DD_HH_MM_SS)
-                                        .format(i.getCreateTime()))
-                                .build())
-                .map(ResultVO::ok)
-                .switchIfEmpty(Mono.just(ResultVO.fail("群组不存在")))
+        String requesterId = groupDetailReq.getLoginUser().getUserId().trim();
+        if (requesterId.isBlank()) {
+            return Mono.just(ResultVO.fail("缺少登录身份"));
+        }
+        // 仅群成员可查看群详情，防止探测任意群信息
+        return timerGroupMemberMapper.selectByGroupIdAndUserId(groupId, requesterId)
+                .flatMap(member -> timerGroupMapper.findById(groupId)
+                        .map(i ->
+                                GroupDetailRes.newBuilder()
+                                        .setGroupId(i.getId())
+                                        .setGroupName(i.getName())
+                                        .setGroupAvatar(i.getAvatar())
+                                        .setGroupDesc(i.getDescription())
+                                        .setAnnouncement(i.getAnnouncement())
+                                        .setCreateTime(DateTimeFormatter
+                                                .ofPattern(YYYY_MM_DD_HH_MM_SS)
+                                                .format(i.getCreateTime()))
+                                        .build())
+                        .map(ResultVO::ok)
+                        .switchIfEmpty(Mono.just(ResultVO.fail("群组不存在"))))
+                .switchIfEmpty(Mono.defer(() -> Mono.just(ResultVO.fail("无权查看该群信息"))))
                 .onErrorResume(e -> {
-                    log.error("❌ [Group] 获取群信息失败: groupId={}", groupId, e);
+                    log.error("❌ [Group] 获取群信息失败: groupId={}, requester={}", groupId, requesterId, e);
                     return Mono.just(ResultVO.fail("获取群信息失败"));
                 });
     }
