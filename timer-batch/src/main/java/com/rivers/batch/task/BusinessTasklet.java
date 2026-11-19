@@ -14,15 +14,25 @@ import org.springframework.batch.core.step.StepContribution;
 import org.springframework.batch.core.step.tasklet.Tasklet;
 import org.springframework.batch.infrastructure.item.ExecutionContext;
 import org.springframework.batch.infrastructure.repeat.RepeatStatus;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.TimeoutException;
 
 @Component
 @Slf4j
 @TaskLog
 public class BusinessTasklet implements Tasklet {
 
+    private static final Duration DISPATCH_TIMEOUT = Duration.ofSeconds(60);
+
+    private static final Duration BLOCK_TIMEOUT = Duration.ofSeconds(90);
+
+    @Value("${spring.application.name:batch-server}")
+    private String applicationName;
 
     private final DynamicServiceClient dynamicServiceClient;
 
@@ -40,11 +50,30 @@ public class BusinessTasklet implements Tasklet {
         String serverName = jobParameters.getString("serverName");
         log.info("Executing business task for job: {}", taskName);
         log.info("Executing business task for service: {}", serverName);
-        Map<String, Object> parameters = chunkContext.getStepContext().getJobParameters();
+        Map<String, Object> parameters = new HashMap<>(chunkContext.getStepContext().getJobParameters());
+        // 执行端完成后按此 ID 回传真实结果
+        Object executionId = contribution.getStepExecution().getExecutionContext().get("executionId");
+        if (executionId != null) {
+            parameters.put("executionId", executionId.toString());
+        }
+        // 执行端按注册名回调本服务，避免环境间服务名差异
+        parameters.put("callbackService", applicationName);
         JobParamReq jobParamReq = new JobParamReq();
         jobParamReq.setTaskName(taskName);
         jobParamReq.setParams(parameters);
-        String res = dynamicServiceClient.post(serverName, "/job/execute", jobParamReq, String.class).block();
+        String res;
+        try {
+            res = dynamicServiceClient.post(serverName, "/job/execute", jobParamReq, String.class)
+                    .timeout(DISPATCH_TIMEOUT)
+                    .onErrorMap(TimeoutException.class, e -> new BusinessException(
+                            "任务分发超时(" + DISPATCH_TIMEOUT.toSeconds() + "s): "
+                                    + taskName + " -> " + serverName, e))
+                    .block(BLOCK_TIMEOUT);
+        } catch (IllegalStateException e) {
+            log.error("任务分发等待超时: task={}, server={}", taskName, serverName);
+            throw new BusinessException("任务分发等待超时(" + BLOCK_TIMEOUT.toSeconds() + "s): "
+                    + taskName + " -> " + serverName, e);
+        }
         log.info("Result: {}", res);
         if (StringUtils.isBlank(res)) {
             throw new BusinessException("Result is null");

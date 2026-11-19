@@ -12,6 +12,12 @@ import lombok.EqualsAndHashCode;
 public class TaskExecuteLog extends BasicDO<TaskExecuteLog> {
 
     /**
+     * 执行实例ID（调度端生成，执行端完成后回传结果时使用）
+     */
+    @TableField("execution_id")
+    private String executionId;
+
+    /**
      * 任务名称
      */
     @TableField("task_name")

@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
+import org.jspecify.annotations.Nullable;
 import org.springframework.batch.core.scope.context.ChunkContext;
 import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.discovery.DiscoveryClient;
@@ -15,14 +16,21 @@ import org.springframework.stereotype.Component;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
+/**
+ * 任务日志：分发前落 RUNNING（带 executionId），分发失败立即置 FAILED；
+ * 分发成功仅代表任务已接收，最终 SUCCESS/FAILED 由执行端完成后回调更新。
+ */
 @Slf4j
 @Aspect
 @Component
 public class TaskLogAspect {
 
     private static final int MAX_ERROR_MSG_LEN = 2000;
+
+    private static final String EXECUTION_ID_KEY = "executionId";
 
     private final DiscoveryClient discoveryClient;
     private final LoadBalancerClient loadBalancerClient;
@@ -38,54 +46,73 @@ public class TaskLogAspect {
         this.localIp = inetUtils.findFirstNonLoopbackHostInfo().getIpAddress();
     }
 
-    @Around("@annotation(com.rivers.batch.annotation.TaskLog)")
+    @Around("@annotation(com.rivers.batch.annotation.TaskLog) "
+            + "|| @within(com.rivers.batch.annotation.TaskLog)")
     public Object around(ProceedingJoinPoint joinPoint) throws Throwable {
         var startTime = System.currentTimeMillis();
-        var snapshot = extractParams(joinPoint);
-        // 同步解析目标 IP
+        var chunkContext = findChunkContext(joinPoint);
+        var snapshot = snapshotOf(chunkContext);
         var targetIp = resolveTargetIpSync(snapshot.serverName);
-        var success = true;
-        String errorMsg = null;
+
+        String executionId = UUID.randomUUID().toString().replace("-", "");
+        if (chunkContext != null) {
+            chunkContext.getStepContext().getStepExecution().getExecutionContext()
+                    .put(EXECUTION_ID_KEY, executionId);
+        }
+        try {
+            taskLogSaveService.saveSync(buildEntity(snapshot, targetIp, executionId, "RUNNING"));
+        } catch (Exception e) {
+            // 日志落库失败不阻断任务分发，但需暴露出来
+            log.error("Failed to save task execution log before dispatch: task={}", snapshot.taskName, e);
+        }
+
         try {
             return joinPoint.proceed();
         } catch (Throwable e) {
-            success = false;
-            errorMsg = truncate(e.getMessage());
-            throw e;
-        } finally {
             try {
-                saveLog(snapshot, startTime, success, errorMsg, targetIp);
-            } catch (Exception e) {
-                log.error("Failed to submit task execution log", e);
+                taskLogSaveService.updateResult(executionId, false, truncate(e.getMessage()),
+                        System.currentTimeMillis() - startTime);
+            } catch (Exception updateError) {
+                log.error("Failed to mark task log FAILED: executionId={}", executionId, updateError);
             }
+            throw e;
         }
     }
 
-    private static JobSnapshot extractParams(ProceedingJoinPoint joinPoint) {
+    private static @Nullable ChunkContext findChunkContext(ProceedingJoinPoint joinPoint) {
         for (var arg : joinPoint.getArgs()) {
             if (arg instanceof ChunkContext chunkContext) {
-                var params = chunkContext.getStepContext().getJobParameters();
-                return new JobSnapshot(
-                        (String) params.get("taskName"),
-                        (String) params.get("serverName"),
-                        (String) params.get("trigger"));
+                return chunkContext;
             }
         }
-        return JobSnapshot.EMPTY;
+        return null;
     }
 
-    private void saveLog(JobSnapshot snapshot, long startTime,
-                         boolean success, String errorMsg, String targetIp) {
+    private static JobSnapshot snapshotOf(@Nullable ChunkContext chunkContext) {
+        if (chunkContext == null) {
+            return JobSnapshot.EMPTY;
+        }
+        var params = chunkContext.getStepContext().getJobParameters();
+        return new JobSnapshot(
+                (String) params.get("jobName"),
+                (String) params.get("taskName"),
+                (String) params.get("serverName"),
+                (String) params.get("trigger"));
+    }
+
+    private TaskExecuteLog buildEntity(JobSnapshot snapshot, String targetIp,
+                                       String executionId, String status) {
         var entity = new TaskExecuteLog();
+        entity.setExecutionId(executionId);
+        entity.setJobName(snapshot.jobName);
         entity.setTaskName(snapshot.taskName);
         entity.setServerName(snapshot.serverName);
         entity.setExecutorIp(localIp);
         entity.setTargetIp(targetIp);
-        entity.setExecuteTime(System.currentTimeMillis() - startTime);
-        entity.setStatus(success ? "SUCCESS" : "FAILED");
-        entity.setErrorMsg(errorMsg);
+        entity.setExecuteTime(0L);
+        entity.setStatus(status);
         entity.setTriggerType(snapshot.triggerType);
-        taskLogSaveService.saveAsync(entity);
+        return entity;
     }
 
     /**
@@ -130,7 +157,7 @@ public class TaskLogAspect {
                 ? str : str.substring(0, MAX_ERROR_MSG_LEN);
     }
 
-    private record JobSnapshot(String taskName, String serverName, String triggerType) {
-        static final JobSnapshot EMPTY = new JobSnapshot(null, null, null);
+    private record JobSnapshot(String jobName, String taskName, String serverName, String triggerType) {
+        static final JobSnapshot EMPTY = new JobSnapshot(null, null, null, null);
     }
 }

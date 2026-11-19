@@ -11,3 +11,7 @@ spring:
       enabled: true
   config:
     import: nacos:batch-server.yml
+
+rivers:
+  flyway:
+    enabled: true
