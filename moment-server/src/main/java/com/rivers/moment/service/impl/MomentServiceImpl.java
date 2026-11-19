@@ -7,6 +7,8 @@ import com.rivers.moment.entity.MomentComment;
 import com.rivers.moment.entity.MomentImage;
 import com.rivers.moment.entity.MomentLike;
 import com.rivers.moment.entity.MomentShare;
+import com.rivers.moment.event.MomentDomainEvent;
+import com.rivers.moment.event.MomentEventPublisher;
 import com.rivers.moment.repository.MomentCommentRepository;
 import com.rivers.moment.repository.MomentImageRepository;
 import com.rivers.moment.repository.MomentLikeRepository;
@@ -51,6 +53,8 @@ public class MomentServiceImpl implements IMomentService {
     private static final int DEFAULT_PAGE_SIZE = 10;
     private static final int MAX_PAGE_SIZE = 50;
     private static final int MAX_SHARE_USERS = 50;
+    private static final String STATUS_PENDING_REVIEW = "PENDING_REVIEW";
+    private static final String STATUS_PUBLISHED = "PUBLISHED";
 
     private final MomentRepository momentRepository;
     private final MomentImageRepository momentImageRepository;
@@ -58,19 +62,22 @@ public class MomentServiceImpl implements IMomentService {
     private final MomentCommentRepository momentCommentRepository;
     private final MomentShareRepository momentShareRepository;
     private final TransactionalOperator txOperator;
+    private final MomentEventPublisher momentEventPublisher;
 
     public MomentServiceImpl(MomentRepository momentRepository,
                              MomentImageRepository momentImageRepository,
                              MomentLikeRepository momentLikeRepository,
                              MomentCommentRepository momentCommentRepository,
                              MomentShareRepository momentShareRepository,
-                             TransactionalOperator txOperator) {
+                             TransactionalOperator txOperator,
+                             MomentEventPublisher momentEventPublisher) {
         this.momentRepository = momentRepository;
         this.momentImageRepository = momentImageRepository;
         this.momentLikeRepository = momentLikeRepository;
         this.momentCommentRepository = momentCommentRepository;
         this.momentShareRepository = momentShareRepository;
         this.txOperator = txOperator;
+        this.momentEventPublisher = momentEventPublisher;
     }
 
     @Override
@@ -99,7 +106,9 @@ public class MomentServiceImpl implements IMomentService {
         Mono<MomentInfo> action = momentRepository.save(moment)
                 .flatMap(saved -> momentImageRepository
                         .saveAll(buildImages(images, saved.getId(), loginUser))
-                        .then(Mono.just(saved)))
+                        .then(momentEventPublisher.append(
+                                MomentDomainEvent.reviewRequested(saved, images)))
+                        .thenReturn(saved))
                 .map(saved -> toMomentInfo(saved, images, Set.of()));
         return txOperator.transactional(action)
                 .map(info -> ResultVO.ok(PublishMomentRes.newBuilder().setMoment(info).build()))
@@ -118,9 +127,10 @@ public class MomentServiceImpl implements IMomentService {
         int pageSize = resolvePageSize(req.getPageSize());
         long offset = (long) (Math.max(req.getCurrentPage(), 1) - 1) * pageSize;
         String userId = StringUtils.trimToEmpty(req.getUserId());
-        String viewerId = StringUtils.trimToEmpty(req.getViewerId());
-        return momentRepository.countByFilter(userId, teamId)
-                .flatMap(total -> momentRepository.pageByFilter(userId, teamId, pageSize, offset)
+        // 身份必须取网关注入的 loginUser：viewerId 由客户端提供，不能用于可见性判定
+        String viewerId = loginUserId(req.getLoginUser());
+        return momentRepository.countByFilter(userId, viewerId, teamId)
+                .flatMap(total -> momentRepository.pageByFilter(userId, viewerId, teamId, pageSize, offset)
                         .collectList()
                         .flatMap(moments -> buildPage(total, moments, viewerId)))
                 .map(ResultVO::ok)
@@ -295,9 +305,11 @@ public class MomentServiceImpl implements IMomentService {
         if (momentId <= 0) {
             return Mono.just(ResultVO.fail("动态ID不能为空"));
         }
-        String viewerId = StringUtils.trimToEmpty(req.getViewerId());
+        String viewerId = loginUserId(req.getLoginUser());
         return momentRepository.findById(momentId)
                 .filter(moment -> Integer.valueOf(0).equals(moment.getIsDeleted()))
+                .filter(moment -> STATUS_PUBLISHED.equals(moment.getStatus())
+                        || Objects.equals(moment.getUserId(), viewerId))
                 .flatMap(moment -> {
                     Mono<List<String>> imagesMono = momentImageRepository
                             .findByMomentIdInOrderBySortAscIdAsc(List.of(momentId))
@@ -358,6 +370,12 @@ public class MomentServiceImpl implements IMomentService {
         moment.setShareCount(0);
         moment.setUserId(userId);
         moment.setUserName(StringUtils.trimToEmpty(username));
+        moment.setStatus(STATUS_PENDING_REVIEW);
+        moment.setReviewRound(1);
+        moment.setReviewMode(0);
+        moment.setRiskLevel(0);
+        moment.setRejectReason("");
+        moment.setSubmittedAt(now);
         moment.setCreateUser(userId);
         moment.setCreateTime(now);
         moment.setUpdateUser(userId);
@@ -384,6 +402,13 @@ public class MomentServiceImpl implements IMomentService {
                     return image;
                 })
                 .toList();
+    }
+
+    /**
+     * 浏览者身份只认网关注入的 loginUser；匿名请求为空串（看不到任何未公开动态）
+     */
+    private static String loginUserId(LoginUser loginUser) {
+        return loginUser == null ? "" : StringUtils.trimToEmpty(loginUser.getUserId());
     }
 
     private Mono<GetMomentPageRes> buildPage(long total, List<Moment> moments, String viewerId) {
@@ -435,6 +460,8 @@ public class MomentServiceImpl implements IMomentService {
                 .setCommentCount(defaultInt(moment.getCommentCount()))
                 .setShareCount(defaultInt(moment.getShareCount()))
                 .setLiked(likedIds.contains(moment.getId()))
+                .setStatus(defaultString(moment.getStatus()))
+                .setRejectReason(defaultString(moment.getRejectReason()))
                 .build();
     }
 

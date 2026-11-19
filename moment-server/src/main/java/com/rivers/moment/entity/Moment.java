@@ -89,4 +89,40 @@ public class Moment implements Serializable {
      */
     private Integer isDeleted;
 
+    /**
+     * 发布状态：PENDING_REVIEW/PUBLISHED/REJECTED/HIDDEN
+     */
+    private String status;
+
+    /**
+     * approval-server 流程实例ID
+     */
+    private String reviewInstanceId;
+
+    /**
+     * approval-server 流程实例编号（结果查询用）
+     */
+    private String reviewInstanceNo;
+
+    /**
+     * 审核轮次，驳回重提+1
+     */
+    private Integer reviewRound;
+
+    /**
+     * 0-人工审核 1-规则自动通过
+     */
+    private Integer reviewMode;
+
+    /**
+     * 0-未知 1-低 2-中 3-高
+     */
+    private Integer riskLevel;
+
+    private LocalDateTime submittedAt;
+
+    private LocalDateTime reviewedAt;
+
+    private String rejectReason;
+
 }
