@@ -22,7 +22,7 @@ public interface IFlowHistoryService {
     /**
      * 某人的操作记录（分页）
      */
-    Mono<ResultVO<HistoryListRes>> listByOperator(OperatorHistoryReq req);
+    Mono<ResultVO<HistoryListRes>> listByOperator(OperatorHistoryReq req, String requesterId);
 
     Mono<ResultVO<FlowTrackRes>> trackByInstance(InstanceIdReq req);
 }

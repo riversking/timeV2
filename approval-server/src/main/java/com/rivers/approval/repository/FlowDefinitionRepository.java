@@ -44,7 +44,7 @@ public interface FlowDefinitionRepository extends ReactiveCrudRepository<FlowDef
             ORDER BY update_time DESC
             LIMIT :size OFFSET :offset
             """)
-    Flux<FlowDefinition> findByStatusWithPage(String status, int offset, int size);
+    Flux<FlowDefinition> findByStatusWithPage(String status, long offset, int size);
 
     /**
      * 统计指定状态的流程定义数量

@@ -20,3 +20,7 @@ approval:
   rule-engine:
     mode: local
     timeout-ms: 3000
+
+rivers:
+  flyway:
+    enabled: true

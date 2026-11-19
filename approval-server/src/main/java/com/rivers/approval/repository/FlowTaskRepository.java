@@ -48,7 +48,7 @@ public interface FlowTaskRepository extends ReactiveCrudRepository<FlowTask, Lon
             ORDER BY priority DESC, create_time DESC
             LIMIT :size OFFSET :offset
             """)
-    Flux<FlowTask> findTodoByUserWithPage(String userId, int offset, int size);
+    Flux<FlowTask> findTodoByUserWithPage(String userId, long offset, int size);
 
     /**
      * 查待认领池（仅需领单模式 CLAIM 的 PENDING 行）
@@ -62,7 +62,7 @@ public interface FlowTaskRepository extends ReactiveCrudRepository<FlowTask, Lon
             ORDER BY priority DESC, create_time DESC
             LIMIT :size OFFSET :offset
             """)
-    Flux<FlowTask> findClaimableByUserWithPage(String userId, int offset, int size);
+    Flux<FlowTask> findClaimableByUserWithPage(String userId, long offset, int size);
 
     /**
      * 统计某人的待办/待认领数量

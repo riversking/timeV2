@@ -3,8 +3,11 @@ package com.rivers.approval.mq;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.core.*;
 import org.springframework.amqp.rabbit.annotation.EnableRabbit;
+import org.springframework.amqp.rabbit.config.RetryInterceptorBuilder;
+import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.amqp.rabbit.retry.RejectAndDontRequeueRecoverer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.ObjectMapper;
@@ -35,6 +38,9 @@ public class FlowRabbitConfig {
     public static final String FLOW_DLX = "approval.flow.dlx";
     public static final String ENGINE_DLQ = "approval.flow.engine.dlq";
     public static final String AUDIT_DLQ = "approval.flow.audit.dlq";
+
+    /** 显式 listener 工厂名：3 次重试 + 拒绝不重回队列（毒消息进 DLQ） */
+    public static final String LISTENER_FACTORY = "flowListenerContainerFactory";
 
     @Bean
     public FanoutExchange flowExchange() {
@@ -95,6 +101,24 @@ public class FlowRabbitConfig {
     @Bean
     public FlowEventMessageConverter flowEventMessageConverter(ObjectMapper objectMapper) {
         return new FlowEventMessageConverter(objectMapper);
+    }
+
+    /**
+     * 引擎/审计 listener 工厂：本地重试 3 次（指数退避），耗尽后拒绝且不重回队列，
+     * 由已声明的 DLX 进入死信队列，避免毒消息堵死单并发引擎。
+     */
+    @Bean(name = LISTENER_FACTORY)
+    public SimpleRabbitListenerContainerFactory flowListenerContainerFactory(
+            ConnectionFactory connectionFactory, FlowEventMessageConverter converter) {
+        var factory = new SimpleRabbitListenerContainerFactory();
+        factory.setConnectionFactory(connectionFactory);
+        factory.setMessageConverter(converter);
+        factory.setDefaultRequeueRejected(false);
+        factory.setAdviceChain(RetryInterceptorBuilder.stateless()
+                .maxRetries(3)
+                .recoverer(new RejectAndDontRequeueRecoverer())
+                .build());
+        return factory;
     }
 
     /**

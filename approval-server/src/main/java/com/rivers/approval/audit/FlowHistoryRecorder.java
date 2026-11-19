@@ -39,7 +39,8 @@ public class FlowHistoryRecorder {
     /**
      * audit 队列监听：fanout 交换机会把全部 6 类事件路由到该队列。
      */
-    @RabbitListener(queues = FlowRabbitConfig.AUDIT_QUEUE, concurrency = "1")
+    @RabbitListener(queues = FlowRabbitConfig.AUDIT_QUEUE, concurrency = "1",
+            containerFactory = FlowRabbitConfig.LISTENER_FACTORY)
     public void onAuditEvent(FlowEvent event) {
         // 阻塞至落库链完成再取下一条：单消费者严格串行，避免多任务事件交叉写跟踪行
         saveRecord(event).block();
@@ -51,7 +52,6 @@ public class FlowHistoryRecorder {
                 .doOnError(err -> log.error(
                         "[FlowHistoryRecorder] 历史写入失败 instanceId={}, type={}",
                         event.instanceId(), event.eventType(), err))
-                .onErrorResume(_ -> Mono.empty())
                 .then();
     }
 

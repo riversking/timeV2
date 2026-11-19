@@ -7,9 +7,11 @@ import com.rivers.approval.client.UserServiceClient;
 import com.rivers.core.proto.ProtobufDeserializer;
 import com.rivers.core.proto.ProtobufSerializer;
 import com.rivers.proto.ResolveAssigneesRes;
+import com.rivers.proto.RoleUserPageRes;
 import com.rivers.proto.RouteGatewayRes;
 import com.rivers.proto.UserDetailRes;
 import com.rivers.proto.ValidateDefinitionRes;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.codec.json.JacksonJsonDecoder;
@@ -38,9 +40,14 @@ import tools.jackson.databind.module.SimpleModule;
 @Configuration
 public class HttpClientConfig {
 
+    /** 内部服务直连需携带网关共享密钥，user-server 有 GatewaySecretFilter */
+    @Value("${rivers.gateway.secret:${RIVERS_GATEWAY_SECRET:}}")
+    private String gatewaySecret;
+
     @Bean
     public UserServiceClient userServiceClient(WebClient.Builder webClientBuilder) {
-        return createClient(webClientBuilder, UserServiceClient.class, UserDetailRes.class);
+        return createClient(webClientBuilder, UserServiceClient.class,
+                UserDetailRes.class, RoleUserPageRes.class);
     }
 
     /** rule-engine-server 声明式客户端（approval.rule-engine.mode=remote 时使用，proto-aware codec 同源） */
@@ -73,6 +80,7 @@ public class HttpClientConfig {
                 .addModule(protobufModule)
                 .build();
         WebClient webClient = webClientBuilder.clone()
+                .defaultHeader("X-Gateway-Secret", gatewaySecret)
                 .codecs(configurer -> {
                     configurer.defaultCodecs().jacksonJsonEncoder(new JacksonJsonEncoder(mapper));
                     configurer.defaultCodecs().jacksonJsonDecoder(new JacksonJsonDecoder(mapper));

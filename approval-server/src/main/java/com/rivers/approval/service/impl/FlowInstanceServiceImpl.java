@@ -3,6 +3,7 @@ package com.rivers.approval.service.impl;
 import com.rivers.approval.entity.FlowInstance;
 import com.rivers.approval.repository.FlowInstanceRepository;
 import com.rivers.approval.service.IFlowInstanceService;
+import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.proto.*;
 import lombok.extern.slf4j.Slf4j;
@@ -49,11 +50,12 @@ public class FlowInstanceServiceImpl implements IFlowInstanceService {
 
     @Override
     public Mono<ResultVO<InstanceListRes>> listMyInitiated(ListInstanceReq req) {
-        var offset = (req.getCurrentPage() - 1) * req.getPageSize();
+        var pageSize = PageUtils.size(req.getPageSize());
+        var offset = PageUtils.offset(req.getCurrentPage(), pageSize);
         var loginUser = req.getLoginUser();
         var userId = loginUser.getUserId();
         return instanceRepo.findByInitiatorWithPage(
-                        userId, offset, req.getPageSize())
+                        userId, offset, pageSize)
                 .map(this::toInstanceRes)
                 .collectList()
                 .map(list -> ResultVO.ok(
@@ -64,9 +66,10 @@ public class FlowInstanceServiceImpl implements IFlowInstanceService {
 
     @Override
     public Mono<ResultVO<InstanceListRes>> listByStatus(ListInstanceByStatusReq req) {
-        var offset = (req.getCurrentPage() - 1) * req.getPageSize();
+        var pageSize = PageUtils.size(req.getPageSize());
+        var offset = PageUtils.offset(req.getCurrentPage(), pageSize);
         return instanceRepo.findByStatusWithPage(
-                        req.getStatus(), offset, req.getPageSize())
+                        req.getStatus(), offset, pageSize)
                 .map(this::toInstanceRes)
                 .collectList()
                 .map(list -> ResultVO.ok(

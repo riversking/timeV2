@@ -33,7 +33,7 @@ public interface FlowTaskDoneRepository extends ReactiveCrudRepository<FlowTaskD
             ORDER BY end_time DESC
             LIMIT :size OFFSET :offset
             """)
-    Flux<FlowTaskDone> findDoneByUserWithPage(String userId, int offset, int size);
+    Flux<FlowTaskDone> findDoneByUserWithPage(String userId, long offset, int size);
 
     /**
      * 单任务归档：待办行快照迁入已办表。

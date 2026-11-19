@@ -16,7 +16,7 @@ public record InstanceCompletedEvent(
     public static InstanceCompletedEvent of(FlowEventMetadata meta, String reason) {
         var enrichedMeta = new FlowEventMetadata(
                 meta.instanceId(), meta.instanceNo(), "INSTANCE_COMPLETED",
-                meta.timestamp(), meta.operatorId(), meta.operatorName(), meta.variables());
+                meta.timestamp(), meta.operatorId(), meta.operatorName(), meta.variables(), meta.businessKey());
         return new InstanceCompletedEvent(enrichedMeta, reason != null ? reason : "NORMAL");
     }
 }

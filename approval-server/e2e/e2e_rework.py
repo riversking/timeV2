@@ -178,7 +178,10 @@ def ensure_definition(json_path, key, name):
 # ==================== DB / 轮询 / 断言 ====================
 
 def db(sql):
-    r = subprocess.run(["mysql", "-uroot", "-pKing9128@958", "-N", "-B", "--raw", "-e", sql],
+    if not os.environ.get("MYSQL_PWD"):
+        raise RuntimeError("缺少数据库口令：请先设置环境变量 MYSQL_PWD")
+    user = os.environ.get("MYSQL_USER", "root")
+    r = subprocess.run(["mysql", f"-u{user}", "-N", "-B", "--raw", "-e", sql],
                        capture_output=True, text=True)
     if r.returncode != 0:
         raise RuntimeError(f"mysql 失败: {r.stderr.strip()}")

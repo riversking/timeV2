@@ -367,7 +367,8 @@ public class FlowExecutor {
                         var meta = FlowEventMetadata.of(
                                         event.instanceId(), event.instanceNo(),
                                         "INSTANCE_COMPLETED")
-                                .withOperator(ctx.operator(), "");
+                                .withOperator(ctx.operator(), "")
+                                .withBusinessKey(ctx.instance().getBusinessKey());
                         eventBus.publish(InstanceCompletedEvent.of(meta, event.result()));
                     }));
                 });
@@ -448,18 +449,25 @@ public class FlowExecutor {
                             incomingCount(definition, targetNode.id())))
                     .flatMap(ni -> dispatchToHandler(instance, definition, ni, variables));
         }
-        var nodeInstance = FlowNodeInstance.builder()
-                .instanceId(instance.getId())
-                .nodeId(targetNode.id())
-                .nodeName(targetNode.name())
-                .nodeType(targetNode.type())
-                .status(ACTIVE)
-                .inputVariables(toJson(variables))
-                .startTime(LocalDateTime.now(ZoneId.systemDefault()))
-                .createUser(operatorId != null ? operatorId : SYSTEM)
-                .updateUser(operatorId != null ? operatorId : SYSTEM)
-                .build();
-        return nodeRepo.save(nodeInstance)
+        // 幂等：同一节点已有活跃实例（事件重复投递/失败重试）时复用，避免重复待办
+        return nodeRepo.findActiveByInstanceIdAndNodeId(instance.getId(), targetNode.id())
+                .doOnNext(existing -> log.info(
+                        "[FlowExecutor] 复用活跃节点实例 nodeInstanceId={}, nodeId={}",
+                        existing.getId(), targetNode.id()))
+                .switchIfEmpty(Mono.defer(() -> {
+                    var nodeInstance = FlowNodeInstance.builder()
+                            .instanceId(instance.getId())
+                            .nodeId(targetNode.id())
+                            .nodeName(targetNode.name())
+                            .nodeType(targetNode.type())
+                            .status(ACTIVE)
+                            .inputVariables(toJson(variables))
+                            .startTime(LocalDateTime.now(ZoneId.systemDefault()))
+                            .createUser(operatorId != null ? operatorId : SYSTEM)
+                            .updateUser(operatorId != null ? operatorId : SYSTEM)
+                            .build();
+                    return nodeRepo.save(nodeInstance);
+                }))
                 .flatMap(ni -> dispatchToHandler(instance, definition, ni, variables));
     }
 

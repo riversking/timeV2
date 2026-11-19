@@ -93,7 +93,7 @@ public class ParallelGatewayHandler implements NodeHandler {
                 instance.getId(), nodeInstance.getNodeId(), forkCount);
         // 1. 预创建下游 Join 节点实例（写入 fork_count），保证所有分支汇聚到同一实例
         return preCreateJoinNodes(ctx, nodeInstance.getNodeId())
-                // 2. 标记网关节点 COMPLETED
+                // 2. 标记网关节点 COMPLETED（CAS：重复事件/重试不重复分叉）
                 .then(ctx.nodeRepo().updateNodeStatus(
                         nodeInstance.getId(),
                         COMPLETED,
@@ -102,7 +102,12 @@ public class ParallelGatewayHandler implements NodeHandler {
                         SYSTEM
                 ))
                 // 3. 发布 NodeCompletedEvent → FlowExecutor 并行走所有出边
-                .then(Mono.fromRunnable(() -> {
+                .flatMap(rows -> {
+                    if (rows == null || rows <= 0) {
+                        log.info("[ParallelGateway:Fork] 已完成过，跳过重复分叉 instanceId={}, nodeId={}",
+                                instance.getId(), nodeInstance.getNodeId());
+                        return Mono.empty();
+                    }
                     var meta = FlowEventMetadata.of(
                             instance.getId(), instance.getInstanceNo(), NODE_COMPLETED);
                     ctx.eventBus().publish(NodeCompletedEvent.of(
@@ -113,7 +118,8 @@ public class ParallelGatewayHandler implements NodeHandler {
                             nodeInstance.getNodeType(),
                             Collections.emptyMap(),
                             null));
-                }));
+                    return Mono.empty();
+                });
     }
 
     // ==================== Fork：预创建下游 Join ====================
@@ -275,7 +281,12 @@ public class ParallelGatewayHandler implements NodeHandler {
                         LocalDateTime.now(ZoneId.systemDefault()),
                         SYSTEM
                 )
-                .then(Mono.fromRunnable(() -> {
+                .flatMap(rows -> {
+                    if (rows == null || rows <= 0) {
+                        log.info("[ParallelGateway] 兜底完成 CAS 未命中，跳过 instanceId={}, nodeId={}",
+                                instance.getId(), nodeInstance.getNodeId());
+                        return Mono.empty();
+                    }
                     var meta = FlowEventMetadata.of(
                             instance.getId(), instance.getInstanceNo(), NODE_COMPLETED);
                     ctx.eventBus().publish(NodeCompletedEvent.of(
@@ -286,6 +297,7 @@ public class ParallelGatewayHandler implements NodeHandler {
                             nodeInstance.getNodeType(),
                             Collections.emptyMap(),
                             null));
-                }));
+                    return Mono.empty();
+                });
     }
 }

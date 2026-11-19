@@ -29,18 +29,25 @@ ext {
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-amqp'
     implementation 'org.springframework.cloud:spring-cloud-starter-bus-amqp'
-    implementation ('io.github.riversking:rivers-core:1.0.25')
+    implementation ('io.github.riversking:rivers-core:1.0.40')
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.springframework.boot:spring-boot-starter-data-r2dbc'
     implementation 'org.springframework.boot:spring-boot-starter-data-redis-reactive'
     implementation 'org.springframework.boot:spring-boot-starter-webflux'
     implementation 'io.asyncer:r2dbc-mysql'
+    // Flyway 迁移使用独立 JDBC 连接（不引入 JDBC 连接池）
+    runtimeOnly 'org.flywaydb:flyway-core'
+    runtimeOnly 'org.flywaydb:flyway-mysql'
+    runtimeOnly 'com.mysql:mysql-connector-j'
     implementation 'io.r2dbc:r2dbc-proxy'
     implementation files('../protos/approvalservice_protos.jar')
     implementation files('../protos/userservice_protos.jar')
     implementation files('../protos/ruleengineservice_protos.jar')
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'io.projectreactor:reactor-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 

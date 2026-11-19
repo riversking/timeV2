@@ -24,7 +24,7 @@ public record InstanceStartedEvent(
             String initiator) {
         var enrichedMeta = new FlowEventMetadata(
                 meta.instanceId(), meta.instanceNo(), "INSTANCE_STARTED",
-                meta.timestamp(), meta.operatorId(), meta.operatorName(), meta.variables());
+                meta.timestamp(), meta.operatorId(), meta.operatorName(), meta.variables(), meta.businessKey());
         return new InstanceStartedEvent(enrichedMeta, definitionId, definitionKey, initiator);
     }
 }

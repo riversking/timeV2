@@ -53,5 +53,5 @@ public interface FlowHistoryRepository extends ReactiveCrudRepository<FlowHistor
             ORDER BY create_time DESC
             LIMIT :size OFFSET :offset
             """)
-    Flux<FlowHistory> findByOperatorWithPage(String operatorId, int offset, int size);
+    Flux<FlowHistory> findByOperatorWithPage(String operatorId, long offset, int size);
 }

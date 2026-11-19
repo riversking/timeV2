@@ -5,6 +5,7 @@ import com.rivers.approval.entity.FlowTrack;
 import com.rivers.approval.repository.FlowHistoryRepository;
 import com.rivers.approval.repository.FlowTrackRepository;
 import com.rivers.approval.service.IFlowHistoryService;
+import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
 
 import com.rivers.proto.*;
@@ -56,10 +57,16 @@ public class FlowHistoryServiceImpl implements IFlowHistoryService {
     }
 
     @Override
-    public Mono<ResultVO<HistoryListRes>> listByOperator(OperatorHistoryReq req) {
-        var offset = (req.getCurrentPage() - 1) * req.getPageSize();
+    public Mono<ResultVO<HistoryListRes>> listByOperator(OperatorHistoryReq req,
+                                                         String requesterId) {
+        if (requesterId == null || requesterId.isBlank()) {
+            return Mono.just(ResultVO.fail("缺少登录身份"));
+        }
+        // 只允许查询自己的操作记录，忽略请求体 operatorId（可被伪造）
+        var pageSize = PageUtils.size(req.getPageSize());
+        var offset = PageUtils.offset(req.getCurrentPage(), pageSize);
         return historyRepo.findByOperatorWithPage(
-                        req.getOperatorId(), offset, req.getPageSize())
+                        requesterId, offset, pageSize)
                 .map(this::toHistoryRes)
                 .collectList()
                 .map(list -> ResultVO.ok(

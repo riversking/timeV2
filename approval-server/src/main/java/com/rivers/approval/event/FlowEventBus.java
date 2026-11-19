@@ -1,36 +1,39 @@
 package com.rivers.approval.event;
 
-import com.rivers.approval.mq.FlowRabbitConfig;
+import com.rivers.approval.repository.FlowEventOutboxRepository;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Component;
+import reactor.core.scheduler.Schedulers;
+
+import java.util.UUID;
 
 /**
- * 流程事件总线（RabbitMQ 生产端门面）。
+ * 流程事件总线（Outbox 生产端门面）。
  *
- * <p>发布侧语义不变：所有 Handler/Service 继续调用 {@link #publish(FlowEvent)}。
- * 事件经 fanout 交换机 {@code approval.flow.exchange} 广播到两条持久化队列：
- * <ul>
- *   <li>{@code approval.flow.engine} — {@code FlowEventConsumer} 消费，驱动 FlowExecutor 推进</li>
- *   <li>{@code approval.flow.audit}  — {@code FlowHistoryRecorder} 消费，写入 flow_history</li>
- * </ul>
+ * <p>所有 Handler/Service 仍调用 {@link #publish(FlowEvent)}，事件先写入
+ * {@code flow_event_outbox}，由 {@code FlowEventOutboxRelay} 异步投递到 fanout 交换机
+ * {@code approval.flow.exchange}（引擎队列 + 审计队列）。broker 抖动或重启时事件
+ * 保留在库内重试，不再随进程内调用失败而丢失。
  *
- * <p>可靠性：队列持久化 + 消息 PERSISTENT + publisher confirm/return 回调；
- * 服务重启/宕机不再丢失事件。投递失败仅记错误日志，
- * 彻底方案（DB 提交与投递原子性）见 Transactional Outbox 模式说明。
+ * <p>注意：写入为异步（boundedElastic），保证不阻塞事件循环；极端情况下
+ * “业务已提交、Outbox 尚未写入时进程崩溃”仍有窗口，需由业务幂等兜底。
  */
 @Component
 @Slf4j
 public class FlowEventBus {
 
-    private final RabbitTemplate rabbitTemplate;
+    private final FlowEventOutboxRepository outboxRepository;
 
-    public FlowEventBus(RabbitTemplate rabbitTemplate) {
-        this.rabbitTemplate = rabbitTemplate;
+    private final tools.jackson.databind.ObjectMapper objectMapper;
+
+    public FlowEventBus(FlowEventOutboxRepository outboxRepository,
+                        tools.jackson.databind.ObjectMapper objectMapper) {
+        this.outboxRepository = outboxRepository;
+        this.objectMapper = objectMapper;
     }
 
     /**
-     * 发布事件。fanout 交换机忽略 routing key。
+     * 发布事件（写入发件箱）。fanout 交换机忽略 routing key。
      */
     public void publish(FlowEvent event) {
         if (event == null) {
@@ -38,9 +41,17 @@ public class FlowEventBus {
             return;
         }
         try {
-            rabbitTemplate.convertAndSend(FlowRabbitConfig.FLOW_EXCHANGE, "", event);
+            String eventId = UUID.randomUUID().toString().replace("-", "");
+            String payload = objectMapper.writeValueAsString(event);
+            outboxRepository.append(eventId, event.eventType(), event.instanceId(), payload)
+                    .subscribeOn(Schedulers.boundedElastic())
+                    .subscribe(
+                            ignored -> log.debug("[FlowEventBus] 事件已入箱 type={}, eventId={}, instanceId={}",
+                                    event.eventType(), eventId, event.instanceId()),
+                            e -> log.error("[FlowEventBus] 事件入箱失败 type={}, instanceId={}",
+                                    event.eventType(), event.instanceId(), e));
         } catch (Exception e) {
-            log.error("[FlowEventBus] 事件投递异常 type={}, instanceId={}",
+            log.error("[FlowEventBus] 事件序列化失败 type={}, instanceId={}",
                     event.eventType(), event.instanceId(), e);
         }
     }

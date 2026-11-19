@@ -62,7 +62,8 @@ public class EndHandler implements NodeHandler {
                     // 4. 发布 InstanceCompletedEvent
                     return cleanup.then(Mono.fromRunnable(() -> {
                         var meta = FlowEventMetadata.of(
-                                instance.getId(), instance.getInstanceNo(), "INSTANCE_COMPLETED");
+                                instance.getId(), instance.getInstanceNo(), "INSTANCE_COMPLETED")
+                                .withBusinessKey(instance.getBusinessKey());
                         ctx.eventBus().publish(
                                 InstanceCompletedEvent.of(meta, "NORMAL"));
                         log.info("[EndHandler] 流程实例已终止 instanceId={}", instance.getId());

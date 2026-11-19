@@ -27,7 +27,7 @@ public record TaskCompletedEvent(
             boolean advanceNode) {
         var enrichedMeta = new FlowEventMetadata(
                 meta.instanceId(), meta.instanceNo(), "TASK_COMPLETED",
-                meta.timestamp(), meta.operatorId(), meta.operatorName(), meta.variables());
+                meta.timestamp(), meta.operatorId(), meta.operatorName(), meta.variables(), meta.businessKey());
         return new TaskCompletedEvent(enrichedMeta, taskId, taskNo, nodeInstanceId,
                 taskName, result, comment, completedBy, advanceNode);
     }

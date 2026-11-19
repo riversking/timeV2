@@ -5,6 +5,7 @@ import com.rivers.core.vo.ResultVO;
 import com.rivers.proto.*;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
@@ -33,8 +34,10 @@ public class FlowHistoryController {
     }
 
     @PostMapping("listByOperator")
-    public Mono<ResultVO<HistoryListRes>> listByOperator(@RequestBody OperatorHistoryReq operatorHistoryReq) {
-        return historyService.listByOperator(operatorHistoryReq);
+    public Mono<ResultVO<HistoryListRes>> listByOperator(
+            @RequestBody OperatorHistoryReq operatorHistoryReq,
+            @RequestHeader(value = "X-User-Id", required = false) String userId) {
+        return historyService.listByOperator(operatorHistoryReq, userId);
     }
 
     @PostMapping("trackByInstance")

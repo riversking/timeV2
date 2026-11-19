@@ -21,7 +21,7 @@ public record TaskCreatedEvent(
             String taskName, String assignee, List<String> candidateUsers) {
         var enrichedMeta = new FlowEventMetadata(
                 meta.instanceId(), meta.instanceNo(), "TASK_CREATED",
-                meta.timestamp(), meta.operatorId(), meta.operatorName(), meta.variables());
+                meta.timestamp(), meta.operatorId(), meta.operatorName(), meta.variables(), meta.businessKey());
         return new TaskCreatedEvent(enrichedMeta, taskId, taskNo, nodeInstanceId,
                 taskName, assignee, candidateUsers);
     }

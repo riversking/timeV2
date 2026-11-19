@@ -59,8 +59,14 @@ public class FlowServiceImpl implements IFlowService {
      */
     @Override
     public Mono<ResultVO<StartProcessRes>> startProcess(StartProcessReq req) {
-        var initiator = req.getInitiator();
-        var initiatorName = req.getInitiatorName();
+        // 发起人只认网关注入的 loginUser，请求体 initiator 可被客户端伪造
+        var loginUser = req.getLoginUser();
+        var initiator = loginUser.getUserId().trim();
+        if (initiator.isBlank()) {
+            return Mono.just(ResultVO.fail("缺少登录身份"));
+        }
+        var initiatorName = loginUser.getUsername().isBlank()
+                ? initiator : loginUser.getUsername();
         var variables = req.getVariables();
         // 1) 事务内：定义校验 + 实例落库。
         // 事件必须在事务提交后发布，否则引擎异步消费时可能读不到未提交的实例行
@@ -116,6 +122,11 @@ public class FlowServiceImpl implements IFlowService {
      */
     @Override
     public Mono<ResultVO<Void>> terminateProcess(TerminateInstanceReq req) {
+        // 操作人只认网关注入的 loginUser，请求体 operator 可被客户端伪造
+        var operator = req.getLoginUser().getUserId().trim();
+        if (operator.isBlank()) {
+            return Mono.just(ResultVO.fail("缺少登录身份"));
+        }
         return instanceRepo.findById(req.getInstanceId())
                 .flatMap(instance -> {
                     if (!"RUNNING".equals(instance.getStatus())) {
@@ -123,13 +134,13 @@ public class FlowServiceImpl implements IFlowService {
                     }
                     return instanceRepo.updateStatus(
                                     req.getInstanceId(), "TERMINATED",
-                                    LocalDateTime.now(ZoneId.systemDefault()), req.getOperator())
+                                    LocalDateTime.now(ZoneId.systemDefault()), operator)
                             .filter(rows -> rows > 0)
                             // 冻结未完成任务：CAS 标记 → 归档已办表 → 物理删除（同事务）
                             .flatMap(_ -> taskRepo.cancelActiveByInstanceId(
-                                            req.getInstanceId(), req.getOperator())
+                                            req.getInstanceId(), operator)
                                     .then(taskDoneRepo.archiveCancelledByInstanceId(
-                                            req.getInstanceId(), req.getOperator()))
+                                            req.getInstanceId(), operator))
                                     .then(taskRepo.deleteCancelledByInstanceId(req.getInstanceId()))
                                     .doOnNext(ignored -> log.info(
                                             "[FlowServiceImpl] 实例已终止 instanceId={}",

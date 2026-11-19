@@ -24,7 +24,7 @@ public record NodeCompletedEvent(
             String targetNodeId) {
         var enrichedMeta = new FlowEventMetadata(
                 meta.instanceId(), meta.instanceNo(), "NODE_COMPLETED",
-                meta.timestamp(), meta.operatorId(), meta.operatorName(), meta.variables());
+                meta.timestamp(), meta.operatorId(), meta.operatorName(), meta.variables(), meta.businessKey());
         return new NodeCompletedEvent(enrichedMeta, nodeInstanceId, nodeId, nodeName,
                 nodeType, outputVariables, targetNodeId);
     }

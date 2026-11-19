@@ -28,7 +28,7 @@ public interface FlowInstanceRepository extends ReactiveCrudRepository<FlowInsta
             ORDER BY create_time DESC
             LIMIT :size OFFSET :offset
             """)
-    Flux<FlowInstance> findByInitiatorWithPage(String initiator, int offset, int size);
+    Flux<FlowInstance> findByInitiatorWithPage(String initiator, long offset, int size);
 
     /**
      * 按状态查询流程实例（分页）
@@ -40,7 +40,7 @@ public interface FlowInstanceRepository extends ReactiveCrudRepository<FlowInsta
             ORDER BY create_time DESC
             LIMIT :size OFFSET :offset
             """)
-    Flux<FlowInstance> findByStatusWithPage(String status, int offset, int size);
+    Flux<FlowInstance> findByStatusWithPage(String status, long offset, int size);
 
     /**
      * 根据关联业务主键查询运行中的实例

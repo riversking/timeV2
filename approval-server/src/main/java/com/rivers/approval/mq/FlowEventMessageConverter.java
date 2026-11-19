@@ -23,6 +23,9 @@ public class FlowEventMessageConverter implements MessageConverter {
 
     public static final String TYPE_HEADER = "x-event-type";
 
+    /** Outbox Relay 写入的事件ID，消费端据此做幂等 */
+    public static final String EVENT_ID_HEADER = "x-event-id";
+
     private static final Map<String, Class<? extends FlowEvent>> TYPE_INDEX = Map.of(
             "INSTANCE_STARTED", InstanceStartedEvent.class,
             "INSTANCE_COMPLETED", InstanceCompletedEvent.class,

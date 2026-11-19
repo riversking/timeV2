@@ -20,6 +20,7 @@ import java.util.regex.Pattern;
  *   <li>$leader / ${leader}          — 上级链逐级：第 k 个 token 取第 k 级（经理批完 总监再批，由 SEQUENTIAL 承接）</li>
  *   <li>$leaderMax / ${leaderMax}    — 全链逐级：从直接上级一直审批到最大领导（leaderChain 全量，多人由 SEQUENTIAL 承接）</li>
  *   <li>$startUser / ${startUser}    — 发起人（调用方传入 initiator）</li>
+ *   <li>${role:CODE}                  — 角色成员（调用 user-server 按角色查询用户，成员在角色管理维护）</li>
  *   <li>$其他名 / ${其他名}           — 流程变量同名取值（String=1人，数组/逗号串=多人，即"调用者传参"通道）</li>
  *   <li>变量无匹配的 token             — 兜底查询用户信息（{@link UserLookupProvider}）：该名字为真实用户则解析为其本人，否则保留字面原文</li>
  *   <li>无 $token（如 userF / userF,userG）— 静态直写处理人（直接配置审批人，无需 ${} 格式）</li>
@@ -35,16 +36,20 @@ public class AssigneeResolver {
     /** $name 与 ${name} 双语法：#1=${} 内名称，#2=裸名称 */
     private static final Pattern TOKEN_PATTERN = Pattern.compile("\\$\\{([^}]+)}|\\$(\\w+)");
     private static final String START_USER = "startUser";
+    private static final String ROLE_PREFIX = "role:";
     private static final String LEADER = "leader";
     /** $leaderMax — 全链逐级：从直接上级一直审批到最大领导（leaderChain 全量） */
     private static final String LEADER_MAX = "leaderMax";
 
     private final LeaderProvider leaderProvider;
     private final UserLookupProvider userLookupProvider;
+    private final RoleUserProvider roleUserProvider;
 
-    public AssigneeResolver(LeaderProvider leaderProvider, UserLookupProvider userLookupProvider) {
+    public AssigneeResolver(LeaderProvider leaderProvider, UserLookupProvider userLookupProvider,
+                            RoleUserProvider roleUserProvider) {
         this.leaderProvider = leaderProvider;
         this.userLookupProvider = userLookupProvider;
+        this.roleUserProvider = roleUserProvider;
     }
 
     /**
@@ -72,27 +77,50 @@ public class AssigneeResolver {
                                              List<String> leaderChain,
                                              String initiator,
                                              Map<String, Object> variables) {
-        var slots = new ArrayList<Slot>();
-        var pending = new LinkedHashSet<String>();
-        var cursor = new LeaderCursor(leaderChain);
-        for (var token : tokens) {
-            var resolved = resolveToken(token.name(), cursor, initiator, variables);
-            slots.add(new Slot(token, resolved));
-            if (resolved == null) {
-                pending.add(token.name());
+        var roleCodes = tokens.stream()
+                .map(Token::name)
+                .filter(name -> name.startsWith(ROLE_PREFIX))
+                .distinct()
+                .toList();
+        Mono<Map<String, List<String>>> rolesMono = Flux.fromIterable(roleCodes)
+                .concatMap(name -> roleUserProvider.usersOfRole(
+                                name.substring(ROLE_PREFIX.length()))
+                        .map(users -> Map.entry(name, users)))
+                .collectMap(Map.Entry::getKey, Map.Entry::getValue);
+        return rolesMono.flatMap(roleUsers -> {
+            var emptyRoles = roleCodes.stream()
+                    .filter(code -> roleUsers.getOrDefault(code, List.of()).isEmpty())
+                    .toList();
+            // 角色无成员时快速失败，禁止退化为字面处理人（否则任务永远无人可办）
+            if (!emptyRoles.isEmpty()) {
+                return Mono.error(new IllegalStateException("角色无可用成员: " + emptyRoles));
             }
-        }
-        if (pending.isEmpty()) {
-            return Mono.just(assemble(slots, Map.of()));
-        }
-        return queryUserExists(pending).map(found -> assemble(slots, found));
+            var slots = new ArrayList<Slot>();
+            var pending = new LinkedHashSet<String>();
+            var cursor = new LeaderCursor(leaderChain);
+            for (var token : tokens) {
+                var resolved = resolveToken(token.name(), cursor, initiator, variables, roleUsers);
+                slots.add(new Slot(token, resolved));
+                if (resolved == null) {
+                    pending.add(token.name());
+                }
+            }
+            if (pending.isEmpty()) {
+                return Mono.just(assemble(slots, Map.of()));
+            }
+            return queryUserExists(pending).map(found -> assemble(slots, found));
+        });
     }
 
     /**
      * 解析单个 token：返回 null 表示变量无匹配，待用户信息兜底确认。
      */
     private List<String> resolveToken(String name, LeaderCursor cursor, String initiator,
-                                      Map<String, Object> variables) {
+                                      Map<String, Object> variables,
+                                      Map<String, List<String>> roleUsers) {
+        if (name.startsWith(ROLE_PREFIX)) {
+            return roleUsers.getOrDefault(name, List.of());
+        }
         if (START_USER.equals(name)) {
             return initiator == null || initiator.isBlank() ? List.of() : List.of(initiator);
         }

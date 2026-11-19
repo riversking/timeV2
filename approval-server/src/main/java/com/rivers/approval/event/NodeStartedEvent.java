@@ -22,7 +22,7 @@ public record NodeStartedEvent(
             String nodeType, Map<String, Object> inputVariables) {
         var enrichedMeta = new FlowEventMetadata(
                 meta.instanceId(), meta.instanceNo(), "NODE_STARTED",
-                meta.timestamp(), meta.operatorId(), meta.operatorName(), meta.variables());
+                meta.timestamp(), meta.operatorId(), meta.operatorName(), meta.variables(), meta.businessKey());
         return new NodeStartedEvent(enrichedMeta, nodeInstanceId, nodeId, nodeName,
                 nodeType, inputVariables);
     }

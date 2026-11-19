@@ -1,5 +1,7 @@
 package com.rivers.approval.event;
 
+import org.jspecify.annotations.Nullable;
+
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Collections;
@@ -16,7 +18,9 @@ public record FlowEventMetadata(
         LocalDateTime timestamp,
         String operatorId,
         String operatorName,
-        Map<String, Object> variables) {
+        Map<String, Object> variables,
+        // 业务主键（如 moment:{id}:{round}），用于消费端在实例绑定前关联业务对象
+        @Nullable String businessKey) {
 
     /**
      * 紧凑构造器：校验必填字段 + 防御性拷贝
@@ -38,7 +42,7 @@ public record FlowEventMetadata(
      */
     public static FlowEventMetadata of(Long instanceId, String instanceNo, String eventType) {
         return new FlowEventMetadata(instanceId, instanceNo, eventType,
-                LocalDateTime.now(ZoneId.systemDefault()), "SYSTEM", "", Collections.emptyMap());
+                LocalDateTime.now(ZoneId.systemDefault()), "SYSTEM", "", Collections.emptyMap(), null);
     }
 
     /**
@@ -46,7 +50,7 @@ public record FlowEventMetadata(
      */
     public FlowEventMetadata withVariables(Map<String, Object> newVars) {
         return new FlowEventMetadata(instanceId, instanceNo, eventType,
-                timestamp, operatorId, operatorName, newVars);
+                timestamp, operatorId, operatorName, newVars, businessKey);
     }
 
     /**
@@ -54,6 +58,14 @@ public record FlowEventMetadata(
      */
     public FlowEventMetadata withOperator(String operatorId, String operatorName) {
         return new FlowEventMetadata(instanceId, instanceNo, eventType,
-                timestamp, operatorId, operatorName, variables);
+                timestamp, operatorId, operatorName, variables, businessKey);
+    }
+
+    /**
+     * 返回一个补充业务主键的新副本
+     */
+    public FlowEventMetadata withBusinessKey(@Nullable String businessKey) {
+        return new FlowEventMetadata(instanceId, instanceNo, eventType,
+                timestamp, operatorId, operatorName, variables, businessKey);
     }
 }

@@ -10,6 +10,7 @@ import com.rivers.approval.repository.FlowTaskDoneRepository;
 import com.rivers.approval.repository.FlowTaskRepository;
 import com.rivers.approval.repository.FlowTrackRepository;
 import com.rivers.approval.service.ITaskService;
+import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.proto.*;
 import lombok.extern.slf4j.Slf4j;
@@ -84,10 +85,11 @@ public class TaskServiceImpl implements ITaskService {
 
     @Override
     public Mono<ResultVO<TaskListRes>> listTodo(ListTaskReq req) {
-        var offset = (req.getCurrentPage() - 1) * req.getPageSize();
+        var pageSize = PageUtils.size(req.getPageSize());
+        var offset = PageUtils.offset(req.getCurrentPage(), pageSize);
         var loginUser = req.getLoginUser();
         var userId = loginUser.getUserId();
-        return taskRepo.findTodoByUserWithPage(userId, offset, req.getPageSize())
+        return taskRepo.findTodoByUserWithPage(userId, offset, pageSize)
                 .map(this::toTaskRes)
                 .collectList()
                 .map(list -> ResultVO.ok(
@@ -98,10 +100,11 @@ public class TaskServiceImpl implements ITaskService {
 
     @Override
     public Mono<ResultVO<TaskListRes>> listClaimable(ListTaskReq req) {
-        var offset = (req.getCurrentPage() - 1) * req.getPageSize();
+        var pageSize = PageUtils.size(req.getPageSize());
+        var offset = PageUtils.offset(req.getCurrentPage(), pageSize);
         var loginUser = req.getLoginUser();
         var userId = loginUser.getUserId();
-        return taskRepo.findClaimableByUserWithPage(userId, offset, req.getPageSize())
+        return taskRepo.findClaimableByUserWithPage(userId, offset, pageSize)
                 .map(this::toTaskRes)
                 .collectList()
                 .map(list -> ResultVO.ok(
@@ -122,14 +125,11 @@ public class TaskServiceImpl implements ITaskService {
 
     @Override
     public Mono<ResultVO<Void>> claim(ClaimTaskReq req) {
-        var userId = Optional.of(req.getUserId())
-                .filter(u -> !u.isBlank())
-                .orElseGet(() -> Optional.of(req.getLoginUser())
-                        .map(LoginUser::getUserId)
-                        .orElse(null));
+        // 身份只认网关注入的 loginUser，请求体 userId 可被客户端伪造
+        var userId = req.getLoginUser().getUserId().trim();
         log.info("[TaskServiceImpl] 认领任务 taskNo={}, userId={}", req.getTaskNo(), userId);
         if (userId.isBlank()) {
-            return Mono.just(ResultVO.<Void>fail("缺少认领人 userId"));
+            return Mono.just(ResultVO.<Void>fail("缺少登录身份"));
         }
         Mono<ResultVO<Void>> claimed = taskRepo.findByTaskNo(req.getTaskNo())
                 .flatMap(task -> {
@@ -229,10 +229,15 @@ public class TaskServiceImpl implements ITaskService {
      * result 由入口固定，杜绝前端传错值。
      */
     private Mono<ResultVO<FlowTaskRes>> doComplete(TaskActionReq req, String result) {
+        // 身份只认网关注入的 loginUser，请求体 userId 可被客户端伪造
+        var userId = req.getLoginUser().getUserId().trim();
         log.info("[TaskServiceImpl] 办理任务 taskNo={}, result={}, userId={}",
-                req.getTaskNo(), result, req.getUserId());
+                req.getTaskNo(), result, userId);
+        if (userId.isBlank()) {
+            return Mono.just(ResultVO.fail("缺少登录身份"));
+        }
         return taskRepo.findByTaskNo(req.getTaskNo())
-                .flatMap(task -> completeTask(task, result, req.getComment(), req.getUserId()))
+                .flatMap(task -> completeTask(task, result, req.getComment(), userId))
                 .switchIfEmpty(Mono.just(ResultVO.fail(NO_TASK + ": " + req.getTaskNo())));
     }
 
@@ -330,16 +335,20 @@ public class TaskServiceImpl implements ITaskService {
 
     @Override
     public Mono<ResultVO<Void>> cancel(CancelTaskReq req) {
-        log.info("[TaskServiceImpl] 取消任务 taskNo={}", req.getTaskNo());
+        var operator = req.getLoginUser().getUserId().trim();
+        log.info("[TaskServiceImpl] 取消任务 taskNo={}, operator={}", req.getTaskNo(), operator);
+        if (operator.isBlank()) {
+            return Mono.just(ResultVO.fail("缺少登录身份"));
+        }
         Mono<ResultVO<Void>> cancelled = taskRepo.findByTaskNo(req.getTaskNo())
                 .flatMap(task -> {
                     if (!PENDING.equals(task.getStatus()) && !CLAIMED.equals(task.getStatus())) {
                         return Mono.just(ResultVO.<Void>fail("任务状态不允许取消: " + task.getStatus()));
                     }
-                    return taskRepo.cancelTask(task.getId(), req.getOperator())
+                    return taskRepo.cancelTask(task.getId(), operator)
                             .filter(rows -> rows > 0)
                             .flatMap(_ -> taskDoneRepo.archiveById(
-                                            task.getId(), CANCELLED, "", "", req.getOperator())
+                                            task.getId(), CANCELLED, "", "", operator)
                                     .then(taskRepo.deleteByIdAndStatus(task.getId(), CANCELLED))
                                     .doOnNext(ignored -> log.info(
                                             "[TaskServiceImpl] 任务已取消 taskNo={}", req.getTaskNo()))
@@ -352,24 +361,32 @@ public class TaskServiceImpl implements ITaskService {
 
     @Override
     public Mono<ResultVO<Void>> transfer(TransferTaskReq req) {
-        log.info("[TaskServiceImpl] 转交任务 taskNo={}, targetUser={}", req.getTaskNo(), req.getTargetUser());
+        var operator = req.getLoginUser().getUserId().trim();
+        log.info("[TaskServiceImpl] 转交任务 taskNo={}, targetUser={}, operator={}",
+                req.getTaskNo(), req.getTargetUser(), operator);
+        if (operator.isBlank()) {
+            return Mono.just(ResultVO.fail("缺少登录身份"));
+        }
+        if (req.getTargetUser() == null || req.getTargetUser().isBlank()) {
+            return Mono.just(ResultVO.fail("缺少转交目标人"));
+        }
         Mono<ResultVO<Void>> transferred = taskRepo.findByTaskNo(req.getTaskNo())
                 .flatMap(task -> {
                     if (!CLAIMED.equals(task.getStatus())) {
                         return Mono.just(ResultVO.<Void>fail("只能转交已认领的任务"));
                     }
-                    if (!Objects.equals(req.getOperator(), task.getAssignee())) {
+                    if (!Objects.equals(operator, task.getAssignee())) {
                         return Mono.just(ResultVO.<Void>fail("只有认领人才能转交任务"));
                     }
                     // 旧任务：CAS 置 TRANSFERRED → 归档已办表 → 物理删除
                     // 新任务：目标人直接 CLAIMED（已接单），无需再次认领，出现在其待办列表
                     // 跟踪行（行为流水）：待审批行原地转 TRANSFERRED（assignee=转交人，next=目标人），
                     // 领单历史保留；追加目标人 PENDING 行（B 待处理）
-                    return taskRepo.transferOut(task.getId(), req.getOperator())
+                    return taskRepo.transferOut(task.getId(), operator)
                             .filter(rows -> rows > 0)
                             .flatMap(_ -> taskDoneRepo.archiveById(
                                             task.getId(), TRANSFERRED, "", "",
-                                            req.getOperator())
+                                            operator)
                                     .then(taskRepo.deleteByIdAndStatus(task.getId(), TRANSFERRED))
                                     .then(Mono.defer(() -> {
                                         var newTask = FlowTask.builder()
@@ -384,14 +401,14 @@ public class TaskServiceImpl implements ITaskService {
                                                 .taskMode(task.getTaskMode())
                                                 .seq(task.getSeq())
                                                 .prevTaskId(task.getId())
-                                                .createUser(req.getOperator())
-                                                .updateUser(req.getOperator())
+                                                .createUser(operator)
+                                                .updateUser(operator)
                                                 .build();
                                         return taskRepo.save(newTask)
                                                 .then(Mono.defer(() -> trackRepo.transferTrackRow(
                                                                 task.getInstanceId(),
                                                                 task.getNodeInstanceId(),
-                                                                req.getOperator(),
+                                                                operator,
                                                                 req.getTargetUser())
                                                         .filter(rows -> rows > 0)
                                                         .switchIfEmpty(Mono.defer(() -> trackRepo.save(
@@ -400,12 +417,12 @@ public class TaskServiceImpl implements ITaskService {
                                                                         .nodeInstanceId(task.getNodeInstanceId())
                                                                         .trackType(TRANSFERRED)
                                                                         .nodeName(task.getTaskName())
-                                                                        .assignee(req.getOperator())
+                                                                        .assignee(operator)
                                                                         .nextAssignee(req.getTargetUser())
                                                                         .taskTime(task.getCreateTime())
                                                                         .actionTime(LocalDateTime.now(ZoneId.systemDefault()))
-                                                                        .createUser(req.getOperator())
-                                                                        .updateUser(req.getOperator())
+                                                                        .createUser(operator)
+                                                                        .updateUser(operator)
                                                                         .build())
                                                                 .thenReturn(0)))))
                                                 .then(trackRepo.save(FlowTrack.builder()
@@ -415,8 +432,8 @@ public class TaskServiceImpl implements ITaskService {
                                                         .nodeName(task.getTaskName())
                                                         .assignee(req.getTargetUser())
                                                         .taskTime(LocalDateTime.now(ZoneId.systemDefault()))
-                                                        .createUser(req.getOperator())
-                                                        .updateUser(req.getOperator())
+                                                        .createUser(operator)
+                                                        .updateUser(operator)
                                                         .build()))
                                                 .thenReturn(0);
                                     }))

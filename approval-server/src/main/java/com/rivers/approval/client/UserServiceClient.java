@@ -1,6 +1,8 @@
 package com.rivers.approval.client;
 
 import com.rivers.core.vo.ResultVO;
+import com.rivers.proto.RoleUserPageReq;
+import com.rivers.proto.RoleUserPageRes;
 import com.rivers.proto.UserDetailRes;
 import com.rivers.proto.UserReq;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -25,4 +27,10 @@ public interface UserServiceClient {
      */
     @PostExchange("/user/getUserDetail")
     Mono<ResultVO<UserDetailRes>> getUserDetail(@RequestBody UserReq userReq);
+
+    /**
+     * 按角色分页查询用户；调用方按 total 翻页取全（单页上限由 user-server 限制为 100）。
+     */
+    @PostExchange("/role/getRoleUserPage")
+    Mono<ResultVO<RoleUserPageRes>> getRoleUserPage(@RequestBody RoleUserPageReq req);
 }
