@@ -7,9 +7,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 import tools.jackson.databind.ObjectMapper;
@@ -17,6 +19,8 @@ import tools.jackson.databind.ObjectMapper;
 @Slf4j
 @RestController
 public class LogoutController {
+
+    private static final String SESSION_COOKIE = "NBA_SESSION";
 
     private final ReactiveStringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
@@ -28,20 +32,39 @@ public class LogoutController {
 
     @PostMapping("logout")
     public Mono<ResultVO<String>> logout(
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authHeader) {
-        return Mono.justOrEmpty(extractSessionId(authHeader))
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authHeader,
+            ServerWebExchange exchange) {
+        // 仅 Cookie 会话登出时清 Cookie；后台 Bearer 登出不能影响同浏览器的门户登录态
+        if (StringUtils.isBlank(authHeader)) {
+            expireSessionCookie(exchange);
+        }
+        return Mono.justOrEmpty(extractSessionId(authHeader, exchange))
                 .filter(StringUtils::isNotBlank)
                 .flatMap(this::destroySession)
                 .thenReturn(ResultVO.ok("已登出"));
     }
 
-    private String extractSessionId(String authHeader) {
-        if (authHeader == null || authHeader.length() <= SessionConstant.BEARER_PREFIX.length()
-                || !authHeader.regionMatches(true, 0, SessionConstant.BEARER_PREFIX, 0,
+    private String extractSessionId(String authHeader, ServerWebExchange exchange) {
+        if (authHeader != null && authHeader.length() > SessionConstant.BEARER_PREFIX.length()
+                && authHeader.regionMatches(true, 0, SessionConstant.BEARER_PREFIX, 0,
                 SessionConstant.BEARER_PREFIX.length())) {
-            return null;
+            return authHeader.substring(SessionConstant.BEARER_PREFIX.length());
         }
-        return authHeader.substring(SessionConstant.BEARER_PREFIX.length());
+        var cookie = exchange.getRequest().getCookies().getFirst(SESSION_COOKIE);
+        return cookie == null ? null : cookie.getValue();
+    }
+
+    private void expireSessionCookie(ServerWebExchange exchange) {
+        String forwardedProto = exchange.getRequest().getHeaders().getFirst("X-Forwarded-Proto");
+        boolean secure = "https".equalsIgnoreCase(forwardedProto)
+                || "https".equalsIgnoreCase(exchange.getRequest().getURI().getScheme());
+        exchange.getResponse().addCookie(ResponseCookie.from(SESSION_COOKIE, "")
+                .httpOnly(true)
+                .secure(secure)
+                .sameSite("Lax")
+                .path("/")
+                .maxAge(0)
+                .build());
     }
 
     /**

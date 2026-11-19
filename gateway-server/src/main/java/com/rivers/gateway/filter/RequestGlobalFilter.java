@@ -6,6 +6,7 @@ import com.rivers.core.entity.LoginUser;
 import com.rivers.core.entity.SessionInfo;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
+import org.springframework.beans.factory.annotation.Value;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.Ordered;
 import org.springframework.core.io.buffer.DataBuffer;
@@ -34,6 +35,7 @@ import java.io.Serial;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeoutException;
@@ -59,36 +61,32 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
 
     private static final String CODE_401 = "{\"code\":401,\"message\":\"鉴权失败\"}";
     private static final String CODE_403 = "{\"code\":403,\"message\":\"无权访问该接口\"}";
+    private static final String CODE_413 = "{\"code\":413,\"message\":\"请求体过大\"}";
     /**
      * 宽限窗口内允许的补发次数上限（容忍轮换瞬间的并发 / 多标签页突发）
      */
     private static final long GRACE_MAX_GRANTS = 10L;
     private static final String ATTR_LOGIN_USER = "gateway.loginUser";
     private static final String ATTR_SESSION_REALM = "gateway.sessionRealm";
+    private static final String ATTR_SESSION_CREATED_AT = "gateway.sessionCreatedAt";
+    private static final String GATEWAY_SECRET_HEADER = "X-Gateway-Secret";
+    private static final String CLIENT_IP_HEADER = "X-Client-IP";
+    private static final String SESSION_COOKIE = "NBA_SESSION";
+    private static final String ATTR_SESSION_SOURCE = "gateway.sessionSource";
+    private static final String SOURCE_COOKIE = "cookie";
+    private static final String SOURCE_HEADER = "header";
+    private static final String CSRF_HEADER = "X-Requested-With";
     public static final String LOGIN_USER = "loginUser";
 
     /**
-     * 门户会话（realm=portal）可访问的接口：门户读数据与互动接口。
-     * 未命中的已登录接口一律视为后台管理接口，拒绝门户会话访问。
+     * 被后台禁用的门户用户标记：命中后拒绝其所有门户会话（admin 禁用后立即生效）
      */
-    private static final List<String> PORTAL_ALLOWED_PATTERNS = List.of(
-            "/nba-server/**",
-            "/moment-server/**",
-            "/im-server/**",
-            "/user-server/portal/me",
-            "/user-server/portal/discover",
-            "/user-server/portal/jersey",
-            "/user-server/logout");
-
+    private static final String PORTAL_DISABLED_PREFIX = "portal:user:disabled:";
     /**
-     * 门户会话禁止访问的管理动作（挂在门户可读服务下，需单独排除）
+     * 后台用户禁用标记 / 密码重置时间戳（user-server 维护）：命中即拒绝其已签发会话
      */
-    private static final List<String> PORTAL_FORBIDDEN_PATTERNS = List.of(
-            "/nba-server/game/sync**",
-            "/nba-server/ranking/sync**",
-            "/nba-server/player/sync**",
-            "/nba-server/news/sync**",
-            "/nba-server/game/reportScoreChange");
+    private static final String ADMIN_DISABLED_PREFIX = "admin:user:disabled:";
+    private static final String ADMIN_PWD_RESET_PREFIX = "admin:user:pwd-reset:";
     private static final int MAX_BODY_BUFFER_SIZE = 1024 * 1024;
     private static final Duration BODY_READ_TIMEOUT = Duration.ofSeconds(30);
 
@@ -96,6 +94,12 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
     private final AntPathMatcher pathMatcher = new AntPathMatcher();
     private final ReactiveStringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
+
+    @Value("${rivers.gateway.secret:${RIVERS_GATEWAY_SECRET:}}")
+    private String gatewaySecret;
+
+    @Value("${gateway.trusted-proxies:127.0.0.1,::1,0:0:0:0:0:0:0:1}")
+    private String trustedProxies;
 
     public RequestGlobalFilter(FilterIgnorePropertiesConfig filterIgnorePropertiesConfig,
                                ReactiveStringRedisTemplate redisTemplate,
@@ -116,12 +120,19 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
         if (ignoreUrls != null && ignoreUrls.stream()
                 .anyMatch(pattern -> pathMatcher.match(pattern, path))) {
             return touchActiveWindow(request)
-                    .then(Mono.defer(() -> chain.filter(withClientIp(exchange))));
+                    .then(Mono.defer(() -> forwardIgnored(exchange, chain)));
         }
-        var sessionId = extractSessionId(request);
-        if (sessionId == null) {
+        var credential = extractCredential(request);
+        if (credential == null) {
             return clearSessionAnd401(exchange, null);
         }
+        exchange.getAttributes().put(ATTR_SESSION_SOURCE, credential.source());
+        // Cookie 会自动携带，写操作要求自定义 CSRF 头；Bearer 客户端不受影响
+        if (SOURCE_COOKIE.equals(credential.source()) && isStateChanging(request.getMethod())
+                && !"XMLHttpRequest".equals(request.getHeaders().getFirst(CSRF_HEADER))) {
+            return forbidden(exchange);
+        }
+        String sessionId = credential.sessionId();
         // 阶段分离：鉴权阶段的失败在 authenticate 内部收敛为 401；
         // 转发阶段的失败不再触碰会话键，仅记录日志后原样抛出，
         // 交由 WebFlux 默认错误处理（未提交响应 → 500；已提交 → 框架丢弃并记日志）。
@@ -132,7 +143,10 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
                                 exchange.getAttribute(ATTR_SESSION_REALM));
                         return forbidden(exchange);
                     }
-                    return forwardWithIdentity(exchange, chain, user);
+                    return ensureUserActive(exchange, user)
+                            .flatMap(active -> active
+                                    ? forwardWithIdentity(exchange, chain, user)
+                                    : clearSessionAnd401(exchange, sessionId));
                 })
                 .onErrorResume(e -> {
                     log.error("网关转发异常（不影响会话）: path={}", path, e);
@@ -157,27 +171,104 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
                 });
     }
 
-    private @Nullable String extractSessionId(ServerHttpRequest request) {
+    private @Nullable SessionCredential extractCredential(ServerHttpRequest request) {
         var auth = request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
-        if (auth == null || auth.length() <= SessionConstant.BEARER_PREFIX.length()
-                || !auth.regionMatches(true, 0, SessionConstant.BEARER_PREFIX, 0,
+        if (auth != null && auth.length() > SessionConstant.BEARER_PREFIX.length()
+                && auth.regionMatches(true, 0, SessionConstant.BEARER_PREFIX, 0,
                 SessionConstant.BEARER_PREFIX.length())) {
-            return null;
+            var sessionId = auth.substring(SessionConstant.BEARER_PREFIX.length());
+            if (StringUtils.hasText(sessionId)) {
+                return new SessionCredential(sessionId, SOURCE_HEADER);
+            }
         }
-        var sessionId = auth.substring(SessionConstant.BEARER_PREFIX.length());
-        return StringUtils.hasText(sessionId) ? sessionId : null;
+        var cookie = request.getCookies().getFirst(SESSION_COOKIE);
+        if (cookie != null && StringUtils.hasText(cookie.getValue())) {
+            return new SessionCredential(cookie.getValue(), SOURCE_COOKIE);
+        }
+        return null;
+    }
+
+    private static boolean isStateChanging(HttpMethod method) {
+        return HttpMethod.POST.equals(method) || HttpMethod.PUT.equals(method)
+                || HttpMethod.PATCH.equals(method) || HttpMethod.DELETE.equals(method);
+    }
+
+    private record SessionCredential(String sessionId, String source) {
     }
 
     /**
-     * 白名单请求注入真实客户端 IP（覆盖客户端自传值，防伪造），供下游做注册等场景的限流
+     * 白名单路径的可选鉴权：带有效会话时按登录用户注入 loginUser/身份头，
+     * 公开接口据此识别浏览者（如动态列表展示本人待审内容、回填点赞态）；
+     * 无会话或会话失效则按匿名转发。
+     * <p>
+     * 只读会话、不轮换、不写 401：公开接口不得因会话问题不可用；
+     * 匿名转发会剥离 body 中客户端自带的 loginUser，防止伪造身份穿透到下游。
+     */
+    private Mono<Void> forwardIgnored(ServerWebExchange exchange, WebFilterChain chain) {
+        var credential = extractCredential(exchange.getRequest());
+        if (credential == null) {
+            return chain.filter(withClientIp(exchange));
+        }
+        return loadSessionInfo(credential.sessionId())
+                .filter(info -> !isExpired(info))
+                .map(info -> attachRealm(exchange, info))
+                // forwardWithIdentity 返回 Mono<Void>（恒为空流），必须先映射为值再判空，
+                // 否则 switchIfEmpty 会在已注入身份后又执行一次匿名转发
+                .flatMap(user -> forwardWithIdentity(exchange, chain, user).thenReturn(Boolean.TRUE))
+                .switchIfEmpty(Mono.defer(
+                        () -> chain.filter(withClientIp(exchange)).thenReturn(Boolean.FALSE)))
+                .then();
+    }
+
+    /**
+     * 白名单请求注入真实客户端 IP（覆盖客户端自传值，防伪造），供下游做注册等场景的限流；
+     * 同时剥离客户端自带的身份头与 body 中的 loginUser（匿名时）。
      */
     private ServerWebExchange withClientIp(ServerWebExchange exchange) {
+        var requestBuilder = exchange.getRequest().mutate()
+                .header(CLIENT_IP_HEADER, resolveClientIp(exchange));
+        // 白名单请求不鉴权，必须剥离客户端自带的身份头，防止直连下游时伪造
+        requestBuilder.headers(headers -> {
+            headers.remove("X-User-Id");
+            headers.remove("X-User-Name");
+        });
+        addGatewaySecret(requestBuilder);
+        var mutatedRequest = requestBuilder.build();
+        // 非 GET 请求包装 body：ATTR_LOGIN_USER 缺失时装饰器会移除明文 loginUser
+        var finalRequest = HttpMethod.GET.equals(mutatedRequest.getMethod())
+                ? mutatedRequest
+                : new BodyRewriteDecorator(mutatedRequest, exchange);
+        return exchange.mutate().request(finalRequest).build();
+    }
+
+    /**
+     * 仅信任可信代理（默认本机）转发的 X-Forwarded-For，避免客户端直连伪造 IP
+     */
+    private String resolveClientIp(ServerWebExchange exchange) {
         var remote = exchange.getRequest().getRemoteAddress();
-        String ip = remote != null && remote.getAddress() != null
+        String remoteIp = remote != null && remote.getAddress() != null
                 ? remote.getAddress().getHostAddress() : "";
-        return exchange.mutate()
-                .request(exchange.getRequest().mutate().header("X-Client-IP", ip).build())
-                .build();
+        if (!isTrustedProxy(remoteIp)) {
+            return remoteIp;
+        }
+        String forwarded = exchange.getRequest().getHeaders().getFirst("X-Forwarded-For");
+        if (!StringUtils.hasText(forwarded)) {
+            return remoteIp;
+        }
+        String first = forwarded.split(",", 2)[0].trim();
+        return StringUtils.hasText(first) ? first : remoteIp;
+    }
+
+    private boolean isTrustedProxy(String ip) {
+        return Arrays.stream(trustedProxies.split(","))
+                .map(String::trim)
+                .anyMatch(ip::equals);
+    }
+
+    private void addGatewaySecret(ServerHttpRequest.Builder builder) {
+        if (StringUtils.hasText(gatewaySecret)) {
+            builder.header(GATEWAY_SECRET_HEADER, gatewaySecret);
+        }
     }
 
     /**
@@ -189,10 +280,11 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
      * 保持"2 天不活跃即登出"的语义；失败仅记录日志，不影响公开接口可用性。
      */
     private Mono<Boolean> touchActiveWindow(ServerHttpRequest request) {
-        var sessionId = extractSessionId(request);
-        if (sessionId == null) {
+        var credential = extractCredential(request);
+        if (credential == null) {
             return Mono.just(false);
         }
+        var sessionId = credential.sessionId();
         return redisTemplate.expire(SessionConstant.active(sessionId), SessionConstant.ACTIVE_TTL)
                 .onErrorResume(e -> {
                     log.debug("白名单请求续期活跃窗口失败: {}", e.getMessage());
@@ -268,6 +360,7 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
                     log.warn("轮换中断自愈，回滚墓碑: oldSid={}", oldSid);
                     return redisTemplate.delete(SessionConstant.rotated(oldSid))
                             .then(loadSessionInfo(oldSid))
+                            .filter(info -> !isExpired(info))
                             .map(info -> attachRealm(exchange, info));
                 })
                 .switchIfEmpty(Mono.defer(() -> killFamily(familyId, oldSid).then(reject())));
@@ -286,6 +379,7 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
                         return killFamily(familyId, currentSid).then(reject());
                     }
                     return loadSessionInfo(currentSid)
+                            .filter(info -> !isExpired(info))
                             .flatMap(info -> {
                                 if (!info.vouchesFor(oldSid)) {
                                     // 超出重发窗口：只拒绝这个陈旧 sid，不整族吊销。
@@ -325,6 +419,7 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
                         return killFamily(familyId, currentSid).then(reject());
                     }
                     exchange.getResponse().getHeaders().set(SessionConstant.NEW_SESSION_HEADER, currentSid);
+                    setSessionCookie(exchange, currentSid);
                     log.warn("旧会话宽限补发({}/{}): oldSid={} -> currentSid={}",
                             count, GRACE_MAX_GRANTS, oldSid, currentSid);
                     return Mono.just(attachRealm(exchange, info));
@@ -370,6 +465,10 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
                         : Mono.empty());
     }
 
+    private static boolean isExpired(SessionInfo info) {
+        return System.currentTimeMillis() >= info.createdAt() + SessionConstant.SESSION_TTL.toMillis();
+    }
+
     private Mono<SessionInfo> loadSessionInfo(String sessionId) {
         return redisTemplate.opsForValue().get(SessionConstant.session(sessionId))
                 .filter(StringUtils::hasText)
@@ -390,21 +489,30 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
      * - 指针 → 删旧之间崩溃：重放走宽限路径补发新 sid。
      */
     private Mono<LoginUser> maybeRotate(ServerWebExchange exchange, String sessionId, SessionInfo info) {
-        if (System.currentTimeMillis() < info.rotateAt()) {
+        long now = System.currentTimeMillis();
+        long expiresAt = info.createdAt() + SessionConstant.SESSION_TTL.toMillis();
+        // 绝对期限：轮换只能续 12h 轮换周期，不能突破 createdAt 起算的 30 天
+        if (now >= expiresAt) {
+            log.warn("会话超过绝对期限，强制下线: sid={}", sessionId);
+            return reject401(exchange, sessionId);
+        }
+        if (now < info.rotateAt()) {
             return Mono.just(attachRealm(exchange, info));
         }
         var newSid = UUID.randomUUID().toString();
         var next = info.rotate(sessionId);
+        // 轮换后的会话与家族指针只继承剩余绝对寿命，避免无限滑动
+        var remainingTtl = Duration.ofMillis(Math.max(expiresAt - now, 1000L));
         return Mono.fromCallable(() -> objectMapper.writeValueAsString(next))
                 .subscribeOn(Schedulers.boundedElastic())
                 .flatMap(json -> redisTemplate.opsForValue()
-                        .set(SessionConstant.session(newSid), json, SessionConstant.SESSION_TTL)
+                        .set(SessionConstant.session(newSid), json, remainingTtl)
                         .then(redisTemplate.opsForValue()
                                 .set(SessionConstant.active(newSid), SessionConstant.ACTIVE_VALUE,
                                         SessionConstant.ACTIVE_TTL))
                         .then(redisTemplate.opsForValue()
                                 .setIfAbsent(SessionConstant.rotated(sessionId),
-                                        info.familyId(), SessionConstant.SESSION_TTL))
+                                        info.familyId(), remainingTtl))
                         .flatMap(acquired -> {
                             if (!Boolean.TRUE.equals(acquired)) {
                                 // 并发已轮换：清理自己的孤儿新键后放行，不写 header，
@@ -417,12 +525,15 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
                             // 赢家：先推进家族指针，再删旧键 —— 指针永不悬空
                             return redisTemplate.opsForValue()
                                     .set(SessionConstant.family(info.familyId()), newSid,
-                                            SessionConstant.SESSION_TTL)
+                                            remainingTtl)
                                     .then(redisTemplate.delete(
                                             SessionConstant.session(sessionId),
                                             SessionConstant.active(sessionId)))
-                                    .then(Mono.fromRunnable(() -> exchange.getResponse()
-                                            .getHeaders().set(SessionConstant.NEW_SESSION_HEADER, newSid)))
+                                    .then(Mono.fromRunnable(() -> {
+                                        exchange.getResponse().getHeaders()
+                                                .set(SessionConstant.NEW_SESSION_HEADER, newSid);
+                                        setSessionCookie(exchange, newSid);
+                                    }))
                                     .thenReturn(attachRealm(exchange, info));
                         }));
     }
@@ -434,14 +545,38 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
                                            WebFilterChain chain,
                                            LoginUser loginUser) {
         exchange.getAttributes().put(ATTR_LOGIN_USER, loginUser);
-        var mutatedRequest = exchange.getRequest().mutate()
+        var requestBuilder = exchange.getRequest().mutate()
                 .header("X-User-Id", loginUser.getUserId())
-                .header("X-User-Name", encodeIdentityHeader(loginUser.getUsername()))
-                .build();
+                .header("X-User-Name", encodeIdentityHeader(loginUser.getUsername()));
+        addGatewaySecret(requestBuilder);
+        var mutatedRequest = requestBuilder.build();
         var finalRequest = mutatedRequest.getMethod() == HttpMethod.GET
                 ? handleGetRequest(mutatedRequest, loginUser.getUserId())
                 : new BodyRewriteDecorator(mutatedRequest, exchange);
+        // 转发前拒绝超限 JSON：Body 重写失败时会中断下游连接，提前返回 413 更干净
+        if (isJsonContentType(finalRequest.getHeaders().getContentType())
+                && finalRequest.getHeaders().getContentLength() > MAX_BODY_BUFFER_SIZE) {
+            log.warn("Body size {} exceeds limit {} for {}",
+                    finalRequest.getHeaders().getContentLength(), MAX_BODY_BUFFER_SIZE,
+                    finalRequest.getURI().getPath());
+            return payloadTooLarge(exchange);
+        }
         return chain.filter(exchange.mutate().request(finalRequest).build());
+    }
+
+    private Mono<Void> payloadTooLarge(ServerWebExchange exchange) {
+        var response = exchange.getResponse();
+        response.setStatusCode(HttpStatus.CONTENT_TOO_LARGE);
+        response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+        response.getHeaders().setCacheControl(CacheControl.noStore().getHeaderValue());
+        var buffer = response.bufferFactory().wrap(CODE_413.getBytes(StandardCharsets.UTF_8));
+        return response.writeWith(Mono.just(buffer));
+    }
+
+    private static boolean isJsonContentType(@Nullable MediaType contentType) {
+        return contentType != null
+                && (contentType.isCompatibleWith(MediaType.APPLICATION_JSON)
+                || contentType.getSubtype().endsWith("+json"));
     }
 
     /**
@@ -450,6 +585,35 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
      */
     private static String encodeIdentityHeader(@Nullable String value) {
         return URLEncoder.encode(StringUtils.hasText(value) ? value : "", StandardCharsets.UTF_8);
+    }
+
+    private void setSessionCookie(ServerWebExchange exchange, String sessionId) {
+        if (!SOURCE_COOKIE.equals(exchange.getAttribute(ATTR_SESSION_SOURCE))) {
+            return;
+        }
+        exchange.getResponse().addCookie(ResponseCookie.from(SESSION_COOKIE, sessionId)
+                .httpOnly(true)
+                .secure(isSecure(exchange))
+                .sameSite("Lax")
+                .path("/")
+                .maxAge(SessionConstant.SESSION_TTL)
+                .build());
+    }
+
+    private void clearSessionCookie(ServerWebExchange exchange) {
+        exchange.getResponse().addCookie(ResponseCookie.from(SESSION_COOKIE, "")
+                .httpOnly(true)
+                .secure(isSecure(exchange))
+                .sameSite("Lax")
+                .path("/")
+                .maxAge(0)
+                .build());
+    }
+
+    private static boolean isSecure(ServerWebExchange exchange) {
+        String forwardedProto = exchange.getRequest().getHeaders().getFirst("X-Forwarded-Proto");
+        return "https".equalsIgnoreCase(forwardedProto)
+                || "https".equalsIgnoreCase(exchange.getRequest().getURI().getScheme());
     }
 
     /**
@@ -467,6 +631,11 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
     // ═══════════════════════════════════════════════════════════════
     private Mono<Void> clearSessionAnd401(ServerWebExchange exchange, @Nullable String sessionId) {
         var response = exchange.getResponse();
+        // 仅当本次鉴权使用的是 Cookie 时才清 Cookie：
+        // Bearer 失败不能连带清掉浏览器中可能仍然有效的门户会话
+        if (SOURCE_COOKIE.equals(exchange.getAttribute(ATTR_SESSION_SOURCE))) {
+            clearSessionCookie(exchange);
+        }
         response.setStatusCode(HttpStatus.UNAUTHORIZED);
         response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
         response.getHeaders().setCacheControl(CacheControl.noStore().getHeaderValue());
@@ -499,17 +668,60 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
         if (!SessionConstant.REALM_PORTAL.equals(realm)) {
             return false;
         }
-        if (PORTAL_FORBIDDEN_PATTERNS.stream().anyMatch(pattern -> pathMatcher.match(pattern, path))) {
+        List<String> forbidden = filterIgnorePropertiesConfig.getPortalForbiddenUrls();
+        if (forbidden != null && forbidden.stream().anyMatch(pattern -> pathMatcher.match(pattern, path))) {
             return false;
         }
-        return PORTAL_ALLOWED_PATTERNS.stream().anyMatch(pattern -> pathMatcher.match(pattern, path));
+        List<String> allowed = filterIgnorePropertiesConfig.getPortalAllowedUrls();
+        return allowed != null && allowed.stream().anyMatch(pattern -> pathMatcher.match(pattern, path));
     }
 
     /**
-     * 鉴权成功时记录会话域，供过滤器做接口级访问控制（轮换/宽限路径同样需要写入）
+     * 已签发会话的有效性复查（Redis 标记由 user-server 维护）：
+     * <ul>
+     *   <li>门户：后台禁用后立即失效</li>
+     *   <li>后台：禁用后立即失效；改密后签发时间早于改密时间的会话失效（含当前会话）</li>
+     * </ul>
+     */
+    private Mono<Boolean> ensureUserActive(ServerWebExchange exchange, LoginUser user) {
+        String userId = user.getUserId();
+        if (SessionConstant.REALM_PORTAL.equals(exchange.getAttribute(ATTR_SESSION_REALM))) {
+            return redisTemplate.hasKey(PORTAL_DISABLED_PREFIX + userId)
+                    .map(disabled -> !disabled)
+                    .onErrorResume(e -> {
+                        log.error("检查门户用户禁用状态失败，按失效处理: userId={}", userId, e);
+                        return Mono.just(false);
+                    });
+        }
+        Object createdAtAttr = exchange.getAttribute(ATTR_SESSION_CREATED_AT);
+        long createdAt = createdAtAttr instanceof Long value ? value : 0L;
+        Mono<Boolean> disabled = redisTemplate.hasKey(ADMIN_DISABLED_PREFIX + userId);
+        Mono<Long> pwdResetAt = redisTemplate.opsForValue()
+                .get(ADMIN_PWD_RESET_PREFIX + userId)
+                .map(value -> {
+                    try {
+                        return Long.parseLong(value);
+                    } catch (NumberFormatException e) {
+                        return 0L;
+                    }
+                })
+                .defaultIfEmpty(0L);
+        return Mono.zip(disabled, pwdResetAt)
+                .map(tuple -> !Boolean.TRUE.equals(tuple.getT1()) && createdAt >= tuple.getT2())
+                .onErrorResume(e -> {
+                    log.error("检查后台用户会话状态失败，按失效处理: userId={}", userId, e);
+                    return Mono.just(false);
+                });
+    }
+
+    /**
+     * 鉴权成功时记录会话域，供过滤器做接口级访问控制（轮换/宽限路径同样需要写入）。
+     * 缺省 realm 一律按 portal 处理（fail-closed）：旧格式会话/异常数据不应该获得后台权限。
      */
     private LoginUser attachRealm(ServerWebExchange exchange, SessionInfo info) {
-        exchange.getAttributes().put(ATTR_SESSION_REALM, info.realmOrDefault());
+        String realm = info.realm() == null ? SessionConstant.REALM_PORTAL : info.realm();
+        exchange.getAttributes().put(ATTR_SESSION_REALM, realm);
+        exchange.getAttributes().put(ATTR_SESSION_CREATED_AT, info.createdAt());
         return info.loginUser();
     }
 
@@ -565,19 +777,18 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
         @Override
         public Flux<DataBuffer> getBody() {
             var loginUser = exchange.getAttribute(ATTR_LOGIN_USER);
-            if (loginUser == null) {
-                return super.getBody();
-            }
             // 预检：非 JSON 直接透传，不做任何缓冲
             var contentType = getHeaders().getContentType();
             if (!isJsonContentType(contentType)) {
                 return super.getBody();
             }
-            // 预检：Content-Length 超过阈值直接透传（读之前判定，防 OOM）
+            // 预检：Content-Length 超过阈值直接拒绝。
+            // 不能透传：透传会绕过 loginUser 覆盖，下游可能信任客户端伪造的身份
             if (super.getHeaders().getContentLength() > MAX_BODY_BUFFER_SIZE) {
-                log.warn("Body size {} exceeds limit {}, skip loginUser injection for {}",
+                log.warn("Body size {} exceeds limit {} for {}",
                         getHeaders().getContentLength(), MAX_BODY_BUFFER_SIZE, getURI().getPath());
-                return super.getBody();
+                return Flux.error(new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE,
+                        "请求体超过 " + MAX_BODY_BUFFER_SIZE + " 字节限制"));
             }
             // 只缓冲一次：getBody() 可能被多次调用，重复 join 会读到空 body。
             // AtomicReference 懒加载保证并发安全；竞态中未中标的 Mono 不会被订阅，无副作用
@@ -590,18 +801,20 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
             return cached.map(bytes -> exchange.getResponse().bufferFactory().wrap(bytes)).flux();
         }
 
-        private Mono<byte[]> rewriteBody(Object loginUser) {
+        private Mono<byte[]> rewriteBody(@Nullable Object loginUser) {
             // 有上限 join：chunked/无 Content-Length 时也不会无限缓冲，
             // 超限抛 DataBufferLimitException（Spring 会释放已收集的 buffer）。
             // 带 Content-Length 的超大 body 已在 getBody 预检处透传，根本不会走到这里
             return DataBufferUtils.join(super.getBody(), MAX_BODY_BUFFER_SIZE)
                     .timeout(BODY_READ_TIMEOUT)
                     .map(BodyRewriteDecorator::drainBuffer)
-                    .flatMap(bytes -> Mono.fromCallable(() -> injectLoginUser(bytes, loginUser))
-                            .subscribeOn(Schedulers.boundedElastic())
-                            .onErrorReturn(bytes))
-                    // 空 Body 降级：构造仅含 loginUser 的 JSON
+                    .flatMap(bytes -> Mono.fromCallable(() -> rewriteLoginUser(bytes, loginUser))
+                            .subscribeOn(Schedulers.boundedElastic()))
+                    // 空 Body：登录用户降级为仅含 loginUser 的 JSON；匿名请求保持空体
                     .switchIfEmpty(Mono.fromCallable(() -> {
+                                if (loginUser == null) {
+                                    return new byte[0];
+                                }
                                 ObjectNode emptyJson = objectMapper.createObjectNode();
                                 emptyJson.set(LOGIN_USER, objectMapper.valueToTree(loginUser));
                                 return objectMapper.writeValueAsBytes(emptyJson);
@@ -612,7 +825,11 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
                                     "请求体超过 " + MAX_BODY_BUFFER_SIZE + " 字节限制", e))
                     .onErrorMap(TimeoutException.class,
                             e -> new ResponseStatusException(HttpStatus.REQUEST_TIMEOUT,
-                                    "请求体读取超时", e));
+                                    "请求体读取超时", e))
+                    // 解析/重写失败必须 fail-closed，绝不放行原始请求体（可能携带伪造 loginUser）
+                    .onErrorMap(e -> e instanceof ResponseStatusException ? e
+                            : new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                                    "请求体解析失败", e));
         }
 
         private static byte[] drainBuffer(DataBuffer dataBuffer) {
@@ -622,10 +839,17 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
             return bytes;
         }
 
-        private byte[] injectLoginUser(byte[] bytes, Object loginUser) {
+        /**
+         * 有身份：覆盖 loginUser；匿名：删除客户端自带的 loginUser（服务端只信任网关注入值）。
+         */
+        private byte[] rewriteLoginUser(byte[] bytes, @Nullable Object loginUser) {
             JsonNode jsonNode = objectMapper.readTree(bytes);
             if (jsonNode.isObject()) {
-                ((ObjectNode) jsonNode).set(LOGIN_USER, objectMapper.valueToTree(loginUser));
+                if (loginUser == null) {
+                    ((ObjectNode) jsonNode).remove(LOGIN_USER);
+                } else {
+                    ((ObjectNode) jsonNode).set(LOGIN_USER, objectMapper.valueToTree(loginUser));
+                }
             }
             return objectMapper.writeValueAsBytes(jsonNode);
         }
@@ -644,8 +868,5 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
             return headers;
         }
 
-        private boolean isJsonContentType(@Nullable MediaType contentType) {
-            return contentType != null && contentType.isCompatibleWith(MediaType.APPLICATION_JSON);
         }
-    }
 }
