@@ -142,6 +142,33 @@ message GameInfo {
     int32 globalGameId = 22;
     //记录主键（时间线行级游标：与比赛日组合保证翻页无重复无缺口）
     int64 id = 23;
+    //当前节次（0=未开始）
+    int32 period = 24;
+    //当前节剩余时间（如 04:21）
+    string clock = 25;
+    //实时状态描述（如 4:21 - 3rd / Halftime）
+    string statusDetail = 26;
+    //两队表现最佳球员
+    TopPlayerInfo awayTop = 27;
+    TopPlayerInfo homeTop = 28;
+    //首条高光视频（卡片预览用，完整列表见详情）
+    HighlightVideo highlight = 29;
+    //每节比分（含加时，未同步详情时为空）
+    repeated PeriodScore periods = 30;
+    //客队赛季战绩
+    TeamRecordInfo awayRecord = 31;
+    //主队赛季战绩
+    TeamRecordInfo homeRecord = 32;
+}
+//球队赛季战绩（总/主/客）
+message TeamRecordInfo {
+    string teamKey = 1;
+    int32 wins = 2;
+    int32 losses = 3;
+    int32 homeWins = 4;
+    int32 homeLosses = 5;
+    int32 awayWins = 6;
+    int32 awayLosses = 7;
 }
 //按赛季同步比赛请求
 message SyncGamesBySeasonReq {
@@ -229,10 +256,36 @@ message GameDetail {
     repeated PeriodScore periods = 2;
     TeamBoxScore awayBox = 3;
     TeamBoxScore homeBox = 4;
+    repeated HighlightVideo videos = 5;
+}
+//高光视频（ESPN 概要接口 videos，仅热链播放）
+message HighlightVideo {
+    int64 id = 1;
+    string headline = 2;
+    string description = 3;
+    int32 duration = 4;
+    string thumbnail = 5;
+    string mp4 = 6;
+    string webUrl = 7;
+    string published = 8;
 }
 //比赛详情查询响应
 message GetGameDetailRes {
     GameDetail detail = 1;
+}
+//两队表现最佳球员
+message TopPlayerInfo {
+    int64 playerId = 1;
+    string name = 2;
+    int32 points = 3;
+    int32 rebounds = 4;
+    int32 assists = 5;
+    //短名（如 N. Jokic）
+    string shortName = 6;
+    //球衣号码
+    string jersey = 7;
+    //头像地址
+    string headshot = 8;
 }
 //比分变动上报请求（后台检测到比分变化时上报并实时广播）
 message ScoreReportReq {

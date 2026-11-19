@@ -7,9 +7,19 @@ import com.github.davidfantasy.mybatisplus.generatorui.mbp.NameConverter;
 public class MybatisUiApplication {
 
     public static void main(String[] args) {
-        GeneratorConfig config = GeneratorConfig.builder().jdbcUrl("jdbc:mysql://127.0.0.1:3306/timer_admin")
-                .userName("root")
-                .password("King9128@958")
+        String password = System.getProperty("mybatis.ui.db.password",
+                System.getenv("MYBATIS_UI_DB_PASSWORD"));
+        if (password == null || password.isBlank()) {
+            throw new IllegalStateException(
+                    "缺少数据库口令：请设置环境变量 MYBATIS_UI_DB_PASSWORD");
+        }
+        GeneratorConfig config = GeneratorConfig.builder()
+                .jdbcUrl(System.getProperty("mybatis.ui.jdbc.url",
+                        System.getenv().getOrDefault("MYBATIS_UI_JDBC_URL",
+                                "jdbc:mysql://127.0.0.1:3306/timer_admin")))
+                .userName(System.getProperty("mybatis.ui.db.user",
+                        System.getenv().getOrDefault("MYBATIS_UI_DB_USER", "root")))
+                .password(password)
                 .driverClassName("com.mysql.cj.jdbc.Driver")
                 //数据库schema，MSSQL,PGSQL,ORACLE,DB2类型的数据库需要指定
 //                .schemaName("myBusiness")

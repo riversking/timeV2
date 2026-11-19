@@ -135,3 +135,26 @@ message GroupMembersReq {
 message GroupMembersRes {
     repeated GroupMemberDetailRes groupMembers = 1;
 }
+//聊天历史拉取（loginUser 由网关注入；chatType=private/group；beforeId=0 表示取最新一页）
+message GetChatHistoryReq {
+    LoginUser loginUser = 1;
+    string chatType = 2;
+    string targetId = 3;
+    int64 beforeId = 4;
+    int32 pageSize = 5;
+}
+
+message ChatHistoryItem {
+    int64 id = 1;
+    string fromUserId = 2;
+    string toUserId = 3;
+    int64 groupId = 4;
+    string content = 5;
+    int32 messageType = 6;
+    string sentTime = 7;
+}
+
+message GetChatHistoryRes {
+    repeated ChatHistoryItem messages = 1;
+    bool hasMore = 2;
+}

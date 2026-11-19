@@ -5,6 +5,7 @@ import com.google.protobuf.GeneratedMessage;
 import com.rivers.core.proto.ProtobufDeserializer;
 import com.rivers.core.proto.ProtobufSerializer;
 import com.rivers.ruleengine.client.UserServiceClient;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.codec.json.JacksonJsonDecoder;
@@ -30,6 +31,10 @@ import tools.jackson.databind.module.SimpleModule;
 @Configuration
 public class HttpClientConfig {
 
+    /** 内部服务直连需携带网关共享密钥（user-server 启用网关密钥过滤器后必须携带） */
+    @Value("${rivers.gateway.secret:${RIVERS_GATEWAY_SECRET:}}")
+    private String gatewaySecret;
+
     @Bean
     public UserServiceClient userServiceClient(WebClient.Builder webClientBuilder) {
         JsonMapper mapper = JsonMapper.builder()
@@ -43,6 +48,7 @@ public class HttpClientConfig {
                         .addDeserializer(GeneratedMessage.class, new ProtobufDeserializer<>()))
                 .build();
         WebClient webClient = webClientBuilder.clone()
+                .defaultHeader("X-Gateway-Secret", gatewaySecret)
                 .codecs(configurer -> {
                     configurer.defaultCodecs().jacksonJsonEncoder(new JacksonJsonEncoder(mapper));
                     configurer.defaultCodecs().jacksonJsonDecoder(new JacksonJsonDecoder(mapper));

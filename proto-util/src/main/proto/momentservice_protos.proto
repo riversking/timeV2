@@ -25,6 +25,10 @@ message MomentInfo {
     int32 commentCount = 9;
     bool liked = 10;
     int32 shareCount = 11;
+    //发布状态：PENDING_REVIEW/PUBLISHED/REJECTED/HIDDEN
+    string status = 12;
+    //驳回原因（status=REJECTED 时返回）
+    string rejectReason = 13;
 }
 
 //发布动态请求（content 与 images 至少传一项；teamId 为所属球队社区，0=未归属；loginUser 由网关注入）
@@ -42,13 +46,15 @@ message PublishMomentRes {
 
 //动态分页查询请求（userId 为空查全部，指定时查该用户的动态；
 //teamId=0 只查主动态，>0 只查该球队社区文章，两类内容严格隔离；
-//viewerId 仅用于回填 liked 展示态，不参与鉴权）
+//loginUser 由网关按有效会话注入：登录用户据此看到自己的待审/被拒动态并回填 liked；
+//viewerId 已废弃，仅保留字段兼容旧客户端，服务端不再用于鉴权）
 message GetMomentPageReq {
     int32 currentPage = 1;
     int32 pageSize = 2;
     string userId = 3;
     int32 teamId = 4;
     string viewerId = 5;
+    LoginUser loginUser = 6;
 }
 
 //动态分页查询响应
@@ -159,10 +165,11 @@ message ShareMomentRes {
     int32 shareCount = 1;
 }
 
-//动态详情请求（viewerId 仅用于回填 liked 展示态，不参与鉴权）
+//动态详情请求（loginUser 由网关按有效会话注入；viewerId 已废弃，仅兼容旧客户端）
 message GetMomentDetailReq {
     int64 momentId = 1;
     string viewerId = 2;
+    LoginUser loginUser = 3;
 }
 
 //动态详情响应（moments 全量图片；shareUsers 为分享过该动态的用户，按分享时间倒序）
