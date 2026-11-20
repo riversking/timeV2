@@ -130,10 +130,13 @@ message GroupMemberDetailRes {
 
 message GroupMembersReq {
     int64 groupId = 1;
+    int32 currentPage = 2;
+    int32 pageSize = 3;
 }
 
 message GroupMembersRes {
     repeated GroupMemberDetailRes groupMembers = 1;
+    int64 total = 2;
 }
 //聊天历史拉取（loginUser 由网关注入；chatType=private/group；beforeId=0 表示取最新一页）
 message GetChatHistoryReq {

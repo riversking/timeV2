@@ -288,9 +288,14 @@ export async function leaveCommunity(data: { teamId: number }) {
 /**
  * 我的社交数据：加入的社区、我关注的人、我的粉丝（需登录）
  */
-export async function getMySocial() {
+export async function getMySocial(params?: {
+  followingPage?: number;
+  followingPageSize?: number;
+  followerPage?: number;
+  followerPageSize?: number;
+}) {
   return clientHttp
-    .post(`${MOMENT_PREFIX}/moment/getMySocial`, {})
+    .post(`${MOMENT_PREFIX}/moment/getMySocial`, params || {})
     .then((res) => res.data);
 }
 

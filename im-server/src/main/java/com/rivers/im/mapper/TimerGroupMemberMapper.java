@@ -9,11 +9,26 @@ import reactor.core.publisher.Mono;
 
 public interface TimerGroupMemberMapper extends ReactiveCrudRepository<TimerGroupMember, Long> {
 
+    /** 群消息推送等内部扇出场景使用：流式返回全部成员，不用于接口列表 */
     @Query("SELECT id, group_id, user_id, role, nickname, joined_at " +
             "FROM timer_group_member " +
             "WHERE group_id = :groupId " +
             "  AND is_deleted = 0")
     Flux<TimerGroupMember> selectByGroupId(@Param("groupId") Long groupId);
+
+    @Query("SELECT id, group_id, user_id, role, nickname, joined_at " +
+            "FROM timer_group_member " +
+            "WHERE group_id = :groupId " +
+            "  AND is_deleted = 0 " +
+            "ORDER BY role DESC, joined_at ASC " +
+            "LIMIT :limit OFFSET :offset")
+    Flux<TimerGroupMember> selectByGroupIdPage(@Param("groupId") Long groupId,
+                                               @Param("limit") int limit,
+                                               @Param("offset") long offset);
+
+    @Query("SELECT COUNT(*) FROM timer_group_member " +
+            "WHERE group_id = :groupId AND is_deleted = 0")
+    Mono<Long> countByGroupId(@Param("groupId") Long groupId);
 
     @Query("SELECT group_id FROM timer_group_member " +
             "WHERE user_id = :userId " +

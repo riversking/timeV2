@@ -1,5 +1,6 @@
 package com.rivers.moment.service.impl;
 
+import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.moment.FollowUserReq;
 import com.rivers.moment.GetMySocialReq;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static com.rivers.core.util.ValueUtils.defaultString;
 
@@ -66,23 +68,55 @@ public class SocialServiceImpl implements ISocialService {
     @Override
     public Mono<ResultVO<GetMySocialRes>> getMySocial(GetMySocialReq req) {
         String userId = req.getLoginUser().getUserId();
-        Mono<List<Integer>> teamIds = communityMemberRepository.findTeamIdsByUserId(userId).collectList();
-        Mono<List<UserFollow>> following = userFollowRepository.findFollowing(userId).collectList();
-        Mono<List<UserFollow>> followers = userFollowRepository.findFollowers(userId).collectList();
-        return Mono.zip(teamIds, following, followers)
-                .map(tuple -> ResultVO.ok(GetMySocialRes.newBuilder()
-                        .addAllCommunityTeamIds(tuple.getT1())
-                        .addAllFollowing(tuple.getT2().stream()
-                                .map(item -> socialUser(item.getFolloweeId(), item.getFolloweeName()))
-                                .toList())
-                        .addAllFollowers(tuple.getT3().stream()
-                                .map(item -> socialUser(item.getFollowerId(), item.getFollowerName()))
-                                .toList())
-                        .build()))
+        int followingSize = PageUtils.size(req.getFollowingPageSize());
+        int followerSize = PageUtils.size(req.getFollowerPageSize());
+        long followingOffset = PageUtils.offset(req.getFollowingPage(), followingSize);
+        long followerOffset = PageUtils.offset(req.getFollowerPage(), followerSize);
+
+        Mono<List<Integer>> teamIds =
+                communityMemberRepository.findTeamIdsByUserId(userId).collectList();
+        Mono<List<UserFollow>> following = userFollowRepository
+                .pageFollowing(userId, followingSize, followingOffset).collectList();
+        Mono<List<UserFollow>> followers = userFollowRepository
+                .pageFollowers(userId, followerSize, followerOffset).collectList();
+        Mono<Long> followingTotal = userFollowRepository.countFollowing(userId);
+        Mono<Long> followersTotal = userFollowRepository.countFollowers(userId);
+
+        return Mono.zip(teamIds, following, followers, followingTotal, followersTotal)
+                .flatMap(tuple -> markFollowed(userId, tuple.getT3())
+                        .map(followerUsers -> ResultVO.ok(GetMySocialRes.newBuilder()
+                                .addAllCommunityTeamIds(tuple.getT1())
+                                .addAllFollowing(tuple.getT2().stream()
+                                        .map(item -> socialUser(item.getFolloweeId(),
+                                                item.getFolloweeName(), false))
+                                        .toList())
+                                .addAllFollowers(followerUsers)
+                                .setFollowingTotal(tuple.getT4())
+                                .setFollowersTotal(tuple.getT5())
+                                .build())))
                 .onErrorResume(e -> {
                     log.error("获取社交数据失败: userId={}, {}", userId, e.getMessage());
                     return Mono.just(ResultVO.fail("获取社交数据失败"));
                 });
+    }
+
+    /**
+     * 粉丝页逐条标注“我是否已回关”（只查当前页 id，避免加载全量关注集合）
+     */
+    private Mono<List<SocialUser>> markFollowed(String me, List<UserFollow> followers) {
+        List<String> ids = followers.stream()
+                .map(UserFollow::getFollowerId)
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) {
+            return Mono.just(List.of());
+        }
+        return userFollowRepository.findFollowingIdsAmong(me, ids)
+                .collect(Collectors.toSet())
+                .map(followedIds -> followers.stream()
+                        .map(item -> socialUser(item.getFollowerId(), item.getFollowerName(),
+                                followedIds.contains(item.getFollowerId())))
+                        .toList());
     }
 
     @Override
@@ -112,10 +146,11 @@ public class SocialServiceImpl implements ISocialService {
         return complete(userFollowRepository.unfollow(followerId, targetUserId), "取消关注失败");
     }
 
-    private static SocialUser socialUser(String userId, String userName) {
+    private static SocialUser socialUser(String userId, String userName, boolean followed) {
         return SocialUser.newBuilder()
                 .setUserId(defaultString(userId))
                 .setUserName(defaultString(userName))
+                .setFollowed(followed)
                 .build();
     }
 

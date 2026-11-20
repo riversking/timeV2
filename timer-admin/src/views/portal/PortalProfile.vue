@@ -48,11 +48,11 @@
 
       <div class="hero-stats">
         <div class="stat clickable" title="查看我的关注" @click="openFollowing">
-          <b>{{ social.following.length }}</b>
+          <b>{{ social.followingTotal ?? social.following.length }}</b>
           <span>关注</span>
         </div>
-        <div class="stat clickable" title="查看我的粉丝" @click="followersVisible = true">
-          <b>{{ social.followers.length }}</b>
+        <div class="stat clickable" title="查看我的粉丝" @click="openFollowers">
+          <b>{{ social.followersTotal ?? social.followers.length }}</b>
           <span>粉丝</span>
         </div>
         <div class="stat clickable" title="查看我的球队社区" @click="teamsVisible = true">
@@ -182,7 +182,10 @@
           </el-button>
         </div>
       </div>
-      <el-empty v-else description="还没有关注任何人" :image-size="70" />
+      <div v-if="social.following.length < (social.followingTotal || 0)" class="load-more">
+        <el-button text :loading="followingLoading" @click="loadMoreFollowing">加载更多</el-button>
+      </div>
+      <el-empty v-if="!social.following.length" description="还没有关注任何人" :image-size="70" />
     </el-dialog>
 
     <!-- 发现用户 -->
@@ -258,16 +261,19 @@
           </div>
           <el-button
             size="small"
-            :type="isFollowing(u.userId) ? 'info' : 'primary'"
-            :plain="isFollowing(u.userId)"
+            :type="u.followed ? 'info' : 'primary'"
+            :plain="!!u.followed"
             :loading="followLoadingId === u.userId"
-            @click="toggleFollow(u.userId, u.userName)"
+            @click="toggleFollow(u.userId, u.userName, !!u.followed)"
           >
-            {{ isFollowing(u.userId) ? "已关注" : "回关" }}
+            {{ u.followed ? "已关注" : "回关" }}
           </el-button>
         </div>
       </div>
-      <el-empty v-else description="还没有粉丝，去发现更多球迷吧" :image-size="70" />
+      <div v-if="social.followers.length < (social.followersTotal || 0)" class="load-more">
+        <el-button text :loading="followersLoading" @click="loadMoreFollowers">加载更多</el-button>
+      </div>
+      <el-empty v-if="!social.followers.length" description="还没有粉丝，去发现更多球迷吧" :image-size="70" />
     </el-dialog>
 
     <!-- 我的球队社区 -->
@@ -341,7 +347,18 @@ const { clientUsername, isClientLoggedIn, openLoginDialog } = useClientAuth();
 const loading = ref(false);
 const avatarError = ref(false);
 const profile = ref<any>(null);
-const social = ref<any>({ communityTeamIds: [], following: [], followers: [] });
+const social = ref<any>({
+  communityTeamIds: [],
+  following: [],
+  followers: [],
+  followingTotal: 0,
+  followersTotal: 0,
+});
+const socialPageSize = 20;
+const followingPage = ref(1);
+const followersPage = ref(1);
+const followingLoading = ref(false);
+const followersLoading = ref(false);
 const { teams, loadTeams } = useTeams();
 const moments = ref<any[]>([]);
 const momentTotal = ref(0);
@@ -445,8 +462,61 @@ const onImgError = (e: Event) => {
   (e.target as HTMLImageElement).style.visibility = "hidden";
 };
 
-const openFollowing = () => {
+const openFollowing = async () => {
+  if (!social.value.following.length) {
+    await loadSocialPage("following", 1, false);
+  }
   followingVisible.value = true;
+};
+
+const openFollowers = async () => {
+  if (!social.value.followers.length) {
+    await loadSocialPage("followers", 1, false);
+  }
+  followersVisible.value = true;
+};
+
+const loadMoreFollowing = () => loadSocialPage("following", followingPage.value + 1, true);
+const loadMoreFollowers = () => loadSocialPage("followers", followersPage.value + 1, true);
+
+const loadSocialPage = async (
+  kind: "following" | "followers",
+  targetPage: number,
+  append: boolean,
+) => {
+  const loading = kind === "following" ? followingLoading : followersLoading;
+  loading.value = true;
+  try {
+    const res = await getMySocial({
+      followingPage: kind === "following" ? targetPage : followingPage.value,
+      followingPageSize: socialPageSize,
+      followerPage: kind === "followers" ? targetPage : followersPage.value,
+      followerPageSize: socialPageSize,
+    });
+    if (res.code !== 200) {
+      ElMessage.error(res.message || "加载失败");
+      return;
+    }
+    const data = res.data || {};
+    if (kind === "following") {
+      const list = Array.isArray(data.following) ? data.following : [];
+      social.value.following = append ? [...social.value.following, ...list] : list;
+      social.value.followingTotal = data.followingTotal ?? social.value.followingTotal;
+      social.value.followersTotal = data.followersTotal ?? social.value.followersTotal;
+      followingPage.value = targetPage;
+    } else {
+      const list = Array.isArray(data.followers) ? data.followers : [];
+      social.value.followers = append ? [...social.value.followers, ...list] : list;
+      social.value.followersTotal = data.followersTotal ?? social.value.followersTotal;
+      social.value.followingTotal = data.followingTotal ?? social.value.followingTotal;
+      followersPage.value = targetPage;
+    }
+    social.value.communityTeamIds = data.communityTeamIds ?? social.value.communityTeamIds;
+  } catch {
+    ElMessage.error("加载失败");
+  } finally {
+    loading.value = false;
+  }
 };
 
 const scrollToFeed = () => {
@@ -463,10 +533,12 @@ const goTeams = () => {
 };
 
 const refreshSocial = async () => {
-  const res = await getMySocial();
-  if (res.code === 200) {
-    social.value = res.data || social.value;
-  }
+  followingPage.value = 1;
+  followersPage.value = 1;
+  await Promise.all([
+    loadSocialPage("following", 1, false),
+    loadSocialPage("followers", 1, false),
+  ]);
 };
 
 const openDiscover = () => {
@@ -1070,6 +1142,12 @@ onMounted(load);
 
 .discover-list {
   min-height: 120px;
+}
+
+.load-more {
+  display: flex;
+  justify-content: center;
+  padding-top: 8px;
 }
 
 .user-row {

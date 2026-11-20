@@ -73,6 +73,8 @@ message DeleteMomentReq {
 message SocialUser {
     string userId = 1;
     string userName = 2;
+    // 粉丝列表中：当前登录人是否已回关该粉丝
+    bool followed = 3;
 }
 
 //加入球队社区请求（loginUser 由网关注入）
@@ -90,13 +92,19 @@ message LeaveCommunityReq {
 //我的社交数据请求
 message GetMySocialReq {
     LoginUser loginUser = 1;
+    int32 followingPage = 2;
+    int32 followingPageSize = 3;
+    int32 followerPage = 4;
+    int32 followerPageSize = 5;
 }
 
-//我的社交数据：加入的社区、我关注的人、我的粉丝
+//我的社交数据：加入的社区、我关注的人、我的粉丝（分页，页码从 1 开始）
 message GetMySocialRes {
     repeated int32 communityTeamIds = 1;
     repeated SocialUser following = 2;
     repeated SocialUser followers = 3;
+    int64 followingTotal = 4;
+    int64 followersTotal = 5;
 }
 
 //点赞切换请求（loginUser 由网关注入；已赞则取消，未赞则点赞）

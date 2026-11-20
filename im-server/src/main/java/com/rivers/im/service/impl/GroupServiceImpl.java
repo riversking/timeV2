@@ -1,5 +1,6 @@
 package com.rivers.im.service.impl;
 
+import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.im.entity.TimerGroupMember;
 import com.rivers.im.entity.TimerUser;
@@ -85,9 +86,11 @@ public class GroupServiceImpl implements IGroupService {
         if (requesterId == null || requesterId.isBlank()) {
             return Mono.just(ResultVO.fail("缺少登录身份"));
         }
+        int pageSize = PageUtils.size(groupMembersReq.getPageSize());
+        long offset = PageUtils.offset(groupMembersReq.getCurrentPage(), pageSize);
         // 仅群成员可查看成员列表，防止枚举任意群成员
         return timerGroupMemberMapper.selectByGroupIdAndUserId(groupId, requesterId)
-                .flatMap(member -> loadGroupMembers(groupId))
+                .flatMap(member -> loadGroupMembers(groupId, pageSize, offset))
                 .switchIfEmpty(Mono.defer(() -> Mono.just(ResultVO.fail("无权查看该群成员"))))
                 .onErrorResume(e -> {
                     log.error("❌ [Group] 获取群成员失败: groupId={}, requester={}", groupId, requesterId, e);
@@ -95,14 +98,21 @@ public class GroupServiceImpl implements IGroupService {
                 });
     }
 
-    private Mono<ResultVO<GroupMembersRes>> loadGroupMembers(long groupId) {
-        return timerGroupMemberMapper.selectByGroupId(groupId)
-                .collectList()
-                .flatMap(i -> {
-                    if (CollectionUtils.isEmpty(i)) {
-                        return Mono.just(ResultVO.ok(GroupMembersRes.newBuilder().build()));
+    private Mono<ResultVO<GroupMembersRes>> loadGroupMembers(long groupId, int pageSize,
+                                                             long offset) {
+        return Mono.zip(
+                        timerGroupMemberMapper.selectByGroupIdPage(groupId, pageSize, offset)
+                                .collectList(),
+                        timerGroupMemberMapper.countByGroupId(groupId))
+                .flatMap(tuple -> {
+                    List<TimerGroupMember> members = tuple.getT1();
+                    long total = tuple.getT2();
+                    if (CollectionUtils.isEmpty(members)) {
+                        return Mono.just(ResultVO.ok(GroupMembersRes.newBuilder()
+                                .setTotal(total)
+                                .build()));
                     }
-                    List<String> userIds = i.stream()
+                    List<String> userIds = members.stream()
                             .map(TimerGroupMember::getUserId)
                             .distinct()
                             .toList();
@@ -113,7 +123,7 @@ public class GroupServiceImpl implements IGroupService {
                                         .collect(Collectors.toMap(
                                                 TimerUser::getUserId,
                                                 v -> v, (o, _) -> o));
-                                List<GroupMemberDetailRes> list = i.stream()
+                                List<GroupMemberDetailRes> list = members.stream()
                                         .map(m -> {
                                             TimerUser user = userMap.get(m.getUserId());
                                             return GroupMemberDetailRes.newBuilder()
@@ -130,6 +140,7 @@ public class GroupServiceImpl implements IGroupService {
                                         .toList();
                                 return GroupMembersRes.newBuilder()
                                         .addAllGroupMembers(list)
+                                        .setTotal(total)
                                         .build();
                             })
                             .map(ResultVO::ok);

@@ -382,7 +382,7 @@
               <!-- 群成员 -->
               <div class="sidebar-section">
                 <div class="sidebar-section-title">
-                  群成员 ({{ groupMembers.length }})
+                  群成员 ({{ memberTotal || groupMembers.length }})
                 </div>
                 <div class="member-list">
                   <div
@@ -424,6 +424,14 @@
                       踢出
                     </el-button>
                   </div>
+                </div>
+              <div
+                  v-if="groupMembers.length < memberTotal"
+                  class="member-load-more"
+                >
+                  <el-button text :loading="memberLoading" @click="loadMoreMembers">
+                    加载更多
+                  </el-button>
                 </div>
               </div>
 
@@ -709,6 +717,10 @@ const msgInputRef = ref<any>(null);
 const groupList = ref<Group[]>([]);
 const selectedGroup = ref<Group | null>(null);
 const groupMembers = ref<GroupMember[]>([]);
+const memberTotal = ref(0);
+const memberPage = ref(1);
+const memberPageSize = 50;
+const memberLoading = ref(false);
 const showCreateGroupDialog = ref(false);
 const createGroupModalRef = ref<InstanceType<typeof CreateGroupModal> | null>(
   null,
@@ -1113,16 +1125,40 @@ const loadMyGroups = async () => {
   }
 };
 
-const loadGroupMembers = async (groupId: number) => {
+const loadGroupMembers = async (groupId: number, page = 1, append = false) => {
+  memberLoading.value = true;
   try {
-    const res = await getGroupMembers({ groupId });
-    if (res.code === 200)
-      groupMembers.value = Array.isArray(res.data.groupMembers)
+    const res = await getGroupMembers({
+      groupId,
+      currentPage: page,
+      pageSize: memberPageSize,
+    });
+    if (res.code === 200) {
+      const list = Array.isArray(res.data.groupMembers)
         ? res.data.groupMembers
         : [];
+      groupMembers.value = append
+        ? [
+            ...groupMembers.value,
+            ...list.filter(
+              (m: GroupMember) =>
+                !groupMembers.value.some((x) => x.userId === m.userId),
+            ),
+          ]
+        : list;
+      memberTotal.value = Number(res.data.total || list.length);
+      memberPage.value = page;
+    }
   } catch {
     /* silent */
+  } finally {
+    memberLoading.value = false;
   }
+};
+
+const loadMoreMembers = () => {
+  if (!selectedGroup.value || memberLoading.value) return;
+  loadGroupMembers(selectedGroup.value.groupId, memberPage.value + 1, true);
 };
 
 const openCreateGroupDialog = () => {
@@ -1620,6 +1656,8 @@ const handleDialogClose = () => {
   selectedUser.value = null;
   selectedGroup.value = null;
   groupMembers.value = [];
+  memberTotal.value = 0;
+  memberPage.value = 1;
   chatMessages.value = [];
   showChatSidebar.value = false;
 };
@@ -1998,6 +2036,11 @@ onBeforeUnmount(() => {
 .member-list {
   max-height: 200px;
   overflow-y: auto;
+}
+.member-load-more {
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
 }
 .announce-text {
   font-size: 13px;
