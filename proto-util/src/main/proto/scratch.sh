@@ -19,20 +19,22 @@ fi
 # 获取 proto 文件名（不含路径和扩展名）
 PROTO_FILE=$(basename "${PROTO_FILE_PATH}" .proto)
 
-# 设置项目目录
-PROJECT_DIR="$(pwd)"
+# 设置项目目录（脚本所在目录，避免从其他目录运行时把 proto 复制到嵌套 src/ 下）
+PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BUILD_DIR="${PROJECT_DIR}/build"
 CLASSES_DIR="${BUILD_DIR}/classes"
 LIB_DIR="${BUILD_DIR}/lib"
-PROTO_DIR="${PROJECT_DIR}/src/main/proto"
+PROTO_DIR="${PROJECT_DIR}"
 
 # 创建必要的目录
 mkdir -p "${CLASSES_DIR}"
 mkdir -p "${LIB_DIR}"
 mkdir -p "${PROTO_DIR}"
 
-# 复制 proto 文件到项目目录
-cp "${PROTO_FILE_PATH}" "${PROTO_DIR}/"
+# 复制 proto 文件到项目目录（源文件已在目标目录时跳过）
+if [ "$(cd "$(dirname "${PROTO_FILE_PATH}")" && pwd)/$(basename "${PROTO_FILE_PATH}")" != "${PROTO_DIR}/${PROTO_FILE}.proto" ]; then
+    cp "${PROTO_FILE_PATH}" "${PROTO_DIR}/"
+fi
 
 # 检查 protoc 是否安装
 if ! command -v protoc &> /dev/null; then
