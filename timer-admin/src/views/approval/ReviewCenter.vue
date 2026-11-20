@@ -77,7 +77,7 @@
                 :key="img"
                 :src="img"
                 :preview-src-list="row.images"
-                :initial-index="index"
+                :initial-index="Number(index)"
                 fit="cover"
                 class="moment-thumb"
               />
@@ -165,7 +165,7 @@
             :key="img"
             :src="img"
             :preview-src-list="preview.images"
-            :initial-index="index"
+            :initial-index="Number(index)"
             fit="cover"
             class="preview-image"
           />
