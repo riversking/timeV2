@@ -5,7 +5,30 @@
         <h1 class="page-title">交易动态</h1>
         <p class="page-sub">签约 · 裁掉 · 交易 · 双向合同</p>
       </div>
-      <span class="source-tag">来源 ESPN</span>
+      <div class="header-actions">
+        <el-select
+          v-model="teamId"
+          class="team-select"
+          filterable
+          clearable
+          placeholder="全部球队"
+          @change="onTeamChange"
+        >
+          <el-option
+            v-for="team in teamOptions"
+            :key="team.id"
+            :label="`${team.name} (${team.abbreviation})`"
+            :value="team.id"
+          >
+            <div class="team-option">
+              <img v-if="team.logo" :src="team.logo" class="option-logo" alt="" />
+              <span class="option-name">{{ team.name }}</span>
+              <em class="option-abbr">{{ team.abbreviation }}</em>
+            </div>
+          </el-option>
+        </el-select>
+        <span class="source-tag">来源 ESPN</span>
+      </div>
     </div>
 
     <div v-loading="loading" class="tx-list">
@@ -56,7 +79,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { ElMessage } from "element-plus";
-import { getEspnTransactions } from "@/api/portal";
+import { getEspnTransactionTeams, getEspnTransactions } from "@/api/portal";
 
 const PAGE_SIZE = 15;
 
@@ -65,6 +88,21 @@ const total = ref(0);
 const page = ref(1);
 const pageSize = PAGE_SIZE;
 const loading = ref(false);
+const teamOptions = ref<any[]>([]);
+const teamId = ref<string>("");
+
+const loadTeams = async () => {
+  try {
+    const res = await getEspnTransactionTeams();
+    if (res.code === 200) {
+      teamOptions.value = Array.isArray(res.data?.teams) ? res.data.teams : [];
+    }
+  } catch (error) {
+    console.error("加载球队列表失败:", error);
+  }
+};
+
+const onTeamChange = () => load(1);
 
 const load = async (targetPage = page.value) => {
   loading.value = true;
@@ -72,6 +110,7 @@ const load = async (targetPage = page.value) => {
     const res = await getEspnTransactions({
       currentPage: targetPage,
       pageSize: PAGE_SIZE,
+      teamId: teamId.value || undefined,
     });
     if (res.code !== 200) {
       ElMessage.error(res.message || "加载交易动态失败");
@@ -94,7 +133,10 @@ const onImgError = (e: Event) => {
   (e.target as HTMLImageElement).style.visibility = "hidden";
 };
 
-onMounted(() => load(1));
+onMounted(() => {
+  loadTeams();
+  load(1);
+});
 </script>
 
 <style scoped>
@@ -126,6 +168,38 @@ onMounted(() => load(1));
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 20px;
   padding: 3px 10px;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.team-select {
+  width: 230px;
+}
+
+.team-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.option-logo {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.option-name {
+  flex: 1;
+}
+
+.option-abbr {
+  font-style: normal;
+  font-size: 12px;
+  color: #94a3b8;
 }
 
 .tx-list {

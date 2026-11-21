@@ -1,6 +1,7 @@
 package com.rivers.nba.controller;
 
 import com.rivers.core.vo.ResultVO;
+import com.rivers.nba.GetEspnTransactionTeamsRes;
 import com.rivers.nba.GetEspnTransactionsReq;
 import com.rivers.nba.GetEspnTransactionsRes;
 import com.rivers.nba.GetTransactionsReq;
@@ -45,5 +46,10 @@ public class TransactionController {
     public Mono<ResultVO<GetEspnTransactionsRes>> getEspnTransactionPage(
             @RequestBody GetEspnTransactionsReq req) {
         return transactionService.getEspnTransactionPage(req);
+    }
+
+    @PostMapping("getEspnTeams")
+    public Mono<ResultVO<GetEspnTransactionTeamsRes>> getEspnTeams() {
+        return transactionService.getEspnTeams();
     }
 }

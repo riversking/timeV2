@@ -147,9 +147,19 @@ export async function getNewsDetail(data: any) {
 export async function getEspnTransactions(data: {
   currentPage?: number;
   pageSize?: number;
+  teamId?: string;
 }) {
   return clientHttp
     .post(`${API_PREFIX}/transaction/getEspnTransactionPage`, data || {})
+    .then((res) => res.data);
+}
+
+/**
+ * ESPN 球队筛选项（交易页下拉）
+ */
+export async function getEspnTransactionTeams() {
+  return clientHttp
+    .post(`${API_PREFIX}/transaction/getEspnTeams`, {})
     .then((res) => res.data);
 }
 

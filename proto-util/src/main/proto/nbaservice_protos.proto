@@ -412,10 +412,11 @@ message GetTransactionsRes {
     repeated TransactionInfo transactions = 2;
 }
 
-//ESPN 交易流水分页查询（实时拉取 ESPN，不落库）
+//ESPN 交易流水分页查询（实时拉取 ESPN，不落库；teamId 为 ESPN 球队 ID，空=全部）
 message GetEspnTransactionsReq {
     int32 currentPage = 1;
     int32 pageSize = 2;
+    string teamId = 3;
 }
 message EspnTransactionInfo {
     string date = 1;
@@ -428,6 +429,16 @@ message EspnTransactionInfo {
 message GetEspnTransactionsRes {
     int64 total = 1;
     repeated EspnTransactionInfo transactions = 2;
+}
+//ESPN 球队选项（交易筛选下拉）
+message EspnTransactionTeam {
+    string id = 1;
+    string abbreviation = 2;
+    string name = 3;
+    string logo = 4;
+}
+message GetEspnTransactionTeamsRes {
+    repeated EspnTransactionTeam teams = 1;
 }
 
 //球员详情查询请求

@@ -5,6 +5,8 @@ import com.rivers.core.client.WebClientUtil;
 import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.nba.EspnTransactionInfo;
+import com.rivers.nba.EspnTransactionTeam;
+import com.rivers.nba.GetEspnTransactionTeamsRes;
 import com.rivers.nba.GetEspnTransactionsReq;
 import com.rivers.nba.GetEspnTransactionsRes;
 import com.rivers.nba.GetTransactionsReq;
@@ -150,7 +152,7 @@ public class TransactionServiceImpl implements ITransactionService {
             GetEspnTransactionsReq req) {
         int currentPage = PageUtils.page(req.getCurrentPage());
         int pageSize = PageUtils.size(req.getPageSize());
-        return espnTransactionsClient.fetchPage(currentPage, pageSize)
+        return espnTransactionsClient.fetchPage(currentPage, pageSize, req.getTeamId())
                 .map(page -> ResultVO.ok(GetEspnTransactionsRes.newBuilder()
                         .setTotal(page.total())
                         .addAllTransactions(page.items().stream()
@@ -167,6 +169,25 @@ public class TransactionServiceImpl implements ITransactionService {
                 .onErrorResume(e -> {
                     log.error("加载 ESPN 交易流水失败: page={}, size={}", currentPage, pageSize, e);
                     return Mono.just(ResultVO.fail("加载交易失败"));
+                });
+    }
+
+    @Override
+    public Mono<ResultVO<GetEspnTransactionTeamsRes>> getEspnTeams() {
+        return espnTransactionsClient.fetchTeams()
+                .map(teams -> ResultVO.ok(GetEspnTransactionTeamsRes.newBuilder()
+                        .addAllTeams(teams.stream()
+                                .map(team -> EspnTransactionTeam.newBuilder()
+                                        .setId(team.id())
+                                        .setAbbreviation(team.abbreviation())
+                                        .setName(team.name())
+                                        .setLogo(team.logo())
+                                        .build())
+                                .toList())
+                        .build()))
+                .onErrorResume(e -> {
+                    log.error("加载 ESPN 球队列表失败", e);
+                    return Mono.just(ResultVO.fail("加载球队失败"));
                 });
     }
 }
