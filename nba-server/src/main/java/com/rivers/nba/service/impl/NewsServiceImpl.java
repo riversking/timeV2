@@ -15,10 +15,14 @@ import org.apache.commons.lang3.StringUtils;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.safety.Safelist;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -40,16 +44,21 @@ public class NewsServiceImpl implements INewsService {
     private static final String NEWS_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/news?limit=50";
     // ESPN 文章正文接口（列表条目 links.api.self 指向的地址，headlines[0].story 为正文 HTML）
     private static final String NEWS_DETAIL_URL_PREFIX = "https://content.core.api.espn.com/v1/sports/news/";
-    private static final long CACHE_MILLIS = 5 * 60 * 1000L;
     private static final long DETAIL_CACHE_MILLIS = 10 * 60 * 1000L;
+    private static final Duration NEWS_TIMEOUT = Duration.ofSeconds(8);
     private static final int DETAIL_CACHE_MAX = 200;
     private static final int DEFAULT_LIMIT = 10;
 
     private final AtomicReference<CachedNews> cache = new AtomicReference<>();
 
+    private final AtomicReference<Mono<String>> inflight = new AtomicReference<>();
+
     private final Map<String, CachedDetail> detailCache = new ConcurrentHashMap<>();
 
     private final WebClientUtil webClientUtil;
+
+    @Value("${nba.news.cache-millis:300000}")
+    private long cacheMillis;
 
     public NewsServiceImpl(WebClientUtil webClientUtil) {
         this.webClientUtil = webClientUtil;
@@ -68,17 +77,61 @@ public class NewsServiceImpl implements INewsService {
                 });
     }
 
+    /**
+     * 列表缓存采用 stale-while-revalidate：过期后立即返回旧数据并后台刷新，
+     * 避免 ESPN 抖动时首页/资讯页等待 1~2 秒；冷启动并发请求复用同一次上游拉取。
+     */
     private Mono<String> loadNewsJson() {
         CachedNews cached = cache.get();
-        if (cached != null && System.currentTimeMillis() - cached.time() < CACHE_MILLIS) {
+        if (cached != null) {
+            if (System.currentTimeMillis() - cached.time() < cacheMillis) {
+                return Mono.just(cached.json());
+            }
+            refreshAsync();
             return Mono.just(cached.json());
         }
-        return webClientUtil.get(NEWS_URL)
-                .doOnNext(json -> {
-                    if (StringUtils.isNotBlank(json)) {
-                        cache.set(new CachedNews(json, System.currentTimeMillis()));
-                    }
-                });
+        return refreshNews().switchIfEmpty(Mono.just(""));
+    }
+
+    private Mono<String> refreshNews() {
+        Mono<String> current = inflight.get();
+        if (current != null) {
+            return current;
+        }
+        Mono<String> fresh = webClientUtil.get(NEWS_URL)
+                .timeout(NEWS_TIMEOUT)
+                .doOnNext(this::cacheNews)
+                .onErrorResume(e -> {
+                    log.warn("刷新 NBA 新闻失败，沿用旧缓存: {}", e.getMessage());
+                    return Mono.empty();
+                })
+                .cache();
+        if (!inflight.compareAndSet(null, fresh)) {
+            Mono<String> winner = inflight.get();
+            return winner == null ? fresh : winner;
+        }
+        return fresh.doFinally(signal -> inflight.compareAndSet(fresh, null));
+    }
+
+    private void cacheNews(String json) {
+        if (StringUtils.isNotBlank(json)) {
+            cache.set(new CachedNews(json, System.currentTimeMillis()));
+        }
+    }
+
+    private void refreshAsync() {
+        refreshNews().subscribe(json -> { },
+                e -> log.warn("异步刷新 NBA 新闻失败: {}", e.getMessage()));
+    }
+
+    /** 启动后台预热列表缓存并预解析一次，避免发布/重启后首个请求等待上游与冷启动 */
+    @EventListener(ApplicationReadyEvent.class)
+    public void warmUp() {
+        refreshNews().subscribe(json -> {
+            if (StringUtils.isNotBlank(json)) {
+                parseNews(json, DEFAULT_LIMIT);
+            }
+        }, e -> log.warn("预热 NBA 新闻失败: {}", e.getMessage()));
     }
 
     @Override
@@ -148,6 +201,9 @@ public class NewsServiceImpl implements INewsService {
     }
 
     private List<NewsItem> parseNews(String json, int limit) {
+        if (StringUtils.isBlank(json)) {
+            return List.of();
+        }
         JsonNode articles = JsonUtils.array(JsonUtils.readTree(json), "articles");
         if (articles == null) {
             return List.of();

@@ -1261,7 +1261,8 @@ async function loadSocial() {
     if (res.code === 200) {
       myCommunityIds.value = (res.data?.communityTeamIds || []).map(Number);
       following.value = res.data?.following || [];
-      followersCount.value = (res.data?.followers || []).length;
+      followersCount.value =
+        res.data?.followersTotal ?? (res.data?.followers || []).length;
     }
   } catch (error) {
     console.error("加载社交数据失败:", error);

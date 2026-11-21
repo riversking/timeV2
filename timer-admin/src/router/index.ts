@@ -160,8 +160,11 @@ export async function ensurePortalRoutes() {
   menus.forEach((item) => {
     const childPath = portalChildPath(item.path);
     if (childPath === null) return;
-    // 静态路由已覆盖（如比赛详情/交易），避免重复注册同路径
-    if (router.getRoutes().some((route) => route.path === item.path)) return;
+    // 静态路由已覆盖（如比赛详情/交易）时跳过；门户首页是父路由的默认子路由，
+    // 不能因父路由本身占用 /portal 而跳过，否则首页空白
+    if (childPath !== "" && router.getRoutes().some((route) => route.path === item.path)) {
+      return;
+    }
     const key = `/src/views${item.component}.vue`;
     const component =
       (item.component && modules[key]) || (() => import("@/views/404.vue"));
