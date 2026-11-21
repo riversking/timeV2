@@ -1,6 +1,6 @@
 package com.rivers.nba.service.impl;
 
-import com.alibaba.fastjson.JSON;
+import com.rivers.core.util.JsonUtils;
 import com.rivers.core.client.WebClientUtil;
 import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
@@ -89,7 +89,7 @@ public class PlayerBasicServiceImpl implements IPlayerBasicService {
                     log.info("player basic source:{} result length:{}", source, StringUtils.length(result));
                     return Optional.of(result)
                             .map(i -> {
-                                List<PlayerBasic> list = JSON.parseArray(i, PlayerBasic.class);
+                                List<PlayerBasic> list = JsonUtils.readList(i, PlayerBasic.class);
                                 return list.stream()
                                         .map(p -> {
                                             PlayerBasic entity = new PlayerBasic();

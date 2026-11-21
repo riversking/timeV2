@@ -1,14 +1,13 @@
 package com.rivers.nba.client;
 
-import com.alibaba.fastjson.JSON;
-import com.alibaba.fastjson.JSONArray;
-import com.alibaba.fastjson.JSONObject;
 import com.rivers.core.client.WebClientUtil;
+import com.rivers.core.util.JsonUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.JsonNode;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -20,7 +19,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -186,15 +184,13 @@ public class EspnScoreboardClient {
      * 解析 ESPN 计分板比赛列表（解析失败按空列表处理）
      */
     private List<EspnGame> parseGames(String json) {
-        JSONArray events = Optional.ofNullable(JSON.parseObject(json))
-                .map(o -> o.getJSONArray("events"))
-                .orElse(null);
+        JsonNode events = JsonUtils.array(JsonUtils.readTree(json), "events");
         if (events == null) {
             return List.of();
         }
         List<EspnGame> games = new ArrayList<>(events.size());
-        for (int i = 0; i < events.size(); i++) {
-            EspnGame game = parseGame(events.getJSONObject(i));
+        for (JsonNode event : events) {
+            EspnGame game = parseGame(event);
             if (game != null) {
                 games.add(game);
             }
@@ -206,9 +202,9 @@ public class EspnScoreboardClient {
      * 解析单场比赛：比赛日取开赛时刻的美东日期（ESPN 的 dates 参数即按此归档，与库内 day 同为美东比赛日）；
      * 缺少主客队或比赛日的异常条目跳过
      */
-    private EspnGame parseGame(JSONObject event) {
-        String date = StringUtils.trimToEmpty(event.getString("date"));
-        JSONObject competition = firstCompetition(event);
+    private EspnGame parseGame(JsonNode event) {
+        String date = StringUtils.trimToEmpty(JsonUtils.text(event, "date"));
+        JsonNode competition = firstCompetition(event);
         if (competition == null || date.isEmpty()) {
             return null;
         }
@@ -228,7 +224,7 @@ public class EspnScoreboardClient {
                 scoreWhenAvailable(home.score(), scoreAvailable),
                 mapStatus(status.state(), status.description()),
                 status.completed(),
-                StringUtils.trimToEmpty(event.getString("id")),
+                StringUtils.trimToEmpty(JsonUtils.text(event, "id")),
                 away.periods(),
                 home.periods(),
                 status.detail(),
@@ -236,65 +232,62 @@ public class EspnScoreboardClient {
                 status.clock());
     }
 
-    private static JSONObject firstCompetition(JSONObject event) {
-        JSONArray competitions = event.getJSONArray("competitions");
+    private static JsonNode firstCompetition(JsonNode event) {
+        JsonNode competitions = JsonUtils.array(event, "competitions");
         if (competitions == null || competitions.isEmpty()) {
             return null;
         }
-        return competitions.getJSONObject(0);
+        return competitions.get(0);
     }
 
-    private static Map<String, EspnCompetitor> parseCompetitors(JSONObject competition) {
-        JSONArray competitors = competition.getJSONArray("competitors");
+    private static Map<String, EspnCompetitor> parseCompetitors(JsonNode competition) {
+        JsonNode competitors = JsonUtils.array(competition, "competitors");
         if (competitors == null) {
             return Map.of();
         }
         Map<String, EspnCompetitor> result = new HashMap<>();
-        for (int i = 0; i < competitors.size(); i++) {
-            EspnCompetitor competitor = parseCompetitor(competitors.getJSONObject(i));
-            if (competitor != null) {
-                result.put(competitor.side(), competitor);
+        for (JsonNode competitor : competitors) {
+            EspnCompetitor parsed = parseCompetitor(competitor);
+            if (parsed != null) {
+                result.put(parsed.side(), parsed);
             }
         }
         return result;
     }
 
-    private static EspnCompetitor parseCompetitor(JSONObject competitor) {
-        String side = StringUtils.trimToEmpty(competitor.getString("homeAway"));
+    private static EspnCompetitor parseCompetitor(JsonNode competitor) {
+        String side = StringUtils.trimToEmpty(JsonUtils.text(competitor, "homeAway"));
         if (!"away".equals(side) && !"home".equals(side)) {
             return null;
         }
-        String abbr = Optional.ofNullable(competitor.getJSONObject("team"))
-                .map(team -> team.getString("abbreviation"))
-                .orElse("");
+        String abbr = StringUtils.defaultString(
+                JsonUtils.text(JsonUtils.child(competitor, "team"), "abbreviation"));
         if (StringUtils.isBlank(abbr)) {
             return null;
         }
         return new EspnCompetitor(side,
                 toDbTeam(abbr),
-                competitor.getString("score"),
+                JsonUtils.text(competitor, "score"),
                 parsePeriods(competitor));
     }
 
-    private static EspnGameStatus parseStatus(JSONObject event) {
-        JSONObject statusNode = event.getJSONObject("status");
-        JSONObject type = Optional.ofNullable(statusNode)
-                .map(status -> status.getJSONObject("type"))
-                .orElse(null);
+    private static EspnGameStatus parseStatus(JsonNode event) {
+        JsonNode statusNode = JsonUtils.child(event, "status");
+        JsonNode type = JsonUtils.child(statusNode, "type");
         if (type == null) {
             return new EspnGameStatus("", "", false, "", 0, "");
         }
-        String detail = StringUtils.trimToEmpty(type.getString("shortDetail"));
+        String detail = StringUtils.trimToEmpty(JsonUtils.text(type, "shortDetail"));
         if (detail.isEmpty()) {
-            detail = StringUtils.trimToEmpty(type.getString("detail"));
+            detail = StringUtils.trimToEmpty(JsonUtils.text(type, "detail"));
         }
         return new EspnGameStatus(
-                StringUtils.trimToEmpty(type.getString("state")),
-                StringUtils.trimToEmpty(type.getString("description")),
-                type.getBooleanValue("completed"),
+                StringUtils.trimToEmpty(JsonUtils.text(type, "state")),
+                StringUtils.trimToEmpty(JsonUtils.text(type, "description")),
+                JsonUtils.booleanValue(type, "completed", false),
                 detail,
-                statusNode.getIntValue("period"),
-                StringUtils.trimToEmpty(statusNode.getString("displayClock")));
+                JsonUtils.intValue(statusNode, "period", 0),
+                StringUtils.trimToEmpty(JsonUtils.text(statusNode, "displayClock")));
     }
 
     private static Integer scoreWhenAvailable(String score, boolean scoreAvailable) {
@@ -308,23 +301,22 @@ public class EspnScoreboardClient {
      * 解析单队每节比分：按 linescores 的 period 序号定位（加时赛 period 递增），
      * 缺项补 0；未开赛等无 linescores 的情况返回空列表
      */
-    private static List<Integer> parsePeriods(JSONObject competitor) {
-        JSONArray linescores = competitor.getJSONArray("linescores");
+    private static List<Integer> parsePeriods(JsonNode competitor) {
+        JsonNode linescores = JsonUtils.array(competitor, "linescores");
         if (linescores == null || linescores.isEmpty()) {
             return List.of();
         }
         int maxPeriod = 0;
-        for (int i = 0; i < linescores.size(); i++) {
-            maxPeriod = Math.max(maxPeriod, linescores.getJSONObject(i).getIntValue("period"));
+        for (JsonNode line : linescores) {
+            maxPeriod = Math.max(maxPeriod, JsonUtils.intValue(line, "period", 0));
         }
         if (maxPeriod == 0) {
             return List.of();
         }
         List<Integer> periods = new ArrayList<>(Collections.nCopies(maxPeriod, 0));
-        for (int i = 0; i < linescores.size(); i++) {
-            JSONObject line = linescores.getJSONObject(i);
-            int period = line.getIntValue("period");
-            Double value = line.getDouble("value");
+        for (JsonNode line : linescores) {
+            int period = JsonUtils.intValue(line, "period", 0);
+            Double value = JsonUtils.doubleOrNull(line, "value");
             if (period >= 1 && period <= maxPeriod && value != null) {
                 periods.set(period - 1, (int) Math.round(value));
             }
@@ -342,52 +334,47 @@ public class EspnScoreboardClient {
      * 出手球员取 participants 第一个运动员
      */
     private static List<EspnShot> parseShots(String json) {
-        JSONArray plays = Optional.ofNullable(JSON.parseObject(json))
-                .map(o -> o.getJSONArray("plays"))
-                .orElse(null);
+        JsonNode plays = JsonUtils.array(JsonUtils.readTree(json), "plays");
         if (plays == null) {
             return List.of();
         }
         List<EspnShot> shots = new ArrayList<>();
-        for (int i = 0; i < plays.size(); i++) {
-            JSONObject play = plays.getJSONObject(i);
-            if (!play.getBooleanValue("shootingPlay") || play.getIntValue("pointsAttempted") == 1) {
+        for (JsonNode play : plays) {
+            if (!JsonUtils.booleanValue(play, "shootingPlay", false)
+                    || JsonUtils.intValue(play, "pointsAttempted", 0) == 1) {
                 continue;
             }
-            JSONObject coordinate = play.getJSONObject("coordinate");
+            JsonNode coordinate = JsonUtils.child(play, "coordinate");
             if (coordinate == null) {
                 continue;
             }
-            int x = coordinate.getIntValue("x");
-            int y = coordinate.getIntValue("y");
+            int x = JsonUtils.intValue(coordinate, "x", 0);
+            int y = JsonUtils.intValue(coordinate, "y", 0);
             // 无坐标回合用 Integer.MIN_VALUE 附近的哨兵值占位
             if (x <= -1000 || y <= -1000) {
                 continue;
             }
-            String athleteId = Optional.ofNullable(play.getJSONArray("participants"))
-                    .filter(list -> !list.isEmpty())
-                    .map(list -> list.getJSONObject(0))
-                    .map(participant -> participant.getJSONObject("athlete"))
-                    .map(athlete -> athlete.getString("id"))
-                    .orElse("");
+            JsonNode participants = JsonUtils.array(play, "participants");
+            String athleteId = "";
+            if (participants != null && !participants.isEmpty()) {
+                athleteId = StringUtils.defaultString(
+                        JsonUtils.text(JsonUtils.child(participants.get(0), "athlete"), "id"));
+            }
             if (StringUtils.isBlank(athleteId)) {
                 continue;
             }
-            JSONObject type = play.getJSONObject("type");
+            JsonNode type = JsonUtils.child(play, "type");
             shots.add(new EspnShot(athleteId,
-                    Optional.ofNullable(play.getJSONObject("period"))
-                            .map(period -> period.getIntValue("number"))
-                            .orElse(0),
-                    Optional.ofNullable(play.getJSONObject("clock"))
-                            .map(clock -> clock.getString("displayValue"))
-                            .orElse(""),
+                    JsonUtils.intValue(JsonUtils.child(play, "period"), "number", 0),
+                    StringUtils.defaultString(
+                            JsonUtils.text(JsonUtils.child(play, "clock"), "displayValue")),
                     x,
                     y,
-                    play.getBooleanValue("scoringPlay"),
+                    JsonUtils.booleanValue(play, "scoringPlay", false),
                     // 投篮分值为出手分值（2/3）；miss 的 scoreValue 恒为 0，不能用它区分两分/三分
-                    play.getIntValue("pointsAttempted"),
-                    type == null ? "" : StringUtils.trimToEmpty(type.getString("text")),
-                    StringUtils.trimToEmpty(play.getString("text"))));
+                    JsonUtils.intValue(play, "pointsAttempted", 0),
+                    type == null ? "" : StringUtils.trimToEmpty(JsonUtils.text(type, "text")),
+                    StringUtils.trimToEmpty(JsonUtils.text(play, "text"))));
         }
         return shots;
     }
@@ -396,56 +383,49 @@ public class EspnScoreboardClient {
      * 解析概要接口高光视频：仅保留可直链播放的 MP4，最多 8 条
      */
     private static List<EspnVideo> parseVideos(String json) {
-        JSONArray videos = Optional.ofNullable(JSON.parseObject(json))
-                .map(o -> o.getJSONArray("videos"))
-                .orElse(null);
+        JsonNode videos = JsonUtils.array(JsonUtils.readTree(json), "videos");
         if (videos == null) {
             return List.of();
         }
         List<EspnVideo> result = new ArrayList<>(videos.size());
-        for (int i = 0; i < videos.size() && result.size() < 8; i++) {
-            JSONObject video = videos.getJSONObject(i);
-            JSONObject links = video.getJSONObject("links");
-            JSONObject source = links == null ? null : links.getJSONObject("source");
-            String mp4 = source == null ? "" : StringUtils.trimToEmpty(source.getString("href"));
+        for (JsonNode video : videos) {
+            if (result.size() >= 8) {
+                break;
+            }
+            JsonNode links = JsonUtils.child(video, "links");
+            JsonNode source = JsonUtils.child(links, "source");
+            String mp4 = source == null ? ""
+                    : StringUtils.trimToEmpty(JsonUtils.text(source, "href"));
             if (mp4.isEmpty()) {
                 continue;
             }
-            String webUrl = Optional.ofNullable(links.getJSONObject("web"))
-                    .map(web -> web.getString("href"))
-                    .map(StringUtils::trimToEmpty)
-                    .orElse("");
+            String webUrl = StringUtils.defaultString(
+                    JsonUtils.text(JsonUtils.child(links, "web"), "href"));
             result.add(new EspnVideo(
-                    video.getLongValue("id"),
-                    StringUtils.trimToEmpty(video.getString("headline")),
-                    StringUtils.trimToEmpty(video.getString("description")),
-                    video.getIntValue("duration"),
-                    StringUtils.trimToEmpty(video.getString("thumbnail")),
+                    JsonUtils.longValue(video, "id", 0L),
+                    StringUtils.trimToEmpty(JsonUtils.text(video, "headline")),
+                    StringUtils.trimToEmpty(JsonUtils.text(video, "description")),
+                    JsonUtils.intValue(video, "duration", 0),
+                    StringUtils.trimToEmpty(JsonUtils.text(video, "thumbnail")),
                     mp4,
                     webUrl,
-                    StringUtils.trimToEmpty(video.getString("originalPublishDate"))));
+                    StringUtils.trimToEmpty(JsonUtils.text(video, "originalPublishDate"))));
         }
         return result;
     }
 
     private static List<EspnTeamBox> parseTeamBoxes(String json) {
-        JSONArray players = Optional.ofNullable(JSON.parseObject(json))
-                .map(o -> o.getJSONObject("boxscore"))
-                .map(boxscore -> boxscore.getJSONArray("players"))
-                .orElse(null);
+        JsonNode players = JsonUtils.array(
+                JsonUtils.child(JsonUtils.readTree(json), "boxscore"), "players");
         if (players == null) {
             return List.of();
         }
         List<EspnTeamBox> boxes = new ArrayList<>(players.size());
-        for (int i = 0; i < players.size(); i++) {
-            JSONObject block = players.getJSONObject(i);
-            String abbr = Optional.ofNullable(block.getJSONObject("team"))
-                    .map(team -> team.getString("abbreviation"))
-                    .orElse(null);
-            JSONObject statistics = Optional.ofNullable(block.getJSONArray("statistics"))
-                    .filter(list -> !list.isEmpty())
-                    .map(list -> list.getJSONObject(0))
-                    .orElse(null);
+        for (JsonNode block : players) {
+            String abbr = JsonUtils.text(JsonUtils.child(block, "team"), "abbreviation");
+            JsonNode statisticsList = JsonUtils.array(block, "statistics");
+            JsonNode statistics = statisticsList == null || statisticsList.isEmpty()
+                    ? null : statisticsList.get(0);
             if (StringUtils.isBlank(abbr) || statistics == null) {
                 continue;
             }
@@ -455,53 +435,49 @@ public class EspnScoreboardClient {
         return boxes;
     }
 
-    private static List<String> parseColumns(JSONObject statistics) {
-        JSONArray labels = Optional.ofNullable(statistics.getJSONArray("labels"))
-                .filter(list -> !list.isEmpty())
-                .orElseGet(() -> statistics.getJSONArray("names"));
+    private static List<String> parseColumns(JsonNode statistics) {
+        JsonNode labels = JsonUtils.array(statistics, "labels");
+        if (labels == null || labels.isEmpty()) {
+            labels = JsonUtils.array(statistics, "names");
+        }
         if (labels == null) {
             return List.of();
         }
         List<String> columns = new ArrayList<>(labels.size());
-        for (int i = 0; i < labels.size(); i++) {
-            columns.add(StringUtils.trimToEmpty(labels.getString(i)));
+        for (JsonNode label : labels) {
+            columns.add(StringUtils.trimToEmpty(label.asString()));
         }
         return columns;
     }
 
-    private static List<EspnPlayerLine> parsePlayerLines(JSONObject statistics) {
-        JSONArray athletes = statistics.getJSONArray("athletes");
+    private static List<EspnPlayerLine> parsePlayerLines(JsonNode statistics) {
+        JsonNode athletes = JsonUtils.array(statistics, "athletes");
         if (athletes == null) {
             return List.of();
         }
         List<EspnPlayerLine> lines = new ArrayList<>(athletes.size());
-        for (int i = 0; i < athletes.size(); i++) {
-            JSONObject athlete = athletes.getJSONObject(i);
-            JSONObject athleteJson = athlete.getJSONObject("athlete");
-            String name = Optional.ofNullable(athleteJson)
-                    .map(a -> a.getString("displayName"))
-                    .orElse(null);
+        for (JsonNode athlete : athletes) {
+            JsonNode athleteJson = JsonUtils.child(athlete, "athlete");
+            String name = JsonUtils.text(athleteJson, "displayName");
             if (StringUtils.isBlank(name)) {
                 continue;
             }
             List<String> stats = new ArrayList<>();
-            JSONArray values = athlete.getJSONArray("stats");
+            JsonNode values = JsonUtils.array(athlete, "stats");
             if (values != null) {
-                for (int j = 0; j < values.size(); j++) {
-                    stats.add(StringUtils.trimToEmpty(values.getString(j)));
+                for (JsonNode value : values) {
+                    stats.add(StringUtils.trimToEmpty(value.asString()));
                 }
             }
             lines.add(new EspnPlayerLine(
-                    Optional.ofNullable(athleteJson).map(a -> a.getString("id")).orElse(""),
+                    StringUtils.defaultString(JsonUtils.text(athleteJson, "id")),
                     name,
-                    Optional.ofNullable(athleteJson).map(a -> a.getString("shortName")).orElse(""),
-                    Optional.ofNullable(athleteJson).map(a -> a.getString("jersey")).orElse(""),
-                    Optional.ofNullable(athleteJson)
-                            .map(a -> a.getJSONObject("headshot"))
-                            .map(h -> h.getString("href"))
-                            .orElse(""),
-                    athlete.getBooleanValue("starter"),
-                    !athlete.getBooleanValue("didNotPlay"),
+                    StringUtils.defaultString(JsonUtils.text(athleteJson, "shortName")),
+                    StringUtils.defaultString(JsonUtils.text(athleteJson, "jersey")),
+                    StringUtils.defaultString(
+                            JsonUtils.text(JsonUtils.child(athleteJson, "headshot"), "href")),
+                    JsonUtils.booleanValue(athlete, "starter", false),
+                    !JsonUtils.booleanValue(athlete, "didNotPlay", false),
                     stats));
         }
         return lines;

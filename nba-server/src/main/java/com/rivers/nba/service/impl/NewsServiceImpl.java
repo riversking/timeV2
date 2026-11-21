@@ -1,9 +1,7 @@
 package com.rivers.nba.service.impl;
 
-import com.alibaba.fastjson.JSON;
-import com.alibaba.fastjson.JSONArray;
-import com.alibaba.fastjson.JSONObject;
 import com.rivers.core.client.WebClientUtil;
+import com.rivers.core.util.JsonUtils;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.nba.GetNewsDetailReq;
 import com.rivers.nba.GetNewsDetailRes;
@@ -19,10 +17,10 @@ import org.jsoup.nodes.Document;
 import org.jsoup.safety.Safelist;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.JsonNode;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -117,22 +115,20 @@ public class NewsServiceImpl implements INewsService {
 
     private NewsDetail parseDetail(String id, String json) {
         NewsDetail.Builder builder = NewsDetail.newBuilder().setId(id);
-        JSONObject headline = Optional.ofNullable(JSON.parseObject(json))
-                .map(o -> o.getJSONArray("headlines"))
-                .filter(items -> !items.isEmpty())
-                .map(items -> items.getJSONObject(0))
-                .orElse(null);
+        JsonNode root = JsonUtils.readTree(json);
+        JsonNode items = JsonUtils.array(root, "headlines");
+        JsonNode headline = items == null || items.isEmpty() ? null : items.get(0);
         if (headline == null) {
             return builder.build();
         }
         return builder
-                .setTitle(StringUtils.defaultString(headline.getString("headline")))
-                .setDescription(StringUtils.defaultString(headline.getString("description")))
-                .setPublished(StringUtils.defaultString(headline.getString("published")))
-                .setByline(StringUtils.defaultString(headline.getString("byline")))
+                .setTitle(StringUtils.defaultString(JsonUtils.text(headline, "headline")))
+                .setDescription(StringUtils.defaultString(JsonUtils.text(headline, "description")))
+                .setPublished(StringUtils.defaultString(JsonUtils.text(headline, "published")))
+                .setByline(StringUtils.defaultString(JsonUtils.text(headline, "byline")))
                 .setImageUrl(extractImageUrl(headline))
                 .setLink(extractLink(headline))
-                .setContent(sanitizeStory(headline.getString("story")))
+                .setContent(sanitizeStory(JsonUtils.text(headline, "story")))
                 .build();
     }
 
@@ -152,40 +148,35 @@ public class NewsServiceImpl implements INewsService {
     }
 
     private List<NewsItem> parseNews(String json, int limit) {
-        JSONArray articles = Optional.ofNullable(JSON.parseObject(json))
-                .map(o -> o.getJSONArray("articles"))
-                .orElse(null);
+        JsonNode articles = JsonUtils.array(JsonUtils.readTree(json), "articles");
         if (articles == null) {
             return List.of();
         }
-        return articles.stream()
+        return articles.values().stream()
                 .limit(limit)
-                .map(item -> (JSONObject) item)
                 .map(jo -> NewsItem.newBuilder()
-                        .setTitle(StringUtils.defaultString(jo.getString("headline")))
-                        .setDescription(StringUtils.defaultString(jo.getString("description")))
-                        .setPublished(StringUtils.defaultString(jo.getString("published")))
+                        .setTitle(StringUtils.defaultString(JsonUtils.text(jo, "headline")))
+                        .setDescription(StringUtils.defaultString(JsonUtils.text(jo, "description")))
+                        .setPublished(StringUtils.defaultString(JsonUtils.text(jo, "published")))
                         .setImageUrl(extractImageUrl(jo))
                         .setLink(extractLink(jo))
-                        .setType(StringUtils.defaultString(jo.getString("type")))
-                        .setId(StringUtils.defaultString(jo.getString("id")))
+                        .setType(StringUtils.defaultString(JsonUtils.text(jo, "type")))
+                        .setId(StringUtils.defaultString(JsonUtils.text(jo, "id")))
                         .build())
                 .toList();
     }
 
-    private String extractImageUrl(JSONObject jo) {
-        JSONArray images = jo.getJSONArray("images");
+    private String extractImageUrl(JsonNode jo) {
+        JsonNode images = JsonUtils.array(jo, "images");
         if (images == null || images.isEmpty()) {
             return "";
         }
-        return StringUtils.defaultString(images.getJSONObject(0).getString("url"));
+        return StringUtils.defaultString(JsonUtils.text(images.get(0), "url"));
     }
 
-    private String extractLink(JSONObject jo) {
-        return Optional.ofNullable(jo.getJSONObject("links"))
-                .map(links -> links.getJSONObject("web"))
-                .map(web -> web.getString("href"))
-                .orElse("");
+    private String extractLink(JsonNode jo) {
+        JsonNode web = JsonUtils.child(JsonUtils.child(jo, "links"), "web");
+        return StringUtils.defaultString(JsonUtils.text(web, "href"));
     }
 
     private record CachedNews(String json, long time) {

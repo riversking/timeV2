@@ -1,6 +1,6 @@
 package com.rivers.nba.service.impl;
 
-import com.alibaba.fastjson.JSON;
+import com.rivers.core.util.JsonUtils;
 import com.rivers.core.client.WebClientUtil;
 import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
@@ -198,7 +198,7 @@ public class GameServiceImpl implements IGameService {
     private List<Game> parseGames(String result) {
         log.info("games result length:{}", StringUtils.length(result));
         List<Game> parsed = Optional.ofNullable(result)
-                .map(i -> JSON.parseArray(i, Game.class))
+                .map(i -> JsonUtils.readList(i, Game.class))
                 .orElse(List.of());
         return parsed.stream()
                 .map(g -> {

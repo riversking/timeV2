@@ -1,9 +1,7 @@
 package com.rivers.nba.service.impl;
 
-import com.alibaba.fastjson.JSON;
-import com.alibaba.fastjson.JSONArray;
-import com.alibaba.fastjson.JSONObject;
 import com.rivers.core.client.WebClientUtil;
+import com.rivers.core.util.JsonUtils;
 import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.nba.DepthChartInfo;
@@ -20,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.JsonNode;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -69,17 +68,15 @@ public class DepthChartServiceImpl implements IDepthChartService {
                             .map(i -> {
                                 List<DepthChart> list = new ArrayList<>();
                                 // 外层数组：每队一个对象，嵌套 DepthCharts 子数组
-                                JSONArray teamArray = JSON.parseArray(i);
-                                for (int t = 0; t < teamArray.size(); t++) {
-                                    JSONObject teamObj = teamArray.getJSONObject(t);
-                                    Integer teamId = teamObj.getInteger("TeamID");
-                                    JSONArray charts = teamObj.getJSONArray("DepthCharts");
+                                JsonNode teamArray = JsonUtils.readTree(i);
+                                for (JsonNode teamObj : teamArray) {
+                                    Integer teamId = JsonUtils.intOrNull(teamObj, "TeamID");
+                                    JsonNode charts = JsonUtils.array(teamObj, "DepthCharts");
                                     if (charts == null) {
                                         continue;
                                     }
-                                    for (int c = 0; c < charts.size(); c++) {
-                                        DepthChart dc = JSON.parseObject(charts.getJSONObject(c).toJSONString(),
-                                                DepthChart.class);
+                                    for (JsonNode chart : charts) {
+                                        DepthChart dc = JsonUtils.toBean(chart, DepthChart.class);
                                         DepthChart entity = new DepthChart();
                                         BeanUtils.copyProperties(dc, entity);
                                         entity.setTeamId(teamId);

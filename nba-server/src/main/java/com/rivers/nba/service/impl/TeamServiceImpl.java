@@ -1,6 +1,6 @@
 package com.rivers.nba.service.impl;
 
-import com.alibaba.fastjson.JSON;
+import com.rivers.core.util.JsonUtils;
 import com.rivers.core.client.WebClientUtil;
 import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
@@ -92,7 +92,7 @@ public class TeamServiceImpl implements ITeamService {
                     log.info("teams result length:{}", StringUtils.length(result));
                     return Optional.of(result)
                             .map(i -> {
-                                List<Team> teams = JSON.parseArray(i, Team.class);
+                                List<Team> teams = JsonUtils.readList(i, Team.class);
                                 return teams.stream()
                                         .map(t -> {
                                             Team team = new Team();

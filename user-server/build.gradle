@@ -30,7 +30,7 @@ dependencies {
     implementation 'org.springframework.cloud:spring-cloud-starter-bus-amqp'
     implementation 'org.springframework.boot:spring-boot-starter-webflux'
     // 数据访问统一走 R2DBC：排除 rivers-core 传递的 MyBatis-Plus（含 spring-jdbc），避免 JDBC DataSource 自动装配
-    implementation('io.github.riversking:rivers-core:1.0.40') {
+    implementation('io.github.riversking:rivers-core:1.0.41') {
         exclude group: 'com.baomidou'
         exclude group: 'org.mybatis'
     }

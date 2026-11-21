@@ -1,8 +1,6 @@
 package com.rivers.nba.service;
 
-import com.alibaba.fastjson.JSON;
-import com.alibaba.fastjson.JSONArray;
-import com.alibaba.fastjson.JSONObject;
+import com.rivers.core.util.JsonUtils;
 import com.rivers.nba.GameDetail;
 import com.rivers.nba.GameInfo;
 import com.rivers.nba.HighlightVideo;
@@ -19,6 +17,9 @@ import com.rivers.nba.client.EspnScoreboardClient.EspnTeamBox;
 import com.rivers.nba.client.EspnScoreboardClient.EspnVideo;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -81,9 +82,9 @@ public final class GameDetailCodec {
             return new TopPlayers(null, null);
         }
         try {
-            JSONObject root = JSON.parseObject(json);
-            return new TopPlayers(topPlayer(root.getJSONObject(AWAY_BOX)),
-                    topPlayer(root.getJSONObject(HOME_BOX)));
+            JsonNode root = JsonUtils.readTree(json);
+            return new TopPlayers(topPlayer(JsonUtils.child(root, AWAY_BOX)),
+                    topPlayer(JsonUtils.child(root, HOME_BOX)));
         } catch (Exception e) {
             log.warn("解析最佳球员失败: {}", e.getMessage());
             return new TopPlayers(null, null);
@@ -98,7 +99,7 @@ public final class GameDetailCodec {
             return List.of();
         }
         try {
-            JSONArray periods = JSON.parseObject(json).getJSONArray(PERIODS);
+            JsonNode periods = JsonUtils.array(JsonUtils.readTree(json), PERIODS);
             return periods == null ? List.of() : parsePeriods(periods);
         } catch (Exception e) {
             log.warn("解析每节比分失败: {}", e.getMessage());
@@ -106,14 +107,13 @@ public final class GameDetailCodec {
         }
     }
 
-    private static List<PeriodScore> parsePeriods(JSONArray periods) {
+    private static List<PeriodScore> parsePeriods(JsonNode periods) {
         List<PeriodScore> result = new ArrayList<>(periods.size());
-        for (int i = 0; i < periods.size(); i++) {
-            JSONObject period = periods.getJSONObject(i);
+        for (JsonNode period : periods) {
             result.add(PeriodScore.newBuilder()
-                    .setPeriod(period.getIntValue(PERIOD))
-                    .setAwayScore(period.getIntValue("awayScore"))
-                    .setHomeScore(period.getIntValue("homeScore"))
+                    .setPeriod(JsonUtils.intValue(period, PERIOD, 0))
+                    .setAwayScore(JsonUtils.intValue(period, "awayScore", 0))
+                    .setHomeScore(JsonUtils.intValue(period, "homeScore", 0))
                     .build());
         }
         return result;
@@ -127,13 +127,12 @@ public final class GameDetailCodec {
             return null;
         }
         try {
-            JSONArray videos = JSON.parseObject(json).getJSONArray(VIDEOS);
+            JsonNode videos = JsonUtils.array(JsonUtils.readTree(json), VIDEOS);
             if (videos == null) {
                 return null;
             }
-            for (int i = 0; i < videos.size(); i++) {
-                JSONObject video = videos.getJSONObject(i);
-                if (StringUtils.isNotBlank(video.getString(THUMBNAIL))) {
+            for (JsonNode video : videos) {
+                if (StringUtils.isNotBlank(JsonUtils.text(video, THUMBNAIL))) {
                     return toHighlight(video);
                 }
             }
@@ -144,25 +143,25 @@ public final class GameDetailCodec {
         }
     }
 
-    private static HighlightVideo toHighlight(JSONObject video) {
+    private static HighlightVideo toHighlight(JsonNode video) {
         return HighlightVideo.newBuilder()
-                .setId(video.getLongValue(ID))
-                .setHeadline(StringUtils.defaultString(video.getString(HEADLINE)))
-                .setDescription(StringUtils.defaultString(video.getString(DESCRIPTION)))
-                .setDuration(video.getIntValue(DURATION))
-                .setThumbnail(StringUtils.defaultString(video.getString(THUMBNAIL)))
-                .setMp4(StringUtils.defaultString(video.getString(MP4)))
-                .setWebUrl(StringUtils.defaultString(video.getString(WEB_URL)))
-                .setPublished(StringUtils.defaultString(video.getString(PUBLISHED)))
+                .setId(JsonUtils.longValue(video, ID, 0L))
+                .setHeadline(StringUtils.defaultString(JsonUtils.text(video, HEADLINE)))
+                .setDescription(StringUtils.defaultString(JsonUtils.text(video, DESCRIPTION)))
+                .setDuration(JsonUtils.intValue(video, DURATION, 0))
+                .setThumbnail(StringUtils.defaultString(JsonUtils.text(video, THUMBNAIL)))
+                .setMp4(StringUtils.defaultString(JsonUtils.text(video, MP4)))
+                .setWebUrl(StringUtils.defaultString(JsonUtils.text(video, WEB_URL)))
+                .setPublished(StringUtils.defaultString(JsonUtils.text(video, PUBLISHED)))
                 .build();
     }
 
-    private static TopPlayerInfo topPlayer(JSONObject box) {
+    private static TopPlayerInfo topPlayer(JsonNode box) {
         if (box == null) {
             return null;
         }
-        JSONArray columns = box.getJSONArray(COLUMNS);
-        JSONArray players = box.getJSONArray(PLAYERS);
+        JsonNode columns = JsonUtils.array(box, COLUMNS);
+        JsonNode players = JsonUtils.array(box, PLAYERS);
         if (columns == null || players == null) {
             return null;
         }
@@ -174,12 +173,11 @@ public final class GameDetailCodec {
         int assistsIndex = columnIndex(columns, "AST");
         TopPlayerInfo best = null;
         int bestScore = -1;
-        for (int i = 0; i < players.size(); i++) {
-            JSONObject player = players.getJSONObject(i);
-            if (Boolean.FALSE.equals(player.getBoolean(PLAYED))) {
+        for (JsonNode player : players) {
+            if (Boolean.FALSE.equals(JsonUtils.booleanOrNull(player, PLAYED))) {
                 continue;
             }
-            JSONArray stats = player.getJSONArray(STATS);
+            JsonNode stats = JsonUtils.array(player, STATS);
             if (stats == null) {
                 continue;
             }
@@ -190,11 +188,11 @@ public final class GameDetailCodec {
             if (score > bestScore) {
                 bestScore = score;
                 best = TopPlayerInfo.newBuilder()
-                        .setPlayerId(parseId(player.getString(ID)))
-                        .setName(StringUtils.defaultString(player.getString(NAME)))
-                        .setShortName(StringUtils.defaultString(player.getString(SHORT_NAME)))
-                        .setJersey(StringUtils.defaultString(player.getString(JERSEY)))
-                        .setHeadshot(StringUtils.defaultString(player.getString(HEADSHOT)))
+                        .setPlayerId(parseId(JsonUtils.text(player, ID)))
+                        .setName(StringUtils.defaultString(JsonUtils.text(player, NAME)))
+                        .setShortName(StringUtils.defaultString(JsonUtils.text(player, SHORT_NAME)))
+                        .setJersey(StringUtils.defaultString(JsonUtils.text(player, JERSEY)))
+                        .setHeadshot(StringUtils.defaultString(JsonUtils.text(player, HEADSHOT)))
                         .setPoints(points)
                         .setRebounds(rebounds)
                         .setAssists(assists)
@@ -204,21 +202,21 @@ public final class GameDetailCodec {
         return best;
     }
 
-    private static int columnIndex(JSONArray columns, String name) {
+    private static int columnIndex(JsonNode columns, String name) {
         for (int i = 0; i < columns.size(); i++) {
-            if (name.equalsIgnoreCase(StringUtils.trimToEmpty(columns.getString(i)))) {
+            if (name.equalsIgnoreCase(StringUtils.trimToEmpty(JsonUtils.textAt(columns, i)))) {
                 return i;
             }
         }
         return -1;
     }
 
-    private static int statValue(JSONArray stats, int index) {
+    private static int statValue(JsonNode stats, int index) {
         if (index < 0 || index >= stats.size()) {
             return 0;
         }
         try {
-            return Integer.parseInt(StringUtils.trimToEmpty(stats.getString(index)));
+            return Integer.parseInt(StringUtils.trimToEmpty(JsonUtils.textAt(stats, index)));
         } catch (NumberFormatException e) {
             return 0;
         }
@@ -236,19 +234,19 @@ public final class GameDetailCodec {
      * ESPN 详情转库内 JSON：每节比分缺项补 0，球员数据表按库内主客队缩写归属
      */
     public static String toJson(EspnGameDetail detail, String awayTeam, String homeTeam) {
-        JSONObject root = new JSONObject();
-        root.put(PERIODS, toPeriodsJson(detail.game()));
+        ObjectNode root = JsonUtils.newObject();
+        root.set(PERIODS, toPeriodsJson(detail.game()));
         Map<String, List<EspnShot>> shotsByAthlete = detail.shots().stream()
                 .collect(Collectors.groupingBy(EspnShot::athleteId));
-        root.put(VIDEOS, toVideosJson(detail.videos()));
+        root.set(VIDEOS, toVideosJson(detail.videos()));
         for (EspnTeamBox box : detail.boxes()) {
             if (box.team().equals(awayTeam)) {
-                root.put(AWAY_BOX, toBoxJson(box, shotsByAthlete));
+                root.set(AWAY_BOX, toBoxJson(box, shotsByAthlete));
             } else if (box.team().equals(homeTeam)) {
-                root.put(HOME_BOX, toBoxJson(box, shotsByAthlete));
+                root.set(HOME_BOX, toBoxJson(box, shotsByAthlete));
             }
         }
-        return root.toJSONString();
+        return JsonUtils.toJson(root);
     }
 
     /**
@@ -260,23 +258,23 @@ public final class GameDetailCodec {
             return builder.build();
         }
         try {
-            JSONObject root = JSON.parseObject(json);
-            JSONArray periods = root.getJSONArray(PERIODS);
+            JsonNode root = JsonUtils.readTree(json);
+            JsonNode periods = JsonUtils.array(root, PERIODS);
             if (periods != null) {
                 builder.addAllPeriods(parsePeriods(periods));
             }
-            JSONObject awayBox = root.getJSONObject(AWAY_BOX);
+            JsonNode awayBox = JsonUtils.child(root, AWAY_BOX);
             if (awayBox != null) {
                 builder.setAwayBox(toBoxScore(awayBox));
             }
-            JSONObject homeBox = root.getJSONObject(HOME_BOX);
+            JsonNode homeBox = JsonUtils.child(root, HOME_BOX);
             if (homeBox != null) {
                 builder.setHomeBox(toBoxScore(homeBox));
             }
-            JSONArray videos = root.getJSONArray(VIDEOS);
+            JsonNode videos = JsonUtils.array(root, VIDEOS);
             if (videos != null) {
-                for (int i = 0; i < videos.size(); i++) {
-                    builder.addVideos(toHighlight(videos.getJSONObject(i)));
+                for (JsonNode video : videos) {
+                    builder.addVideos(toHighlight(video));
                 }
             }
         } catch (Exception e) {
@@ -294,31 +292,31 @@ public final class GameDetailCodec {
             return nextJson;
         }
         try {
-            JSONObject next = JSON.parseObject(nextJson);
-            JSONObject previous = JSON.parseObject(previousJson);
-            if (!next.containsKey(AWAY_BOX) && previous.containsKey(AWAY_BOX)) {
-                next.put(AWAY_BOX, previous.getJSONObject(AWAY_BOX));
+            ObjectNode next = (ObjectNode) JsonUtils.readTree(nextJson);
+            JsonNode previous = JsonUtils.readTree(previousJson);
+            if (!next.has(AWAY_BOX) && previous.has(AWAY_BOX)) {
+                next.set(AWAY_BOX, previous.get(AWAY_BOX));
             }
-            if (!next.containsKey(HOME_BOX) && previous.containsKey(HOME_BOX)) {
-                next.put(HOME_BOX, previous.getJSONObject(HOME_BOX));
+            if (!next.has(HOME_BOX) && previous.has(HOME_BOX)) {
+                next.set(HOME_BOX, previous.get(HOME_BOX));
             }
-            if (!next.containsKey(VIDEOS) && previous.containsKey(VIDEOS)) {
-                next.put(VIDEOS, previous.getJSONArray(VIDEOS));
+            if (!next.has(VIDEOS) && previous.has(VIDEOS)) {
+                next.set(VIDEOS, previous.get(VIDEOS));
             }
-            return next.toJSONString();
+            return JsonUtils.toJson(next);
         } catch (Exception e) {
             log.warn("合并历史比赛详情失败，保留原详情: {}", e.getMessage());
             return nextJson;
         }
     }
 
-    private static JSONArray toPeriodsJson(EspnGame game) {
+    private static ArrayNode toPeriodsJson(EspnGame game) {
         List<Integer> away = game.awayPeriods();
         List<Integer> home = game.homePeriods();
         int size = Math.max(away.size(), home.size());
-        JSONArray periods = new JSONArray(size);
+        ArrayNode periods = JsonUtils.newArray();
         for (int i = 0; i < size; i++) {
-            JSONObject period = new JSONObject();
+            ObjectNode period = JsonUtils.newObject();
             period.put("period", i + 1);
             period.put("awayScore", i < away.size() ? away.get(i) : 0);
             period.put("homeScore", i < home.size() ? home.get(i) : 0);
@@ -327,10 +325,10 @@ public final class GameDetailCodec {
         return periods;
     }
 
-    private static JSONArray toVideosJson(List<EspnVideo> videos) {
-        JSONArray array = new JSONArray(videos.size());
+    private static ArrayNode toVideosJson(List<EspnVideo> videos) {
+        ArrayNode array = JsonUtils.newArray();
         for (EspnVideo video : videos) {
-            JSONObject json = new JSONObject();
+            ObjectNode json = JsonUtils.newObject();
             json.put(ID, video.id());
             json.put(HEADLINE, video.headline());
             json.put(DESCRIPTION, video.description());
@@ -344,13 +342,13 @@ public final class GameDetailCodec {
         return array;
     }
 
-    private static JSONObject toBoxJson(EspnTeamBox box, Map<String, List<EspnShot>> shotsByAthlete) {
-        JSONObject json = new JSONObject();
+    private static ObjectNode toBoxJson(EspnTeamBox box, Map<String, List<EspnShot>> shotsByAthlete) {
+        ObjectNode json = JsonUtils.newObject();
         json.put(TEAM, box.team());
-        json.put(COLUMNS, box.columns());
-        List<JSONObject> players = new ArrayList<>(box.players().size());
+        json.set(COLUMNS, textArray(box.columns()));
+        ArrayNode players = JsonUtils.newArray();
         for (EspnPlayerLine line : box.players()) {
-            JSONObject player = new JSONObject();
+            ObjectNode player = JsonUtils.newObject();
             player.put(ID, line.id());
             player.put(NAME, line.name());
             player.put(SHORT_NAME, line.shortName());
@@ -358,18 +356,18 @@ public final class GameDetailCodec {
             player.put(HEADSHOT, line.headshot());
             player.put(STARTER, line.starter());
             player.put(PLAYED, line.played());
-            player.put(STATS, line.stats());
-            player.put(SHOTS, toShotsJson(shotsByAthlete.getOrDefault(line.id(), List.of())));
+            player.set(STATS, textArray(line.stats()));
+            player.set(SHOTS, toShotsJson(shotsByAthlete.getOrDefault(line.id(), List.of())));
             players.add(player);
         }
-        json.put(PLAYERS, players);
+        json.set(PLAYERS, players);
         return json;
     }
 
-    private static JSONArray toShotsJson(List<EspnShot> shots) {
-        JSONArray array = new JSONArray(shots.size());
+    private static ArrayNode toShotsJson(List<EspnShot> shots) {
+        ArrayNode array = JsonUtils.newArray();
         for (EspnShot shot : shots) {
-            JSONObject json = new JSONObject();
+            ObjectNode json = JsonUtils.newObject();
             json.put(PERIOD, shot.period());
             json.put(CLOCK, shot.clock());
             json.put(X, shot.x());
@@ -383,34 +381,41 @@ public final class GameDetailCodec {
         return array;
     }
 
-    private static TeamBoxScore toBoxScore(JSONObject box) {
+    private static ArrayNode textArray(List<String> values) {
+        ArrayNode array = JsonUtils.newArray();
+        if (values != null) {
+            values.forEach(array::add);
+        }
+        return array;
+    }
+
+    private static TeamBoxScore toBoxScore(JsonNode box) {
         TeamBoxScore.Builder builder = TeamBoxScore.newBuilder()
-                .setTeam(StringUtils.defaultString(box.getString(TEAM)));
-        JSONArray columns = box.getJSONArray(COLUMNS);
+                .setTeam(StringUtils.defaultString(JsonUtils.text(box, TEAM)));
+        JsonNode columns = JsonUtils.array(box, COLUMNS);
         if (columns != null) {
-            for (int i = 0; i < columns.size(); i++) {
-                builder.addColumns(StringUtils.defaultString(columns.getString(i)));
+            for (JsonNode column : columns) {
+                builder.addColumns(StringUtils.defaultString(column.asString()));
             }
         }
-        JSONArray players = box.getJSONArray(PLAYERS);
+        JsonNode players = JsonUtils.array(box, PLAYERS);
         if (players != null) {
-            for (int i = 0; i < players.size(); i++) {
-                JSONObject player = players.getJSONObject(i);
+            for (JsonNode player : players) {
                 PlayerGameStatLine.Builder line = PlayerGameStatLine.newBuilder()
-                        .setAthleteId(StringUtils.defaultString(player.getString(ID)))
-                        .setName(StringUtils.defaultString(player.getString(NAME)))
-                        .setStarter(player.getBooleanValue(STARTER))
-                        .setPlayed(player.getBooleanValue(PLAYED));
-                JSONArray stats = player.getJSONArray(STATS);
+                        .setAthleteId(StringUtils.defaultString(JsonUtils.text(player, ID)))
+                        .setName(StringUtils.defaultString(JsonUtils.text(player, NAME)))
+                        .setStarter(JsonUtils.booleanValue(player, STARTER, false))
+                        .setPlayed(JsonUtils.booleanValue(player, PLAYED, false));
+                JsonNode stats = JsonUtils.array(player, STATS);
                 if (stats != null) {
-                    for (int j = 0; j < stats.size(); j++) {
-                        line.addStats(StringUtils.defaultString(stats.getString(j)));
+                    for (JsonNode stat : stats) {
+                        line.addStats(StringUtils.defaultString(stat.asString()));
                     }
                 }
-                JSONArray shots = player.getJSONArray(SHOTS);
+                JsonNode shots = JsonUtils.array(player, SHOTS);
                 if (shots != null) {
-                    for (int j = 0; j < shots.size(); j++) {
-                        line.addShots(toPlayerShot(shots.getJSONObject(j)));
+                    for (JsonNode shot : shots) {
+                        line.addShots(toPlayerShot(shot));
                     }
                 }
                 builder.addPlayers(line.build());
@@ -419,16 +424,16 @@ public final class GameDetailCodec {
         return builder.build();
     }
 
-    private static PlayerShot toPlayerShot(JSONObject shot) {
+    private static PlayerShot toPlayerShot(JsonNode shot) {
         return PlayerShot.newBuilder()
-                .setPeriod(shot.getIntValue(PERIOD))
-                .setClock(StringUtils.defaultString(shot.getString(CLOCK)))
-                .setX(shot.getIntValue(X))
-                .setY(shot.getIntValue(Y))
-                .setMade(shot.getBooleanValue(MADE))
-                .setValue(shot.getIntValue(VALUE))
-                .setShotType(StringUtils.defaultString(shot.getString(TYPE)))
-                .setText(StringUtils.defaultString(shot.getString(TEXT)))
+                .setPeriod(JsonUtils.intValue(shot, PERIOD, 0))
+                .setClock(StringUtils.defaultString(JsonUtils.text(shot, CLOCK)))
+                .setX(JsonUtils.intValue(shot, X, 0))
+                .setY(JsonUtils.intValue(shot, Y, 0))
+                .setMade(JsonUtils.booleanValue(shot, MADE, false))
+                .setValue(JsonUtils.intValue(shot, VALUE, 0))
+                .setShotType(StringUtils.defaultString(JsonUtils.text(shot, TYPE)))
+                .setText(StringUtils.defaultString(JsonUtils.text(shot, TEXT)))
                 .build();
     }
 }

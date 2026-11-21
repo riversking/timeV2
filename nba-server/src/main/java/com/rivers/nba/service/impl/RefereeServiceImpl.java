@@ -1,6 +1,6 @@
 package com.rivers.nba.service.impl;
 
-import com.alibaba.fastjson.JSON;
+import com.rivers.core.util.JsonUtils;
 import com.rivers.core.client.WebClientUtil;
 import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
@@ -68,7 +68,7 @@ public class RefereeServiceImpl implements IRefereeService {
                     log.info("referees result length:{}", StringUtils.length(result));
                     return Optional.of(result)
                             .map(i -> {
-                                List<Referee> referees = JSON.parseArray(i, Referee.class);
+                                List<Referee> referees = JsonUtils.readList(i, Referee.class);
                                 return referees.stream()
                                         .map(r -> {
                                             Referee referee = new Referee();

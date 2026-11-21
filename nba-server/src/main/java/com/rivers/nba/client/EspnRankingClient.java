@@ -1,14 +1,13 @@
 package com.rivers.nba.client;
 
-import com.alibaba.fastjson.JSON;
-import com.alibaba.fastjson.JSONArray;
-import com.alibaba.fastjson.JSONObject;
+import com.rivers.core.util.JsonUtils;
 import com.rivers.core.client.WebClientUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -100,21 +99,19 @@ public class EspnRankingClient {
     }
 
     private List<EspnTeamStanding> parseStandings(String json) {
-        JSONObject root = JSON.parseObject(json);
-        JSONArray conferences = root == null ? null : root.getJSONArray("children");
+        JsonNode root = JsonUtils.readTree(json);
+        JsonNode conferences = JsonUtils.array(root, "children");
         if (conferences == null) {
             return List.of();
         }
         List<EspnTeamStanding> rows = new ArrayList<>(30);
-        for (int i = 0; i < conferences.size(); i++) {
-            JSONArray entries = Optional.ofNullable(conferences.getJSONObject(i).getJSONObject("standings"))
-                    .map(standings -> standings.getJSONArray("entries"))
-                    .orElse(null);
+        for (JsonNode conference : conferences) {
+            JsonNode entries = JsonUtils.array(JsonUtils.child(conference, "standings"), "entries");
             if (entries == null) {
                 continue;
             }
-            for (int j = 0; j < entries.size(); j++) {
-                EspnTeamStanding row = parseStanding(entries.getJSONObject(j));
+            for (JsonNode entry : entries) {
+                EspnTeamStanding row = parseStanding(entry);
                 if (row != null) {
                     rows.add(row);
                 }
@@ -123,18 +120,15 @@ public class EspnRankingClient {
         return rows;
     }
 
-    private EspnTeamStanding parseStanding(JSONObject entry) {
-        String abbr = Optional.ofNullable(entry.getJSONObject("team"))
-                .map(team -> team.getString("abbreviation"))
-                .orElse(null);
-        JSONArray stats = entry.getJSONArray("stats");
+    private EspnTeamStanding parseStanding(JsonNode entry) {
+        String abbr = JsonUtils.text(JsonUtils.child(entry, "team"), "abbreviation");
+        JsonNode stats = JsonUtils.array(entry, "stats");
         if (StringUtils.isBlank(abbr) || stats == null) {
             return null;
         }
-        Map<String, JSONObject> byName = new HashMap<>();
-        for (int i = 0; i < stats.size(); i++) {
-            JSONObject stat = stats.getJSONObject(i);
-            byName.put(stat.getString("name"), stat);
+        Map<String, JsonNode> byName = new HashMap<>();
+        for (JsonNode stat : stats) {
+            byName.put(JsonUtils.text(stat, "name"), stat);
         }
         int[] lastTen = parseRecord(text(byName, "Last Ten Games"));
         return new EspnTeamStanding(EspnScoreboardClient.toDbTeam(abbr),
@@ -153,21 +147,19 @@ public class EspnRankingClient {
      * 表头由顶层 categories 的 names 定义，球员 categories 的 values 按位对齐
      */
     private AthletePage parseAthletePage(String json, int season) {
-        JSONObject root = JSON.parseObject(json);
+        JsonNode root = JsonUtils.readTree(json);
         if (root == null) {
             return new AthletePage(List.of(), 1);
         }
-        Map<String, List<String>> headers = parseHeaders(root.getJSONArray("categories"));
-        JSONArray athletes = root.getJSONArray("athletes");
-        int pages = Optional.ofNullable(root.getJSONObject("pagination"))
-                .map(pagination -> pagination.getIntValue("pages"))
-                .orElse(1);
+        Map<String, List<String>> headers = parseHeaders(JsonUtils.array(root, "categories"));
+        JsonNode athletes = JsonUtils.array(root, "athletes");
+        int pages = JsonUtils.intValue(JsonUtils.child(root, "pagination"), "pages", 1);
         if (athletes == null) {
             return new AthletePage(List.of(), Math.max(pages, 1));
         }
         List<EspnPlayerStat> rows = new ArrayList<>(athletes.size());
-        for (int i = 0; i < athletes.size(); i++) {
-            EspnPlayerStat row = parseAthlete(athletes.getJSONObject(i), headers);
+        for (JsonNode athlete : athletes) {
+            EspnPlayerStat row = parseAthlete(athlete, headers);
             if (row != null) {
                 rows.add(row);
             }
@@ -178,44 +170,44 @@ public class EspnRankingClient {
         return new AthletePage(rows, Math.max(pages, 1));
     }
 
-    private static Map<String, List<String>> parseHeaders(JSONArray categories) {
+    private static Map<String, List<String>> parseHeaders(JsonNode categories) {
         Map<String, List<String>> headers = new HashMap<>();
         if (categories == null) {
             return headers;
         }
-        for (int i = 0; i < categories.size(); i++) {
-            JSONObject category = categories.getJSONObject(i);
-            JSONArray names = category.getJSONArray("names");
+        for (JsonNode category : categories) {
+            JsonNode names = JsonUtils.array(category, "names");
             if (names == null) {
                 continue;
             }
             List<String> list = new ArrayList<>(names.size());
-            for (int j = 0; j < names.size(); j++) {
-                list.add(names.getString(j));
+            for (JsonNode name : names) {
+                list.add(name.asString());
             }
-            headers.put(category.getString("name"), list);
+            headers.put(JsonUtils.text(category, "name"), list);
         }
         return headers;
     }
 
-    private EspnPlayerStat parseAthlete(JSONObject entry, Map<String, List<String>> headers) {
-        JSONObject athlete = entry.getJSONObject("athlete");
+    private EspnPlayerStat parseAthlete(JsonNode entry, Map<String, List<String>> headers) {
+        JsonNode athlete = JsonUtils.child(entry, "athlete");
         if (athlete == null) {
             return null;
         }
-        Map<String, Double> values = parseValues(entry.getJSONArray("categories"), headers);
+        Map<String, Double> values = parseValues(JsonUtils.array(entry, "categories"), headers);
         int games = values.getOrDefault("gamesPlayed", 0.0).intValue();
         if (games <= 0) {
             return null;
         }
-        String abbr = StringUtils.trimToEmpty(athlete.getString("teamShortName"));
-        return new EspnPlayerStat(new EspnAthlete(athlete.getLongValue("id"),
-                StringUtils.trimToEmpty(athlete.getString("displayName")),
-                StringUtils.trimToEmpty(athlete.getString("firstName")),
-                StringUtils.trimToEmpty(athlete.getString("lastName"))),
+        String abbr = StringUtils.trimToEmpty(JsonUtils.text(athlete, "teamShortName"));
+        return new EspnPlayerStat(new EspnAthlete(JsonUtils.longValue(athlete, "id", 0L),
+                StringUtils.trimToEmpty(JsonUtils.text(athlete, "displayName")),
+                StringUtils.trimToEmpty(JsonUtils.text(athlete, "firstName")),
+                StringUtils.trimToEmpty(JsonUtils.text(athlete, "lastName"))),
                 EspnScoreboardClient.toDbTeam(abbr),
-                Optional.ofNullable(athlete.getJSONObject("position"))
-                        .map(position -> StringUtils.trimToEmpty(position.getString("abbreviation")))
+                Optional.ofNullable(JsonUtils.child(athlete, "position"))
+                        .map(position -> StringUtils.trimToEmpty(
+                                JsonUtils.text(position, "abbreviation")))
                         .orElse(""),
                 games,
                 values.getOrDefault("points", 0.0),
@@ -236,52 +228,48 @@ public class EspnRankingClient {
     /**
      * 按类别表头展开统计值（同类统计取总量字段，如 points/rebounds/assists）
      */
-    private static Map<String, Double> parseValues(JSONArray categories, Map<String, List<String>> headers) {
+    private static Map<String, Double> parseValues(JsonNode categories, Map<String, List<String>> headers) {
         Map<String, Double> values = new HashMap<>();
         if (categories == null) {
             return values;
         }
-        for (int i = 0; i < categories.size(); i++) {
-            JSONObject category = categories.getJSONObject(i);
-            String name = category.getString("name");
-            JSONArray raw = category.getJSONArray("values");
+        for (JsonNode category : categories) {
+            String name = JsonUtils.text(category, "name");
+            JsonNode raw = JsonUtils.array(category, "values");
             List<String> names = headers.get(name);
             if (raw == null || names == null) {
                 continue;
             }
             int size = Math.min(raw.size(), names.size());
             for (int j = 0; j < size; j++) {
-                Double value = raw.getDouble(j);
-                if (value != null) {
-                    values.put(names.get(j), value);
+                JsonNode value = raw.get(j);
+                if (value != null && value.isNumber()) {
+                    values.put(names.get(j), value.asDouble());
                 }
             }
         }
         return values;
     }
 
-    private static int intValue(Map<String, JSONObject> stats, String name) {
-        return Optional.ofNullable(stats.get(name))
-                .map(stat -> stat.getIntValue("value"))
-                .orElse(0);
+    private static int intValue(Map<String, JsonNode> stats, String name) {
+        JsonNode stat = stats.get(name);
+        return stat == null ? 0 : JsonUtils.intValue(stat, "value", 0);
     }
 
-    private static double doubleValue(Map<String, JSONObject> stats, String name) {
-        return Optional.ofNullable(stats.get(name))
-                .map(stat -> stat.getDoubleValue("value"))
-                .orElse(0.0);
+    private static double doubleValue(Map<String, JsonNode> stats, String name) {
+        JsonNode stat = stats.get(name);
+        return stat == null ? 0.0 : JsonUtils.doubleValue(stat, "value", 0.0);
     }
 
-    private static String text(Map<String, JSONObject> stats, String name) {
-        return Optional.ofNullable(stats.get(name))
-                .map(stat -> StringUtils.trimToEmpty(stat.getString("displayValue")))
-                .orElse("");
+    private static String text(Map<String, JsonNode> stats, String name) {
+        JsonNode stat = stats.get(name);
+        return stat == null ? "" : StringUtils.trimToEmpty(JsonUtils.text(stat, "displayValue"));
     }
 
     /**
      * 连胜/连败（displayValue 如 W1/L2），无比赛时为 "-" 按空串处理
      */
-    private static String streakText(Map<String, JSONObject> stats) {
+    private static String streakText(Map<String, JsonNode> stats) {
         String streak = text(stats, "streak");
         return "-".equals(streak) ? "" : streak;
     }

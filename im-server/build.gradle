@@ -30,7 +30,7 @@ ext {
 
 dependencies {
 	implementation 'org.springframework.cloud:spring-cloud-starter-bus-amqp'
-	implementation ('io.github.riversking:rivers-core:1.0.39')
+	implementation ('io.github.riversking:rivers-core:1.0.41')
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
 	implementation 'org.springframework.boot:spring-boot-starter-data-r2dbc'
 	implementation 'org.springframework.boot:spring-boot-starter-data-redis-reactive'

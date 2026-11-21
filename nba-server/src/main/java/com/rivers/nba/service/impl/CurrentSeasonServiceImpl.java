@@ -1,6 +1,6 @@
 package com.rivers.nba.service.impl;
 
-import com.alibaba.fastjson.JSON;
+import com.rivers.core.util.JsonUtils;
 import com.rivers.core.client.WebClientUtil;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.nba.CurrentSeasonInfo;
@@ -73,7 +73,7 @@ public class CurrentSeasonServiceImpl implements ICurrentSeasonService {
         if (StringUtils.isEmpty(result)) {
             return Mono.empty();
         }
-        CurrentSeason season = JSON.parseObject(result, CurrentSeason.class);
+        CurrentSeason season = JsonUtils.readValue(result, CurrentSeason.class);
         if (season == null) {
             return Mono.empty();
         }

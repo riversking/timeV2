@@ -1,6 +1,6 @@
 package com.rivers.nba.service;
 
-import com.alibaba.fastjson.JSONObject;
+import com.rivers.core.util.JsonUtils;
 import com.rivers.nba.entity.Game;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.FluxSink;
 import reactor.util.retry.Retry;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -168,10 +169,10 @@ public class ScorePushService {
      * 发布比赛详情变动到广播频道：只发 gameId 失效通知，避免把整份详情（含投篮点）广播给所有连接
      */
     public void broadcastGameDetail(int gameId) {
-        JSONObject message = new JSONObject();
+        ObjectNode message = JsonUtils.newObject();
         message.put("gameId", gameId);
         message.put("updatedAt", formatDateTime(LocalDateTime.now()));
-        String data = message.toJSONString();
+        String data = JsonUtils.toJson(message);
         redisTemplate.convertAndSend(DETAIL_BROADCAST_CHANNEL, data)
                 .doOnNext(receivers -> log.info("比赛详情变动已发布: gameId={}, 频道订阅数={}", gameId, receivers))
                 .doOnError(e -> log.error("比赛详情变动发布失败: gameId={}, err={}", gameId, e.getMessage()))
@@ -182,7 +183,7 @@ public class ScorePushService {
      * 构造比分事件 JSON（字段名与列表接口 camelCase 保持一致）
      */
     private String buildScoreJson(Game game) {
-        JSONObject json = new JSONObject();
+        ObjectNode json = JsonUtils.newObject();
         json.put("gameId", defaultInt(game.getGameId()));
         json.put("day", formatDate(game.getDay()));
         json.put("dateTime", formatDateTime(game.getDateTime()));
@@ -195,6 +196,6 @@ public class ScorePushService {
         json.put("clock", defaultString(game.getClock()));
         json.put("statusDetail", defaultString(game.getStatusDetail()));
         json.put("isClosed", Boolean.TRUE.equals(game.getIsClosed()));
-        return json.toJSONString();
+        return JsonUtils.toJson(json);
     }
 }

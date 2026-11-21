@@ -1,8 +1,6 @@
 package com.rivers.nba.service.impl;
 
-import com.alibaba.fastjson.JSON;
-import com.alibaba.fastjson.JSONArray;
-import com.alibaba.fastjson.JSONObject;
+import com.rivers.core.util.JsonUtils;
 import com.rivers.core.client.WebClientUtil;
 import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
@@ -72,17 +70,14 @@ public class PlayerServiceImpl implements IPlayerService {
                 .map(result -> {
                     log.info("result:{}", result);
                     return Optional.of(result)
-                            .map(i -> {
-                                JSONArray array = JSON.parseArray(i);
-                                return array.stream()
+                            .map(i -> JsonUtils.readTree(i).values().stream()
                                         .map(item -> {
-                                            JSONObject jo = (JSONObject) item;
-                                            TimerPlayer p = jo.toJavaObject(TimerPlayer.class);
+                                            TimerPlayer p = JsonUtils.toBean(item, TimerPlayer.class);
                                             TimerPlayer player = new TimerPlayer();
                                             BeanUtils.copyProperties(p, player);
                                             player.setHeight((int) (p.getHeight() * 2.5));
                                             // sportsdata 的 PhotoUrl 为 0.png 占位图，改用 NBA 官方头像 CDN（基于 NbaDotComPlayerID）
-                                            Long nbaDotComPlayerId = jo.getLong("NbaDotComPlayerID");
+                                            Long nbaDotComPlayerId = JsonUtils.longOrNull(item, "NbaDotComPlayerID");
                                             player.setPhotoUrl("");
                                             if (nbaDotComPlayerId != null && nbaDotComPlayerId > 0) {
                                                 player.setPhotoUrl("https://cdn.nba.com/headshots/nba/latest/260x190/" + nbaDotComPlayerId + ".png");
@@ -91,8 +86,7 @@ public class PlayerServiceImpl implements IPlayerService {
                                             player.setUpdateUser("system");
                                             return player;
                                         })
-                                        .toList();
-                            }).orElse(null);
+                                        .toList()).orElse(null);
                 })
                 .flatMap(nowPlayers -> {
                     if (CollectionUtils.isEmpty(nowPlayers)) {

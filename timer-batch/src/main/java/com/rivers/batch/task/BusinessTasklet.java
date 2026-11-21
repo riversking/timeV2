@@ -1,10 +1,10 @@
 package com.rivers.batch.task;
 
-import com.alibaba.fastjson2.JSONObject;
 import com.rivers.batch.annotation.TaskLog;
 import com.rivers.core.client.DynamicServiceClient;
 import com.rivers.core.entity.JobParamReq;
 import com.rivers.core.exception.BusinessException;
+import com.rivers.core.util.JsonUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.jspecify.annotations.NullMarked;
@@ -16,6 +16,7 @@ import org.springframework.batch.infrastructure.item.ExecutionContext;
 import org.springframework.batch.infrastructure.repeat.RepeatStatus;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 
 import java.time.Duration;
 import java.util.HashMap;
@@ -78,8 +79,9 @@ public class BusinessTasklet implements Tasklet {
         if (StringUtils.isBlank(res)) {
             throw new BusinessException("Result is null");
         }
-        JSONObject resultJson = JSONObject.parseObject(res);
-        if (resultJson.getInteger("code") != 200) {
+        JsonNode resultJson = JsonUtils.readTree(res);
+        Integer code = JsonUtils.intOrNull(resultJson, "code");
+        if (code == null || code != 200) {
             throw new BusinessException("Result is error");
         }
         ExecutionContext executionContext = contribution.getStepExecution().getExecutionContext();

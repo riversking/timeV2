@@ -1,6 +1,6 @@
 package com.rivers.nba.service.impl;
 
-import com.alibaba.fastjson.JSON;
+import com.rivers.core.util.JsonUtils;
 import com.rivers.core.client.WebClientUtil;
 import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
@@ -70,7 +70,7 @@ public class StadiumServiceImpl implements IStadiumService {
                     log.info("stadiums result length:{}", StringUtils.length(result));
                     return Optional.of(result)
                             .map(i -> {
-                                List<TimerStadium> stadiums = JSON.parseArray(i, TimerStadium.class);
+                                List<TimerStadium> stadiums = JsonUtils.readList(i, TimerStadium.class);
                                 return stadiums.stream()
                                         .map(s -> {
                                             TimerStadium stadium = new TimerStadium();
