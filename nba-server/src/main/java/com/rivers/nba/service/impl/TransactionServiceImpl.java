@@ -4,10 +4,14 @@ import com.rivers.core.util.JsonUtils;
 import com.rivers.core.client.WebClientUtil;
 import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
+import com.rivers.nba.EspnTransactionInfo;
+import com.rivers.nba.GetEspnTransactionsReq;
+import com.rivers.nba.GetEspnTransactionsRes;
 import com.rivers.nba.GetTransactionsReq;
 import com.rivers.nba.GetTransactionsRes;
 import com.rivers.nba.SyncTransactionsByDateReq;
 import com.rivers.nba.TransactionInfo;
+import com.rivers.nba.client.EspnTransactionsClient;
 import com.rivers.nba.entity.TransactionRecord;
 import com.rivers.nba.repository.TransactionRepository;
 import com.rivers.nba.service.ITransactionService;
@@ -53,9 +57,14 @@ public class TransactionServiceImpl implements ITransactionService {
 
     private final WebClientUtil webClientUtil;
 
-    public TransactionServiceImpl(TransactionRepository transactionRepository, WebClientUtil webClientUtil) {
+    private final EspnTransactionsClient espnTransactionsClient;
+
+    public TransactionServiceImpl(TransactionRepository transactionRepository,
+                                  WebClientUtil webClientUtil,
+                                  EspnTransactionsClient espnTransactionsClient) {
         this.transactionRepository = transactionRepository;
         this.webClientUtil = webClientUtil;
+        this.espnTransactionsClient = espnTransactionsClient;
     }
 
     @Override
@@ -134,5 +143,30 @@ public class TransactionServiceImpl implements ITransactionService {
             return transactionRepository.pageByDate(date, pageSize, offset);
         }
         return transactionRepository.pageAll(pageSize, offset);
+    }
+
+    @Override
+    public Mono<ResultVO<GetEspnTransactionsRes>> getEspnTransactionPage(
+            GetEspnTransactionsReq req) {
+        int currentPage = PageUtils.page(req.getCurrentPage());
+        int pageSize = PageUtils.size(req.getPageSize());
+        return espnTransactionsClient.fetchPage(currentPage, pageSize)
+                .map(page -> ResultVO.ok(GetEspnTransactionsRes.newBuilder()
+                        .setTotal(page.total())
+                        .addAllTransactions(page.items().stream()
+                                .map(item -> EspnTransactionInfo.newBuilder()
+                                        .setDate(item.date())
+                                        .setDescription(item.description())
+                                        .setTeamId(item.teamId())
+                                        .setTeamAbbr(item.teamAbbr())
+                                        .setTeamName(item.teamName())
+                                        .setLogo(item.logo())
+                                        .build())
+                                .toList())
+                        .build()))
+                .onErrorResume(e -> {
+                    log.error("加载 ESPN 交易流水失败: page={}, size={}", currentPage, pageSize, e);
+                    return Mono.just(ResultVO.fail("加载交易失败"));
+                });
     }
 }

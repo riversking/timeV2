@@ -412,6 +412,24 @@ message GetTransactionsRes {
     repeated TransactionInfo transactions = 2;
 }
 
+//ESPN 交易流水分页查询（实时拉取 ESPN，不落库）
+message GetEspnTransactionsReq {
+    int32 currentPage = 1;
+    int32 pageSize = 2;
+}
+message EspnTransactionInfo {
+    string date = 1;
+    string description = 2;
+    string teamId = 3;
+    string teamAbbr = 4;
+    string teamName = 5;
+    string logo = 6;
+}
+message GetEspnTransactionsRes {
+    int64 total = 1;
+    repeated EspnTransactionInfo transactions = 2;
+}
+
 //球员详情查询请求
 message GetPlayerDetailReq {
     int64 playerId = 1;

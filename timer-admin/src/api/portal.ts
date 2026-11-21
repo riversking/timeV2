@@ -142,6 +142,18 @@ export async function getNewsDetail(data: any) {
 }
 
 /**
+ * ESPN 交易流水（分页，实时拉取）
+ */
+export async function getEspnTransactions(data: {
+  currentPage?: number;
+  pageSize?: number;
+}) {
+  return clientHttp
+    .post(`${API_PREFIX}/transaction/getEspnTransactionPage`, data || {})
+    .then((res) => res.data);
+}
+
+/**
  * 球员详情（需登录）
  */
 export async function getPlayerDetail(data: any) {

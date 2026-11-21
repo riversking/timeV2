@@ -33,6 +33,11 @@ const router = createRouter({
           name: "PortalProfile",
           component: () => import("@/views/portal/PortalProfile.vue"),
         },
+        {
+          path: "transactions",
+          name: "PortalTransactions",
+          component: () => import("@/views/portal/PortalTransactions.vue"),
+        },
       ],
     },
     {
@@ -155,6 +160,8 @@ export async function ensurePortalRoutes() {
   menus.forEach((item) => {
     const childPath = portalChildPath(item.path);
     if (childPath === null) return;
+    // 静态路由已覆盖（如比赛详情/交易），避免重复注册同路径
+    if (router.getRoutes().some((route) => route.path === item.path)) return;
     const key = `/src/views${item.component}.vue`;
     const component =
       (item.component && modules[key]) || (() => import("@/views/404.vue"));
