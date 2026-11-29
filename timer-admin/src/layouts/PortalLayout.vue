@@ -113,6 +113,10 @@ const handleCommand = async (command: string) => {
     }
     await clientLogout();
     ElMessage.success("已退出登录");
+    // 个人主页依赖登录态，退出后回首页避免停留在空态
+    if (route.path === "/portal/profile") {
+      router.push("/portal");
+    }
   }
 };
 </script>
