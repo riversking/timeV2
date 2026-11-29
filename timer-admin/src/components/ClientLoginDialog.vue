@@ -62,13 +62,6 @@
           </div>
         </div>
       </el-form-item>
-      <el-form-item v-if="!isRegister" label="安全验证" required>
-        <SliderCaptcha
-          ref="sliderRef"
-          @success="onSliderSuccess"
-          @reset="sliderTicket = ''"
-        />
-      </el-form-item>
       <div v-if="error" class="error-tip">{{ error }}</div>
       <el-button
         type="primary"
@@ -91,6 +84,24 @@
         </template>
       </div>
     </el-form>
+
+    <!-- 安全验证：点击登录且账号密码已填写后弹出 -->
+    <el-dialog
+      v-model="sliderDialogVisible"
+      title="安全验证"
+      width="360px"
+      align-center
+      append-to-body
+      :close-on-click-modal="false"
+      class="slider-verify-dialog"
+    >
+      <p class="slider-tip">请拖动滑块完成验证，验证通过后将自动登录</p>
+      <SliderCaptcha
+        ref="sliderRef"
+        @success="onSliderSuccess"
+        @reset="sliderTicket = ''"
+      />
+    </el-dialog>
   </el-dialog>
 </template>
 
@@ -113,9 +124,13 @@ const captchaLoading = ref(false);
 
 const sliderRef = ref<InstanceType<typeof SliderCaptcha> | null>(null);
 const sliderTicket = ref("");
+const sliderDialogVisible = ref(false);
 
 const onSliderSuccess = (ticket: string) => {
   sliderTicket.value = ticket;
+  sliderDialogVisible.value = false;
+  // 验证通过后直接继续登录，无需再次点击
+  doLogin();
 };
 
 const refreshSlider = () => {
@@ -149,10 +164,15 @@ watch(loginDialogVisible, (val) => {
     form.value.captchaCode = "";
     captchaId.value = "";
     captchaImage.value = "";
+    sliderTicket.value = "";
+    sliderDialogVisible.value = false;
     refreshSlider();
   }
 });
 watch(visible, (val) => {
+  if (!val) {
+    sliderDialogVisible.value = false;
+  }
   if (!val && loginDialogVisible.value) {
     closeLoginDialog();
   }
@@ -167,7 +187,7 @@ const canSubmit = computed(() => {
     return false;
   }
   if (!isRegister.value) {
-    return !!sliderTicket.value;
+    return true;
   }
   return !!form.value.confirmPassword && !!form.value.captchaCode;
 });
@@ -178,6 +198,7 @@ const switchMode = (next: "login" | "register") => {
   form.value.confirmPassword = "";
   form.value.captchaCode = "";
   sliderTicket.value = "";
+  sliderDialogVisible.value = false;
   if (next === "register") {
     loadCaptcha();
   } else {
@@ -185,51 +206,27 @@ const switchMode = (next: "login" | "register") => {
   }
 };
 
-const handleSubmit = async () => {
+/** 打开安全验证弹窗时刷新挑战，避免使用过期题目 */
+const openSliderVerify = () => {
+  sliderTicket.value = "";
+  sliderDialogVisible.value = true;
+  nextTick(() => sliderRef.value?.refresh());
+};
+
+const doLogin = async () => {
   error.value = null;
-  if (isRegister.value && form.value.password !== form.value.confirmPassword) {
-    error.value = "两次输入的密码不一致";
-    return;
-  }
-  if (isRegister.value && (!captchaId.value || !form.value.captchaCode)) {
-    error.value = "请先获取并输入图片验证码";
-    return;
-  }
-  if (!isRegister.value && !sliderTicket.value) {
-    error.value = "请先完成滑块验证";
-    return;
-  }
   loading.value = true;
   try {
-    if (isRegister.value) {
-      await clientRegister(
-        form.value.username,
-        form.value.password,
-        captchaId.value,
-        form.value.captchaCode,
-      );
-      ElMessage.success("注册成功，已自动登录！");
-    } else {
-      await clientLogin(form.value.username, form.value.password, sliderTicket.value);
-      ElMessage.success("登录成功！");
-    }
+    await clientLogin(form.value.username, form.value.password, sliderTicket.value);
+    ElMessage.success("登录成功！");
     closeLoginDialog();
     form.value.password = "";
-    form.value.confirmPassword = "";
-    form.value.captchaCode = "";
     sliderTicket.value = "";
   } catch (err: any) {
-    if (isRegister.value) {
-      // 验证码一次性消费，失败后刷新
-      form.value.captchaCode = "";
-      loadCaptcha();
-    } else {
-      // 登录票据一次性消费，失败后需重新滑块验证
-      refreshSlider();
-    }
-    if (err?.response?.status === 401) {
-      error.value = "用户名或密码错误";
-    } else if (err?.response?.status === 400) {
+    // 登录票据一次性消费，失败后需重新滑块验证
+    sliderTicket.value = "";
+    refreshSlider();
+    if (err?.response?.status === 401 || err?.response?.status === 400) {
       error.value = "用户名或密码错误";
     } else if (err?.message && !err?.response) {
       error.value = err.message;
@@ -239,6 +236,62 @@ const handleSubmit = async () => {
   } finally {
     loading.value = false;
   }
+};
+
+const doRegister = async () => {
+  error.value = null;
+  if (form.value.password !== form.value.confirmPassword) {
+    error.value = "两次输入的密码不一致";
+    return;
+  }
+  if (!captchaId.value || !form.value.captchaCode) {
+    error.value = "请先获取并输入图片验证码";
+    return;
+  }
+  loading.value = true;
+  try {
+    await clientRegister(
+      form.value.username,
+      form.value.password,
+      captchaId.value,
+      form.value.captchaCode,
+    );
+    ElMessage.success("注册成功，已自动登录！");
+    closeLoginDialog();
+    form.value.password = "";
+    form.value.confirmPassword = "";
+    form.value.captchaCode = "";
+  } catch (err: any) {
+    // 验证码一次性消费，失败后刷新
+    form.value.captchaCode = "";
+    loadCaptcha();
+    if (err?.response?.status === 401 || err?.response?.status === 400) {
+      error.value = "用户名或密码错误";
+    } else if (err?.message && !err?.response) {
+      error.value = err.message;
+    } else {
+      error.value = "网络异常，请稍后再试";
+    }
+  } finally {
+    loading.value = false;
+  }
+};
+
+const handleSubmit = () => {
+  if (isRegister.value) {
+    return doRegister();
+  }
+  error.value = null;
+  if (!form.value.username || !form.value.password) {
+    error.value = "请输入用户名和密码";
+    return;
+  }
+  // 账号密码填写完成后再弹出安全验证
+  if (!sliderTicket.value) {
+    openSliderVerify();
+    return;
+  }
+  return doLogin();
 };
 </script>
 
@@ -264,6 +317,12 @@ const handleSubmit = async () => {
   margin: -8px 0 12px;
   color: #f56c6c;
   font-size: 13px;
+}
+
+.slider-tip {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: #64748b;
 }
 
 .login-btn {
