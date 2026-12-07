@@ -40,6 +40,7 @@ services:
       - timer-batch
       - im-server
       - approval-server
+      - ai-server
 
   user-server:
     <<: *service-base
@@ -112,5 +113,18 @@ services:
     environment:
       <<: *container-env
       SPRING_CONFIG_IMPORT: nacos:approval-server.yml?group=CONTAINER
+      RIVERS_GATEWAY_SECRET_FILTER_ENABLED: "true"
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError"
+
+  ai-server:
+    <<: *service-base
+    build:
+      context: ./ai-server
+      dockerfile: Dockerfile
+    image: timev2/ai-server:local
+    environment:
+      <<: *container-env
+      SPRING_CONFIG_IMPORT: optional:nacos:ai-server.yml?group=CONTAINER
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:?请先导出 DASHSCOPE_API_KEY}
       RIVERS_GATEWAY_SECRET_FILTER_ENABLED: "true"
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError"

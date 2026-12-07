@@ -62,6 +62,8 @@
 
     <!-- C 端登录弹窗（全局挂载一次） -->
     <ClientLoginDialog />
+    <!-- 悬浮 AI 助手（全门户可用，可拖动） -->
+    <PortalAiAssistant />
   </div>
 </template>
 
@@ -73,6 +75,7 @@ import { ArrowDown, User } from "@element-plus/icons-vue";
 import { useClientAuth } from "@/composables/useClientAuth";
 import { loadPortalMenus, type PortalMenuItem } from "@/utils/portalMenu";
 import ClientLoginDialog from "@/components/ClientLoginDialog.vue";
+import PortalAiAssistant from "@/components/PortalAiAssistant.vue";
 
 const router = useRouter();
 const route = useRoute();

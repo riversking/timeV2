@@ -27,7 +27,7 @@
                 class="sb-logo"
                 @error="onImgError"
               />
-              <div class="sb-tname">{{ game.awayTeam }}</div>
+              <div class="sb-tname clickable" @click="openTeamByKey(game.awayTeam)">{{ game.awayTeam }}</div>
               <div v-if="showScore" class="sb-score" :class="{ win: awayWin }">{{ awayTotal }}</div>
             </div>
             <div class="sb-center">
@@ -40,7 +40,7 @@
                 class="sb-logo"
                 @error="onImgError"
               />
-              <div class="sb-tname">{{ game.homeTeam }}</div>
+              <div class="sb-tname clickable" @click="openTeamByKey(game.homeTeam)">{{ game.homeTeam }}</div>
               <div v-if="showScore" class="sb-score" :class="{ win: homeWin }">{{ homeTotal }}</div>
             </div>
           </div>
@@ -60,12 +60,12 @@
               </thead>
               <tbody>
                 <tr>
-                  <td class="col-team">{{ game.awayTeam }}</td>
+                  <td class="col-team clickable" @click="openTeamByKey(game.awayTeam)">{{ game.awayTeam }}</td>
                   <td v-for="p in periods" :key="p.period">{{ p.awayScore ?? 0 }}</td>
                   <td class="col-total">{{ awayTotal }}</td>
                 </tr>
                 <tr>
-                  <td class="col-team">{{ game.homeTeam }}</td>
+                  <td class="col-team clickable" @click="openTeamByKey(game.homeTeam)">{{ game.homeTeam }}</td>
                   <td v-for="p in periods" :key="p.period">{{ p.homeScore ?? 0 }}</td>
                   <td class="col-total">{{ homeTotal }}</td>
                 </tr>
@@ -77,7 +77,7 @@
         <!-- 球员数据：客队、主队两张表 -->
         <section v-for="box in boxes" :key="box.team" class="card">
           <h3 class="card-title">
-            {{ box.team }} 球员数据
+            <span class="clickable" @click="openTeamByKey(box.team)">{{ box.team }}</span> 球员数据
             <span class="card-sub">{{ box.players.length }} 人</span>
           </h3>
           <div class="tbl-scroll">
@@ -209,6 +209,7 @@ import { ArrowLeft } from "@element-plus/icons-vue";
 import { getGameDetail } from "@/api/portal";
 import { useScoreStream } from "@/composables/useScoreStream";
 import { useTeams } from "@/composables/useTeams";
+import { usePortalDetail } from "@/composables/usePortalDetail";
 
 const route = useRoute();
 const router = useRouter();
@@ -344,19 +345,27 @@ const load = async (showLoading = true) => {
 
 /* 球队 logo（库内 key → NBA 官方 CDN） */
 const teamLogoMap = ref<Record<string, string>>({});
+const teamIdMap = ref<Record<string, number>>({});
 const { loadTeams } = useTeams();
+const { openTeam } = usePortalDetail();
+const openTeamByKey = (key: string) => openTeam(teamIdMap.value[key]);
 const teamLogo = (key: string) => teamLogoMap.value[key] || "";
 
 const fetchTeams = async () => {
   try {
     const list = await loadTeams();
     const map: Record<string, string> = {};
+    const ids: Record<string, number> = {};
     for (const t of list) {
       if (t.key && t.nbaDotComTeamId) {
         map[t.key] = `https://cdn.nba.com/logos/nba/${t.nbaDotComTeamId}/global/L/logo.svg`;
       }
+      if (t.key && t.teamId) {
+        ids[t.key] = t.teamId;
+      }
     }
     teamLogoMap.value = map;
+    teamIdMap.value = ids;
   } catch (error) {
     console.error("加载球队信息失败:", error);
   }
@@ -413,6 +422,14 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.clickable {
+  cursor: pointer;
+}
+
+.clickable:hover {
+  color: #fb923c;
+}
+
 .game-detail {
   max-width: 980px;
   margin: 0 auto;

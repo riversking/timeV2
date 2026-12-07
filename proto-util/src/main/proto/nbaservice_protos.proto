@@ -441,6 +441,42 @@ message GetEspnTransactionTeamsRes {
     repeated EspnTransactionTeam teams = 1;
 }
 
+//ESPN BPI（篮球实力指数）：bpi / projections / playoffs 三个维度
+message GetBpiReq {
+    // 为空返回三个维度；bpi/projections/playoffs 可单独过滤
+    string view = 1;
+}
+message BpiColumn {
+    string name = 1;
+    string label = 2;
+    string displayName = 3;
+    string description = 4;
+}
+message BpiCategory {
+    string name = 1;
+    string displayName = 2;
+    repeated BpiColumn columns = 3;
+}
+message BpiCategoryValues {
+    string category = 1;
+    repeated string totals = 2;
+    repeated string ranks = 3;
+}
+message BpiTeamRow {
+    string teamId = 1;
+    string abbreviation = 2;
+    string displayName = 3;
+    string shortDisplayName = 4;
+    string logo = 5;
+    repeated BpiCategoryValues categoryValues = 6;
+}
+message GetBpiRes {
+    string season = 1;
+    string lastUpdated = 2;
+    repeated BpiCategory categories = 3;
+    repeated BpiTeamRow teams = 4;
+}
+
 //球员详情查询请求
 message GetPlayerDetailReq {
     int64 playerId = 1;

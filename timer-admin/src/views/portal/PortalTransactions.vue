@@ -48,7 +48,7 @@
           />
           <div v-else class="tx-logo placeholder">🏀</div>
           <div class="tx-team-meta">
-            <b>{{ tx.teamName || tx.teamAbbr || "NBA" }}</b>
+            <b class="team-link" @click.stop="openTeamByKey(tx.teamAbbr)">{{ tx.teamName || tx.teamAbbr || "NBA" }}</b>
             <span v-if="tx.teamAbbr">{{ tx.teamAbbr }}</span>
           </div>
         </div>
@@ -80,6 +80,15 @@
 import { onMounted, ref } from "vue";
 import { ElMessage } from "element-plus";
 import { getEspnTransactionTeams, getEspnTransactions } from "@/api/portal";
+import { useTeams } from "@/composables/useTeams";
+import { usePortalDetail } from "@/composables/usePortalDetail";
+
+const { teams, loadTeams: loadSharedTeams } = useTeams();
+const { openTeam } = usePortalDetail();
+const openTeamByKey = (key?: string) => {
+  const team = teams.value.find((t: any) => t.key === key);
+  openTeam(team?.teamId);
+};
 
 const PAGE_SIZE = 15;
 
@@ -135,11 +144,20 @@ const onImgError = (e: Event) => {
 
 onMounted(() => {
   loadTeams();
+  loadSharedTeams();
   load(1);
 });
 </script>
 
 <style scoped>
+.team-link {
+  cursor: pointer;
+}
+
+.team-link:hover {
+  color: #fb923c;
+}
+
 .page-header {
   display: flex;
   align-items: flex-end;

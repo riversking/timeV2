@@ -70,6 +70,8 @@ declare module 'vue' {
     GameHighlightsDialog: typeof import('./components/GameHighlightsDialog.vue')['default']
     Login: typeof import('./components/Login.vue')['default']
     NewsDetailDialog: typeof import('./components/NewsDetailDialog.vue')['default']
+    PortalAiAssistant: typeof import('./components/PortalAiAssistant.vue')['default']
+    PortalPlayerDialog: typeof import('./components/portal/PortalPlayerDialog.vue')['default']
     ProcessDesigner: typeof import('./components/process-designer/ProcessDesigner.vue')['default']
     ProcessNode: typeof import('./components/process-designer/ProcessNode.vue')['default']
     PropertyPanel: typeof import('./components/process-designer/PropertyPanel.vue')['default']

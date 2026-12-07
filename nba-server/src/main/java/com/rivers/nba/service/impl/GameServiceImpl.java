@@ -200,6 +200,9 @@ public class GameServiceImpl implements IGameService {
         List<Game> parsed = Optional.ofNullable(result)
                 .map(i -> JsonUtils.readList(i, Game.class))
                 .orElse(List.of());
+        if (parsed.isEmpty() && StringUtils.length(result) > 2) {
+            log.warn("比赛数据解析为空，请检查字段映射: length={}", StringUtils.length(result));
+        }
         return parsed.stream()
                 .map(g -> {
                     Game game = new Game();

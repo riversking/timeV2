@@ -164,6 +164,15 @@ export async function getEspnTransactionTeams() {
 }
 
 /**
+ * ESPN BPI：bpi / projections / playoffs 三个维度
+ */
+export async function getBpi() {
+  return clientHttp
+    .post(`${API_PREFIX}/bpi/getBpi`, {})
+    .then((res) => res.data);
+}
+
+/**
  * 球员详情（需登录）
  */
 export async function getPlayerDetail(data: any) {

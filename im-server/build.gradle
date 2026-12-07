@@ -1,6 +1,6 @@
 plugins {
 	id 'java'
-	id 'org.springframework.boot' version '4.1.1'
+	id 'org.springframework.boot' version '4.2.0'
 	id 'io.spring.dependency-management' version '1.1.7'
 }
 
@@ -24,13 +24,14 @@ repositories {
 
 
 ext {
-	set('springCloudVersion', "2025.1.3")
+	set('springCloudVersion', "2026.0.0")
 }
 
 
 dependencies {
 	implementation 'org.springframework.cloud:spring-cloud-starter-bus-amqp'
-	implementation ('io.github.riversking:rivers-core:1.0.41')
+	implementation 'org.springframework.boot:spring-boot-starter-rabbitmq'
+	implementation ('io.github.riversking:rivers-core:1.0.43')
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
 	implementation 'org.springframework.boot:spring-boot-starter-data-r2dbc'
 	implementation 'org.springframework.boot:spring-boot-starter-data-redis-reactive'
@@ -52,6 +53,10 @@ configurations {
 	implementation.exclude module: 'mybatis-plus-jsqlparser'
 }
 
+
+tasks.named('jar') {
+    enabled = false
+}
 
 dependencyManagement {
 	imports {

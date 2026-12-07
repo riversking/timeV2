@@ -1,10 +1,9 @@
 package com.rivers.moment.repository;
 
 import com.rivers.moment.entity.Moment;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.time.LocalDateTime;
@@ -17,28 +16,7 @@ import java.time.LocalDateTime;
  * @author rivers
  * @since 2026-10-17
  */
-public interface MomentRepository extends ReactiveCrudRepository<Moment, Long> {
-
-    /**
-     * 动态分页（userId 为空取全部，否则仅该用户；teamId=0 仅主动态，>0 仅该球队社区文章；
-     * 两类内容严格隔离；按发布时间倒序）
-     */
-    @Query("""
-            SELECT * FROM moment WHERE is_deleted = 0
-            AND (status = 'PUBLISHED' OR (user_id = :viewerId AND :viewerId <> ''))
-            AND (:userId = '' OR user_id = :userId)
-            AND team_id = :teamId
-            ORDER BY id DESC LIMIT :limit OFFSET :offset
-            """)
-    Flux<Moment> pageByFilter(String userId, String viewerId, int teamId, int limit, long offset);
-
-    @Query("""
-            SELECT COUNT(*) FROM moment WHERE is_deleted = 0
-            AND (status = 'PUBLISHED' OR (user_id = :viewerId AND :viewerId <> ''))
-            AND (:userId = '' OR user_id = :userId)
-            AND team_id = :teamId
-            """)
-    Mono<Long> countByFilter(String userId, String viewerId, int teamId);
+public interface MomentRepository extends R2dbcPlusRepository<Moment> {
 
     @Query("""
             SELECT * FROM moment

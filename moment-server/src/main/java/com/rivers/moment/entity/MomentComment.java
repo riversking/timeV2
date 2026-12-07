@@ -1,5 +1,6 @@
 package com.rivers.moment.entity;
 
+import com.rivers.r2dbc.plus.annotation.LogicalDelete;
 import lombok.Data;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.relational.core.mapping.Table;
@@ -87,6 +88,7 @@ public class MomentComment implements Serializable {
     /**
      * 是否删除0.否1.是
      */
+    @LogicalDelete
     private Integer isDeleted;
 
 }

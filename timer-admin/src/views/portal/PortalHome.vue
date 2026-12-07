@@ -39,9 +39,9 @@
               <span v-if="g.channel" class="recent-channel">{{ g.channel }}</span>
             </div>
             <div class="recent-match">
-              <span class="team away">{{ g.awayTeam }}</span>
+              <span class="team away team-link" @click.stop="openTeamByKey(g.awayTeam)">{{ g.awayTeam }}</span>
               <span class="at">@</span>
-              <span class="team home">{{ g.homeTeam }}</span>
+              <span class="team home team-link" @click.stop="openTeamByKey(g.homeTeam)">{{ g.homeTeam }}</span>
             </div>
             <div class="recent-bottom">
               <template v-if="hasScore(g)">
@@ -126,7 +126,7 @@
           </div>
           <div class="player-name">{{ p.firstName }} {{ p.lastName }}</div>
           <div class="player-meta">
-            <span class="team-tag">{{ p.team }}</span>
+            <span class="team-tag team-link" @click.stop="openTeamByKey(p.team)">{{ p.team }}</span>
             <span>#{{ p.jersey }} · {{ p.position }}</span>
           </div>
         </div>
@@ -139,7 +139,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted, onBeforeUnmount } from "vue";
+import { computed, ref, watch, onMounted, onBeforeUnmount } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { getPlayerPage, getGamePage, getNews, getRecentGames } from "@/api/portal";
@@ -173,7 +173,16 @@ const openDetail = (n: any) => {
 
 const playerTotal = ref(0);
 const teamTotal = ref(0);
-const { loadTeams: loadSharedTeams } = useTeams();
+const { teams, loadTeams: loadSharedTeams } = useTeams();
+const teamIdMap = computed(() =>
+  Object.fromEntries(teams.value.filter((t: any) => t.key).map((t: any) => [t.key, t.teamId])),
+);
+const openTeamByKey = (key: string) => {
+  const teamId = teamIdMap.value[key];
+  if (teamId) {
+    router.push({ name: "PortalTeamDetail", params: { teamId: String(teamId) } });
+  }
+};
 const gameTotal = ref(0);
 
 const loadPlayers = async () => {
@@ -319,6 +328,15 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.team-link {
+  cursor: pointer;
+}
+
+.team-link:hover {
+  color: #fb923c;
+  text-decoration: underline;
+}
+
 /* Hero */
 .hero {
   border-radius: 16px;

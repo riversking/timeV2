@@ -97,7 +97,7 @@
                     loading="lazy"
                     @error="onImgError"
                   />
-                  <span class="score-team-name">{{ g.awayTeam }}</span>
+                  <span class="score-team-name team-link" @click.stop="openTeamByKey(g.awayTeam)">{{ g.awayTeam }}</span>
                   <span v-if="recordText(g, 'away')" class="score-team-record">
                     {{ recordText(g, "away") }}
                   </span>
@@ -120,7 +120,7 @@
                     loading="lazy"
                     @error="onImgError"
                   />
-                  <span class="score-team-name">{{ g.homeTeam }}</span>
+                  <span class="score-team-name team-link" @click.stop="openTeamByKey(g.homeTeam)">{{ g.homeTeam }}</span>
                   <span v-if="recordText(g, 'home')" class="score-team-record">
                     {{ recordText(g, "home") }}
                   </span>
@@ -178,7 +178,8 @@
                 <div
                   v-for="p in topPlayers(g)"
                   :key="`${g.gameId}-${p.side}`"
-                  class="perf-row"
+                  class="perf-row clickable"
+                  @click.stop="openPlayer(p.playerId)"
                 >
                   <img
                     v-if="playerHeadshot(p)"
@@ -256,7 +257,7 @@
                 <div class="score-team" :class="{ winner: isWinner(g, 'away') }">
                   <div class="score-team-info">
                     <div class="score-team-main">
-                      <span class="score-team-name">{{ g.awayTeam }}</span>
+                      <span class="score-team-name team-link" @click.stop="openTeamByKey(g.awayTeam)">{{ g.awayTeam }}</span>
                       <span class="score-tail">
                         <span v-if="periodsOf(g).length" class="score-quarters">
                           <span v-for="q in periodsOf(g)" :key="`ca-${q.period}`">
@@ -274,7 +275,7 @@
                 <div class="score-team" :class="{ winner: isWinner(g, 'home') }">
                   <div class="score-team-info">
                     <div class="score-team-main">
-                      <span class="score-team-name">{{ g.homeTeam }}</span>
+                      <span class="score-team-name team-link" @click.stop="openTeamByKey(g.homeTeam)">{{ g.homeTeam }}</span>
                       <span class="score-tail">
                         <span v-if="periodsOf(g).length" class="score-quarters">
                           <span v-for="q in periodsOf(g)" :key="`ch-${q.period}`">
@@ -369,6 +370,7 @@
       </div>
     </template>
   <GameHighlightsDialog ref="highlightsRef" @open-detail="openGame" />
+  <PortalPlayerDialog v-model="playerVisible" :player-id="activePlayerId" />
   </div>
 </template>
 
@@ -377,11 +379,14 @@ import { ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
 import { useRouter } from "vue-router";
 import { VideoPlay } from "@element-plus/icons-vue";
 import GameHighlightsDialog from "@/components/GameHighlightsDialog.vue";
+import PortalPlayerDialog from "@/components/portal/PortalPlayerDialog.vue";
+import { usePortalDetail } from "@/composables/usePortalDetail";
 import { getGamePage, getGameCalendar, getGameDetail } from "@/api/portal";
 import { useScoreStream } from "@/composables/useScoreStream";
 import { useTeams } from "@/composables/useTeams";
 
 const router = useRouter();
+const { playerVisible, activePlayerId, openPlayer, openTeam } = usePortalDetail();
 
 const highlightsRef = ref<InstanceType<typeof GameHighlightsDialog> | null>(null);
 
@@ -509,6 +514,10 @@ const bottomRef = ref<HTMLElement | null>(null);
 
 const selectedTeamId = ref<number | null>(null);
 const { teams, loadTeams } = useTeams();
+const teamIdMap = computed(() =>
+  Object.fromEntries(teams.value.filter((t: any) => t.key).map((t: any) => [t.key, t.teamId])),
+);
+const openTeamByKey = (key: string) => openTeam(teamIdMap.value[key]);
 const teamLogoMap = ref<Record<string, string>>({});
 
 const teamLogo = (key: string) => teamLogoMap.value[key] || "";
@@ -1122,6 +1131,18 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.team-link {
+  cursor: pointer;
+}
+
+.team-link:hover {
+  text-decoration: underline;
+}
+
+.perf-row.clickable {
+  cursor: pointer;
+}
+
 .page-header {
   display: flex;
   align-items: flex-end;

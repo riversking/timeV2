@@ -15,6 +15,8 @@ import com.rivers.moment.repository.MomentLikeRepository;
 import com.rivers.moment.repository.MomentRepository;
 import com.rivers.moment.repository.MomentShareRepository;
 import com.rivers.moment.service.IMomentService;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
+import com.rivers.r2dbc.plus.support.PageResult;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
@@ -124,15 +126,13 @@ public class MomentServiceImpl implements IMomentService {
         if (teamId < 0) {
             return Mono.just(ResultVO.fail("球队社区ID不正确"));
         }
+        int currentPage = Math.max(req.getCurrentPage(), 1);
         int pageSize = resolvePageSize(req.getPageSize());
-        long offset = (long) (Math.max(req.getCurrentPage(), 1) - 1) * pageSize;
         String userId = StringUtils.trimToEmpty(req.getUserId());
         // 身份必须取网关注入的 loginUser：viewerId 由客户端提供，不能用于可见性判定
         String viewerId = loginUserId(req.getLoginUser());
-        return momentRepository.countByFilter(userId, viewerId, teamId)
-                .flatMap(total -> momentRepository.pageByFilter(userId, viewerId, teamId, pageSize, offset)
-                        .collectList()
-                        .flatMap(moments -> buildPage(total, moments, viewerId)))
+        return momentRepository.selectPage(buildListQuery(userId, viewerId, teamId), currentPage, pageSize)
+                .flatMap(result -> buildPage(result.total(), result.records(), viewerId))
                 .map(ResultVO::ok)
                 .onErrorResume(e -> {
                     log.error("获取动态列表失败:", e);
@@ -194,20 +194,23 @@ public class MomentServiceImpl implements IMomentService {
         if (momentId <= 0) {
             return Mono.just(ResultVO.fail("动态ID不能为空"));
         }
+        int currentPage = Math.max(req.getCurrentPage(), 1);
         int pageSize = resolvePageSize(req.getPageSize());
-        long offset = (long) (Math.max(req.getCurrentPage(), 1) - 1) * pageSize;
-        return Mono.zip(
-                        momentCommentRepository.countByMomentIdAndIsDeleted(momentId, 0),
-                        momentCommentRepository.countByMomentIdAndParentIdAndIsDeleted(momentId, 0L, 0))
-                .flatMap(counts -> momentCommentRepository.pageTopLevelByMomentId(momentId, pageSize, offset)
-                        .collectList()
-                        .flatMap(parents -> momentCommentRepository.findAllRepliesByMomentId(momentId)
-                                .collectMultimap(MomentComment::getParentId)
-                                .map(repliesByParent -> ResultVO.ok(GetCommentPageRes.newBuilder()
-                                        .setTotal(counts.getT1())
-                                        .setTopLevelTotal(counts.getT2())
-                                        .addAllComments(toCommentInfos(parents, repliesByParent))
-                                        .build()))))
+        Mono<PageResult<MomentComment>> parentsPage =
+                momentCommentRepository.selectPage(buildTopLevelCommentQuery(momentId), currentPage, pageSize);
+        Mono<Long> totalMono = momentCommentRepository.selectCount(
+                LambdaQuery.of(MomentComment.class).eq(MomentComment::getMomentId, momentId));
+        return parentsPage.zipWith(totalMono)
+                .flatMap(pair -> {
+                    PageResult<MomentComment> parents = pair.getT1();
+                    return momentCommentRepository.findAllRepliesByMomentId(momentId)
+                            .collectMultimap(MomentComment::getParentId)
+                            .map(repliesByParent -> ResultVO.ok(GetCommentPageRes.newBuilder()
+                                    .setTotal(pair.getT2())
+                                    .setTopLevelTotal(parents.total())
+                                    .addAllComments(toCommentInfos(parents.records(), repliesByParent))
+                                    .build()));
+                })
                 .onErrorResume(e -> {
                     log.error("获取评论列表失败: momentId={}, {}", momentId, e.getMessage());
                     return Mono.just(ResultVO.fail("获取评论列表失败"));
@@ -270,7 +273,7 @@ public class MomentServiceImpl implements IMomentService {
                         .thenReturn(saved));
         return txOperator.transactional(action)
                 .flatMap(saved -> momentCommentRepository
-                        .countByMomentIdAndIsDeleted(momentId, 0)
+                        .selectCount(LambdaQuery.of(MomentComment.class).eq(MomentComment::getMomentId, momentId))
                         .map(count -> ResultVO.ok(AddCommentRes.newBuilder()
                                 .setComment(toCommentInfo(saved))
                                 .setCommentCount(Math.toIntExact(count))
@@ -504,5 +507,28 @@ public class MomentServiceImpl implements IMomentService {
             return DEFAULT_PAGE_SIZE;
         }
         return Math.min(pageSize, MAX_PAGE_SIZE);
+    }
+
+    static LambdaQuery<MomentComment> buildTopLevelCommentQuery(long momentId) {
+        return LambdaQuery.of(MomentComment.class)
+                .eq(MomentComment::getMomentId, momentId)
+                .eq(MomentComment::getParentId, 0L)
+                .orderByDesc(MomentComment::getId);
+    }
+
+    /**
+     * 列表可见性：已发布 + 本人未过审动态；userId 为空表示不限作者。
+     */
+    static LambdaQuery<Moment> buildListQuery(String userId, String viewerId, int teamId) {
+        LambdaQuery<Moment> query = LambdaQuery.of(Moment.class)
+                .eq(Moment::getTeamId, teamId)
+                .eqIfPresent(Moment::getUserId, userId);
+        if (StringUtils.isNotBlank(viewerId)) {
+            query.and(nested -> nested.eq(Moment::getStatus, STATUS_PUBLISHED)
+                    .or(own -> own.eq(Moment::getUserId, viewerId)));
+        } else {
+            query.eq(Moment::getStatus, STATUS_PUBLISHED);
+        }
+        return query.orderByDesc(Moment::getId);
     }
 }

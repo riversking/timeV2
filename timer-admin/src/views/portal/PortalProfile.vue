@@ -97,7 +97,7 @@
               <span class="m-act">❤ {{ m.likeCount }}</span>
               <span class="m-act">💬 {{ m.commentCount }}</span>
               <span class="m-act">↗ {{ m.shareCount }}</span>
-              <span v-if="teamName(m.teamId)" class="m-team">{{ teamName(m.teamId) }}</span>
+              <span v-if="teamName(m.teamId)" class="m-team team-link" @click.stop="openTeam(m.teamId)">{{ teamName(m.teamId) }}</span>
             </div>
           </article>
 
@@ -128,8 +128,9 @@
             <div
               v-for="t in myTeams"
               :key="t.teamId"
-              class="team-chip"
+              class="team-chip clickable"
               :style="{ borderColor: (t.primaryColor || '#fb923c') + '66' }"
+              @click="openTeam(t.teamId)"
             >
               <img
                 v-if="logoOf(t)"
@@ -340,8 +341,10 @@ import {
 } from "@/api/portal";
 import { useClientAuth } from "@/composables/useClientAuth";
 import { useTeams } from "@/composables/useTeams";
+import { usePortalDetail } from "@/composables/usePortalDetail";
 
 const router = useRouter();
+const { openTeam } = usePortalDetail();
 const { clientUsername, isClientLoggedIn, openLoginDialog } = useClientAuth();
 
 const loading = ref(false);
@@ -650,6 +653,11 @@ onMounted(load);
 </script>
 
 <style scoped>
+.clickable,
+.team-link {
+  cursor: pointer;
+}
+
 .profile-page {
   max-width: 1100px;
   margin: 0 auto;

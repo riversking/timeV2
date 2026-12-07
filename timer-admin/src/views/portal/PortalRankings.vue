@@ -62,8 +62,9 @@
         <div
           v-for="(t, idx) in teamRows"
           :key="t.teamId"
-          class="rank-row"
+          class="rank-row clickable"
           :class="{ 'top-three': idx < 3 }"
+          @click="openTeam(t.teamId)"
         >
           <div class="col-rank">
             <span class="rank-num" :class="rankClass(idx + 1)">{{ teamRank(t, idx) }}</span>
@@ -139,7 +140,7 @@
             <span class="board-hint">{{ scopeHint }}</span>
           </div>
 
-          <div v-if="featuredPlayer" class="featured-card">
+          <div v-if="featuredPlayer" class="featured-card clickable" @click="openPlayer(featuredPlayer.playerId)">
             <span class="featured-badge">NO.1</span>
             <div class="featured-photo">
               <img
@@ -185,7 +186,8 @@
             <div
               v-for="(p, idx) in restPlayers"
               :key="`${p.playerId}-${p.name}`"
-              class="rank-row"
+              class="rank-row clickable"
+              @click="openPlayer(p.playerId)"
             >
               <div class="col-rank">
                 <span class="rank-num" :class="rankClass(idx + 2)">{{ idx + 2 }}</span>
@@ -222,7 +224,7 @@
             <span class="board-hint">{{ teamScopeHint }}</span>
           </div>
 
-          <div v-if="featuredTeam" class="featured-card featured-team">
+          <div v-if="featuredTeam" class="featured-card featured-team clickable" @click="openTeamByKey(featuredTeam.team)">
             <span class="featured-badge">NO.1</span>
             <div class="featured-logo">
               <img
@@ -266,7 +268,7 @@
               <div class="col-num">{{ statLabel }}</div>
               <div class="col-num">{{ playerScope === "daily" ? "净胜" : "场次" }}</div>
             </div>
-            <div v-for="(t, idx) in restTeams" :key="t.team" class="rank-row">
+            <div v-for="(t, idx) in restTeams" :key="t.team" class="rank-row clickable" @click="openTeamByKey(t.team)">
               <div class="col-rank">
                 <span class="rank-num" :class="rankClass(idx + 2)">{{ idx + 2 }}</span>
               </div>
@@ -300,12 +302,15 @@
         </section>
       </div>
     </template>
+    <PortalPlayerDialog v-model="playerVisible" :player-id="activePlayerId" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
 import { ElMessage } from "element-plus";
+import PortalPlayerDialog from "@/components/portal/PortalPlayerDialog.vue";
+import { usePortalDetail } from "@/composables/usePortalDetail";
 import { getTeamStandings, getPlayerStatLeaders, getDailyLeaders } from "@/api/portal";
 import { useTeams } from "@/composables/useTeams";
 
@@ -471,6 +476,9 @@ const teamExtra = (row: any) =>
 const { loadTeams } = useTeams();
 const teamLogoMap = ref<Record<string, string>>({});
 const teamNameMap = ref<Record<string, string>>({});
+const teamIdMap = ref<Record<string, number>>({});
+const { playerVisible, activePlayerId, openPlayer, openTeam } = usePortalDetail();
+const openTeamByKey = (key: string) => openTeam(teamIdMap.value[key]);
 
 const seasonText = computed(() => {
   const s = standingsSeason.value;
@@ -625,6 +633,7 @@ const fetchTeams = async () => {
     const list = await loadTeams();
     const logos: Record<string, string> = {};
     const names: Record<string, string> = {};
+    const ids: Record<string, number> = {};
     for (const t of list) {
       if (!t.key) continue;
       if (t.nbaDotComTeamId) {
@@ -633,9 +642,13 @@ const fetchTeams = async () => {
       if (t.name) {
         names[t.key] = t.name;
       }
+      if (t.teamId) {
+        ids[t.key] = t.teamId;
+      }
     }
     teamLogoMap.value = logos;
     teamNameMap.value = names;
+    teamIdMap.value = ids;
   } catch (error) {
     console.error("加载球队队标失败:", error);
   }
@@ -653,6 +666,10 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.clickable {
+  cursor: pointer;
+}
+
 .page-header {
   display: flex;
   align-items: flex-end;

@@ -143,7 +143,12 @@
             <span class="block-sub">{{ roster.length }} 人</span>
           </div>
           <div v-if="roster.length" class="roster-grid">
-            <div v-for="p in roster" :key="p.playerId || p.id" class="player-card">
+            <div
+              v-for="p in roster"
+              :key="p.playerId || p.id"
+              class="player-card clickable"
+              @click="openPlayer(p.playerId || p.id)"
+            >
               <div class="player-photo">
                 <img v-if="p.photoUrl" :src="p.photoUrl" alt="" loading="lazy" @error="onImgError" />
                 <span v-else class="player-initial">{{ (p.lastName || p.firstName || "?").charAt(0) }}</span>
@@ -248,7 +253,7 @@
             </div>
 
             <div v-if="champion" class="leader-panel">
-              <div class="leader-champion">
+              <div class="leader-champion clickable" @click="openPlayer(champion.playerId)">
                 <span class="champion-crown">TOP 1</span>
                 <div class="champion-avatar">
                   <span class="leader-initial">{{ (champion.name || "?").charAt(0) }}</span>
@@ -272,7 +277,7 @@
               </div>
 
               <div class="leader-list">
-                <div v-for="p in challengers" :key="p.playerId" class="leader-row">
+                <div v-for="p in challengers" :key="p.playerId" class="leader-row clickable" @click="openPlayer(p.playerId)">
                   <span class="leader-rank">{{ p.rank }}</span>
                   <div class="leader-avatar">
                     <span class="leader-initial">{{ (p.name || "?").charAt(0) }}</span>
@@ -300,6 +305,7 @@
     </template>
 
     <el-empty v-else-if="!loading" description="球队不存在" :image-size="80" />
+    <PortalPlayerDialog v-model="playerVisible" :player-id="activePlayerId" />
   </div>
 </template>
 
@@ -307,6 +313,8 @@
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
+import PortalPlayerDialog from "@/components/portal/PortalPlayerDialog.vue";
+import { usePortalDetail } from "@/composables/usePortalDetail";
 import { ArrowLeft } from "@element-plus/icons-vue";
 import {
   getGamePage,
@@ -323,6 +331,7 @@ import { useTeams } from "@/composables/useTeams";
 
 const route = useRoute();
 const router = useRouter();
+const { playerVisible, activePlayerId, openPlayer } = usePortalDetail();
 const { isClientLoggedIn, openLoginDialog } = useClientAuth();
 
 const teamId = Number(route.params.teamId);
@@ -1023,6 +1032,7 @@ onMounted(load);
 
 .player-card {
   border-radius: 12px;
+  cursor: pointer;
   background: rgba(15, 23, 42, 0.55);
   border: 1px solid rgba(255, 255, 255, 0.06);
   padding: 14px 12px;
@@ -1300,6 +1310,7 @@ onMounted(load);
 
 .leader-champion {
   position: relative;
+  cursor: pointer;
   overflow: hidden;
   border-radius: 14px;
   padding: 18px;
@@ -1394,6 +1405,7 @@ onMounted(load);
 
 .leader-row {
   display: flex;
+  cursor: pointer;
   align-items: center;
   gap: 8px;
   padding: 6px 0;

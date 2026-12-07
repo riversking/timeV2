@@ -1,0 +1,57 @@
+server:
+  port: 8012
+
+spring:
+  application:
+    name: ai-server
+  config:
+    import: optional:nacos:ai-server.yml
+  cloud:
+    nacos:
+      config:
+        server-addr: ${NACOS_SERVER:127.0.0.1:8848}
+        group: ${NACOS_GROUP:DEFAULT_GROUP}
+        file-extension: yml
+      discovery:
+        server-addr: ${NACOS_SERVER:127.0.0.1:8848}
+        group: ${NACOS_GROUP:DEFAULT_GROUP}
+        register-enabled: ${NACOS_REGISTER:true}
+  r2dbc:
+    url: ${DB_URL:r2dbc:mysql://127.0.0.1:3306/timer_ai?sslMode=DISABLED&serverZoneId=Asia/Shanghai}
+    username: ${DB_USERNAME:timev2}
+    password: ${DB_PASSWORD:}
+    pool:
+      enabled: true
+      initial-size: 2
+      max-size: 10
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+  ai:
+    openai:
+      base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
+      api-key: ${DASHSCOPE_API_KEY:}
+      chat:
+        options:
+          model: ${AI_MODEL:qwen-flash}
+          temperature: 0.3
+          max-tokens: 1024
+
+rivers:
+  flyway:
+    enabled: true
+  gateway:
+    secret: ${RIVERS_GATEWAY_SECRET:}
+
+ai:
+  rate:
+    per-minute: ${AI_RATE_PER_MINUTE:10}
+    per-day: ${AI_RATE_PER_DAY:200}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

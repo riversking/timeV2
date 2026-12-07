@@ -38,6 +38,11 @@ const router = createRouter({
           name: "PortalTransactions",
           component: () => import("@/views/portal/PortalTransactions.vue"),
         },
+        {
+          path: "bpi",
+          name: "PortalBpi",
+          component: () => import("@/views/portal/PortalBpi.vue"),
+        },
       ],
     },
     {
