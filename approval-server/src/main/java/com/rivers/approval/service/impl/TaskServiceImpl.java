@@ -13,6 +13,7 @@ import com.rivers.approval.service.ITaskService;
 import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.proto.*;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.reactive.TransactionalOperator;
@@ -20,10 +21,13 @@ import reactor.core.publisher.Mono;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import com.rivers.approval.event.TaskIdentity;
+import com.rivers.approval.event.TaskOutcome;
+import com.rivers.core.proto.ProtoBeanMapper;
+import com.rivers.core.proto.ProtoCopyOptions;
 
 /**
  * 任务服务实现。
@@ -48,6 +52,7 @@ import java.util.UUID;
  */
 @Service
 @Slf4j
+@RequiredArgsConstructor
 public class TaskServiceImpl implements ITaskService {
 
     private static final String CLAIM = "CLAIM";
@@ -60,7 +65,6 @@ public class TaskServiceImpl implements ITaskService {
     private static final String CANCELLED = "CANCELLED";
     private static final String TRANSFERRED = "TRANSFERRED";
     private static final String NO_TASK = "任务不存在";
-    private static final String YYYY_MM_DD_HH_MM_SS = "yyyy-MM-dd HH:mm:ss";
 
     private final FlowTaskRepository taskRepo;
     private final FlowTaskDoneRepository taskDoneRepo;
@@ -68,18 +72,6 @@ public class TaskServiceImpl implements ITaskService {
     private final FlowEventBus eventBus;
     private final TransactionalOperator txOperator;
     private final NextNodeProbe nextNodeProbe;
-
-    public TaskServiceImpl(FlowTaskRepository taskRepo, FlowTaskDoneRepository taskDoneRepo,
-                           FlowTrackRepository trackRepo,
-                           FlowEventBus eventBus, TransactionalOperator txOperator,
-                           NextNodeProbe nextNodeProbe) {
-        this.taskRepo = taskRepo;
-        this.taskDoneRepo = taskDoneRepo;
-        this.trackRepo = trackRepo;
-        this.eventBus = eventBus;
-        this.txOperator = txOperator;
-        this.nextNodeProbe = nextNodeProbe;
-    }
 
     // ==================== 查询 ====================
 
@@ -290,7 +282,7 @@ public class TaskServiceImpl implements ITaskService {
                 .then(taskRepo.countActiveByNodeInstanceId(task.getNodeInstanceId()))
                 .map(count -> {
                     boolean advance = count == 0;
-                    publishCompleted(task, result, comment, userId, advance);
+                    publishCompleted(new TaskCompletion(task, result, comment, userId, advance));
                     return ResultVO.<FlowTaskRes>ok();
                 })
                 .switchIfEmpty(Mono.just(ResultVO.fail("任务完成失败")));
@@ -320,15 +312,21 @@ public class TaskServiceImpl implements ITaskService {
         };
     }
 
-    private void publishCompleted(FlowTask task, String result, String comment,
+    private record TaskCompletion(FlowTask task, String result, String comment,
                                   String userId, boolean advance) {
-        var meta = FlowEventMetadata.of(task.getInstanceId(), "", "TASK_COMPLETED")
-                .withOperator(userId, userId);
-        eventBus.publish(TaskCompletedEvent.of(
+    }
 
-                meta, task.getId(), task.getTaskNo(), task.getNodeInstanceId(),
-                task.getTaskName(), result, comment, userId, advance));
-        if (!advance) {
+    private void publishCompleted(TaskCompletion completion) {
+        var task = completion.task();
+        var meta = FlowEventMetadata.of(task.getInstanceId(), "", "TASK_COMPLETED")
+                .withOperator(completion.userId(), completion.userId());
+        eventBus.publish(TaskCompletedEvent.of(
+                meta,
+                new TaskIdentity(task.getId(), task.getTaskNo(), task.getNodeInstanceId(),
+                        task.getTaskName()),
+                new TaskOutcome(completion.result(), completion.comment(),
+                        completion.userId(), completion.advance())));
+        if (!completion.advance()) {
             log.info("[TaskServiceImpl] 节点办理未集齐，暂不推进 taskNo={}", task.getTaskNo());
         }
     }
@@ -461,29 +459,9 @@ public class TaskServiceImpl implements ITaskService {
      * 在待办视角下恒为空，完整信息见已办表。
      */
     private FlowTaskRes toTaskRes(FlowTask i) {
-        return FlowTaskRes.newBuilder()
-                .setId(i.getId())
-                .setInstanceId(i.getInstanceId())
-                .setNodeInstanceId(i.getNodeInstanceId())
-                .setTaskNo(i.getTaskNo())
-                .setTaskName(i.getTaskName())
-                .setStatus(i.getStatus())
-                .setAssignee(i.getAssignee())
+        return ProtoBeanMapper.copy(i, FlowTaskRes.newBuilder(), ProtoCopyOptions.DATE_TIME)
                 .setCandidateUsers("[]")
                 .setClaimedBy(CLAIMED.equals(i.getStatus()) ? i.getAssignee() : "")
-                .setClaimedTime(formatTime(i.getClaimedTime()))
-                .setCompletedBy("")
-                .setCompletedTime("")
-                .setResult("")
-                .setComment("")
-                .setDueTime(formatTime(i.getDueTime()))
-                .setPriority(i.getPriority())
                 .build();
-    }
-
-    private String formatTime(java.time.LocalDateTime time) {
-        return Optional.ofNullable(time)
-                .map(t -> DateTimeFormatter.ofPattern(YYYY_MM_DD_HH_MM_SS).format(t))
-                .orElse("");
     }
 }

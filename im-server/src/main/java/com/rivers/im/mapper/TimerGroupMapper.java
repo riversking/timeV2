@@ -1,6 +1,7 @@
 package com.rivers.im.mapper;
 
 import com.rivers.im.entity.TimerGroup;
+import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.data.repository.reactive.ReactiveCrudRepository;
@@ -16,6 +17,7 @@ public interface TimerGroupMapper extends ReactiveCrudRepository<TimerGroup, Lon
             "WHERE id IN (:groupIds) AND is_deleted = 0")
     Flux<TimerGroup> selectByIds(@Param("groupIds") List<Long> groupIds);
 
+    @Modifying
     @Query("UPDATE timer_group SET " +
             "announcement = :announcement, " +
             "update_user = :userId " +

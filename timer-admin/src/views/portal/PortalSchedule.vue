@@ -1354,7 +1354,7 @@ onUnmounted(() => {
 
 .game-row {
   display: grid;
-  grid-template-columns: 380px 214px minmax(230px, 1fr);
+  grid-template-columns: minmax(380px, max-content) 214px minmax(230px, 1fr);
   gap: 10px 14px;
   align-items: center;
   background: rgba(30, 41, 59, 0.75);
@@ -1374,8 +1374,7 @@ onUnmounted(() => {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  width: 200px;
-  flex-shrink: 0;
+  flex: 1;
   min-width: 0;
 }
 
@@ -1398,8 +1397,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 9px;
-  width: 200px;
-  flex: 0 0 200px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -1551,6 +1549,7 @@ onUnmounted(() => {
 
 .score-head-labels {
   display: flex;
+  flex-shrink: 0;
   gap: 10px;
   font-size: 12px;
   font-weight: 600;
@@ -1620,6 +1619,7 @@ onUnmounted(() => {
 
 .score-quarters {
   display: flex;
+  flex-shrink: 0;
   gap: 10px;
   font-size: 12.5px;
   font-weight: 600;
@@ -1893,8 +1893,12 @@ onUnmounted(() => {
 }
 
 .day-item .score-team-name {
-  min-width: 34px;
+  flex: 1;
+  min-width: 0;
   font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .day-item .score-num {
@@ -1924,6 +1928,7 @@ onUnmounted(() => {
 }
 
 .day-item .score-quarters {
+  flex-shrink: 0;
   gap: 5px;
   font-size: 10.5px;
 }

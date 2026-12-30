@@ -98,8 +98,9 @@ public class AssigneeResolver {
             var slots = new ArrayList<Slot>();
             var pending = new LinkedHashSet<String>();
             var cursor = new LeaderCursor(leaderChain);
+            var resolveContext = new ResolveContext(initiator, variables, roleUsers);
             for (var token : tokens) {
-                var resolved = resolveToken(token.name(), cursor, initiator, variables, roleUsers);
+                var resolved = resolveToken(token.name(), cursor, resolveContext);
                 slots.add(new Slot(token, resolved));
                 if (resolved == null) {
                     pending.add(token.name());
@@ -112,16 +113,19 @@ public class AssigneeResolver {
         });
     }
 
+    private record ResolveContext(String initiator, Map<String, Object> variables,
+                                  Map<String, List<String>> roleUsers) {
+    }
+
     /**
      * 解析单个 token：返回 null 表示变量无匹配，待用户信息兜底确认。
      */
-    private List<String> resolveToken(String name, LeaderCursor cursor, String initiator,
-                                      Map<String, Object> variables,
-                                      Map<String, List<String>> roleUsers) {
+    private List<String> resolveToken(String name, LeaderCursor cursor, ResolveContext ctx) {
         if (name.startsWith(ROLE_PREFIX)) {
-            return roleUsers.getOrDefault(name, List.of());
+            return ctx.roleUsers().getOrDefault(name, List.of());
         }
         if (START_USER.equals(name)) {
+            var initiator = ctx.initiator();
             return initiator == null || initiator.isBlank() ? List.of() : List.of(initiator);
         }
         if (LEADER.equals(name)) {
@@ -130,7 +134,7 @@ public class AssigneeResolver {
         if (LEADER_MAX.equals(name)) {
             return cursor.restAll();
         }
-        var resolved = fromVariable(variables, name);
+        var resolved = fromVariable(ctx.variables(), name);
         // 变量无匹配 → 兜底通道：查询用户信息该名字是否为真实用户（存在用名字，否则保留字面）
         return resolved.isEmpty() ? null : resolved;
     }

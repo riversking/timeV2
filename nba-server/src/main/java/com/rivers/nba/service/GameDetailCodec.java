@@ -1,21 +1,8 @@
 package com.rivers.nba.service;
 
 import com.rivers.core.util.JsonUtils;
-import com.rivers.nba.GameDetail;
-import com.rivers.nba.GameInfo;
-import com.rivers.nba.HighlightVideo;
-import com.rivers.nba.PeriodScore;
-import com.rivers.nba.PlayerGameStatLine;
-import com.rivers.nba.PlayerShot;
-import com.rivers.nba.TeamBoxScore;
-import com.rivers.nba.TopPlayerInfo;
-import com.rivers.nba.client.EspnScoreboardClient.EspnGame;
-import com.rivers.nba.client.EspnScoreboardClient.EspnGameDetail;
-import com.rivers.nba.client.EspnScoreboardClient.EspnPlayerLine;
-import com.rivers.nba.client.EspnScoreboardClient.EspnShot;
-import com.rivers.nba.client.EspnScoreboardClient.EspnTeamBox;
-import com.rivers.nba.client.EspnScoreboardClient.EspnVideo;
-import lombok.extern.slf4j.Slf4j;
+import com.rivers.nba.*;
+import com.rivers.nba.client.EspnScoreboardClient.*;
 import org.apache.commons.lang3.StringUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
@@ -33,7 +20,6 @@ import java.util.stream.Collectors;
  * @author rivers
  * @since 2026-11-06
  */
-@Slf4j
 public final class GameDetailCodec {
 
     private static final String PERIODS = "periods";
@@ -81,14 +67,9 @@ public final class GameDetailCodec {
         if (StringUtils.isBlank(json)) {
             return new TopPlayers(null, null);
         }
-        try {
-            JsonNode root = JsonUtils.readTree(json);
-            return new TopPlayers(topPlayer(JsonUtils.child(root, AWAY_BOX)),
-                    topPlayer(JsonUtils.child(root, HOME_BOX)));
-        } catch (Exception e) {
-            log.warn("解析最佳球员失败: {}", e.getMessage());
-            return new TopPlayers(null, null);
-        }
+        JsonNode root = JsonUtils.readTree(json);
+        return new TopPlayers(topPlayer(JsonUtils.child(root, AWAY_BOX)),
+                topPlayer(JsonUtils.child(root, HOME_BOX)));
     }
 
     /**
@@ -98,13 +79,8 @@ public final class GameDetailCodec {
         if (StringUtils.isBlank(json)) {
             return List.of();
         }
-        try {
-            JsonNode periods = JsonUtils.array(JsonUtils.readTree(json), PERIODS);
-            return periods == null ? List.of() : parsePeriods(periods);
-        } catch (Exception e) {
-            log.warn("解析每节比分失败: {}", e.getMessage());
-            return List.of();
-        }
+        JsonNode periods = JsonUtils.array(JsonUtils.readTree(json), PERIODS);
+        return periods == null ? List.of() : parsePeriods(periods);
     }
 
     private static List<PeriodScore> parsePeriods(JsonNode periods) {
@@ -126,21 +102,16 @@ public final class GameDetailCodec {
         if (StringUtils.isBlank(json)) {
             return null;
         }
-        try {
-            JsonNode videos = JsonUtils.array(JsonUtils.readTree(json), VIDEOS);
-            if (videos == null) {
-                return null;
-            }
-            for (JsonNode video : videos) {
-                if (StringUtils.isNotBlank(JsonUtils.text(video, THUMBNAIL))) {
-                    return toHighlight(video);
-                }
-            }
-            return null;
-        } catch (Exception e) {
-            log.warn("解析高光视频失败: {}", e.getMessage());
+        JsonNode videos = JsonUtils.array(JsonUtils.readTree(json), VIDEOS);
+        if (videos == null) {
             return null;
         }
+        for (JsonNode video : videos) {
+            if (StringUtils.isNotBlank(JsonUtils.text(video, THUMBNAIL))) {
+                return toHighlight(video);
+            }
+        }
+        return null;
     }
 
     private static HighlightVideo toHighlight(JsonNode video) {
@@ -257,29 +228,24 @@ public final class GameDetailCodec {
         if (StringUtils.isBlank(json)) {
             return builder.build();
         }
-        try {
-            JsonNode root = JsonUtils.readTree(json);
-            JsonNode periods = JsonUtils.array(root, PERIODS);
-            if (periods != null) {
-                builder.addAllPeriods(parsePeriods(periods));
+        JsonNode root = JsonUtils.readTree(json);
+        JsonNode periods = JsonUtils.array(root, PERIODS);
+        if (periods != null) {
+            builder.addAllPeriods(parsePeriods(periods));
+        }
+        JsonNode awayBox = JsonUtils.child(root, AWAY_BOX);
+        if (awayBox != null) {
+            builder.setAwayBox(toBoxScore(awayBox));
+        }
+        JsonNode homeBox = JsonUtils.child(root, HOME_BOX);
+        if (homeBox != null) {
+            builder.setHomeBox(toBoxScore(homeBox));
+        }
+        JsonNode videos = JsonUtils.array(root, VIDEOS);
+        if (videos != null) {
+            for (JsonNode video : videos) {
+                builder.addVideos(toHighlight(video));
             }
-            JsonNode awayBox = JsonUtils.child(root, AWAY_BOX);
-            if (awayBox != null) {
-                builder.setAwayBox(toBoxScore(awayBox));
-            }
-            JsonNode homeBox = JsonUtils.child(root, HOME_BOX);
-            if (homeBox != null) {
-                builder.setHomeBox(toBoxScore(homeBox));
-            }
-            JsonNode videos = JsonUtils.array(root, VIDEOS);
-            if (videos != null) {
-                for (JsonNode video : videos) {
-                    builder.addVideos(toHighlight(video));
-                }
-            }
-        } catch (Exception e) {
-            log.error("比赛详情 JSON 解析失败: gameId={}", gameInfo.getGameId(), e);
-            return GameDetail.newBuilder().setGame(gameInfo).build();
         }
         return builder.build();
     }
@@ -291,23 +257,18 @@ public final class GameDetailCodec {
         if (StringUtils.isBlank(nextJson) || StringUtils.isBlank(previousJson)) {
             return nextJson;
         }
-        try {
-            ObjectNode next = (ObjectNode) JsonUtils.readTree(nextJson);
-            JsonNode previous = JsonUtils.readTree(previousJson);
-            if (!next.has(AWAY_BOX) && previous.has(AWAY_BOX)) {
-                next.set(AWAY_BOX, previous.get(AWAY_BOX));
-            }
-            if (!next.has(HOME_BOX) && previous.has(HOME_BOX)) {
-                next.set(HOME_BOX, previous.get(HOME_BOX));
-            }
-            if (!next.has(VIDEOS) && previous.has(VIDEOS)) {
-                next.set(VIDEOS, previous.get(VIDEOS));
-            }
-            return JsonUtils.toJson(next);
-        } catch (Exception e) {
-            log.warn("合并历史比赛详情失败，保留原详情: {}", e.getMessage());
-            return nextJson;
+        ObjectNode next = (ObjectNode) JsonUtils.readTree(nextJson);
+        JsonNode previous = JsonUtils.readTree(previousJson);
+        if (!next.has(AWAY_BOX) && previous.has(AWAY_BOX)) {
+            next.set(AWAY_BOX, previous.get(AWAY_BOX));
         }
+        if (!next.has(HOME_BOX) && previous.has(HOME_BOX)) {
+            next.set(HOME_BOX, previous.get(HOME_BOX));
+        }
+        if (!next.has(VIDEOS) && previous.has(VIDEOS)) {
+            next.set(VIDEOS, previous.get(VIDEOS));
+        }
+        return JsonUtils.toJson(next);
     }
 
     private static ArrayNode toPeriodsJson(EspnGame game) {

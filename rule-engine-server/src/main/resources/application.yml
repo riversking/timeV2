@@ -1,13 +1,23 @@
+server:
+  port: 8010
+
 spring:
   application:
     name: rule-engine-server
+  config:
+    import: optional:nacos:rule-engine-server.yml
   cloud:
     nacos:
       config:
-        server-addr: 127.0.0.1:8848
+        server-addr: ${NACOS_SERVER:127.0.0.1:8848}
+        group: ${NACOS_GROUP:DEFAULT_GROUP}
         file-extension: yml
-  config:
-    import: nacos:rule-engine-server.yml
+      discovery:
+        server-addr: ${NACOS_SERVER:127.0.0.1:8848}
+        group: ${NACOS_GROUP:DEFAULT_GROUP}
+        register-enabled: ${NACOS_REGISTER:true}
+    bus:
+      enabled: false
 
 # 审批人表达式兜底：token 无变量匹配时查询 user-server 校验是否为真实用户
 # （存在→作为处理人；不存在/超时/服务不可用→保留字面原文）

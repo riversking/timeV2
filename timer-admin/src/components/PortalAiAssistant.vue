@@ -6,13 +6,21 @@
       :style="{ left: bubblePos.x + 'px', top: bubblePos.y + 'px' }"
       title="AI 篮球助手"
       @pointerdown="startDrag($event, 'bubble')"
+      @pointerenter="onBallEnter"
+      @pointermove="onBallMove"
+      @pointerleave="onBallLeave"
     >
       <span class="orb-ring" />
-      <svg class="orb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4">
-        <circle cx="12" cy="12" r="3.1" fill="currentColor" stroke="none" />
-        <circle cx="12" cy="12" r="6.2" opacity="0.55" />
-        <path d="M12 2.6v2.8M12 18.6v2.8M2.6 12h2.8M18.6 12h2.8M5.4 5.4l2 2M16.6 16.6l2 2M18.6 5.4l-2 2M7.4 16.6l-2 2" />
-      </svg>
+      <span class="ball-surface">
+        <span ref="sphereRef" class="ball-sphere">
+          <span class="seam-system">
+            <span class="ball-ring ring-1"></span>
+            <span class="ball-ring ring-2"></span>
+            <span class="ball-ring ring-3"></span>
+            <span class="ball-ring ring-4"></span>
+          </span>
+        </span>
+      </span>
       <span v-if="!open" class="bubble-dot" />
     </button>
 
@@ -140,40 +148,75 @@
                   </div>
                 </div>
                 <div v-for="msg in messages" :key="msg.key" class="msg" :class="msg.role">
-                  <div class="bubble">
+                  <div class="bubble" :class="{ 'has-chart': msg.charts && msg.charts.length }">
                     <span v-if="msg.content" v-html="renderContent(msg.content)" />
                     <span v-else-if="msg.pending" class="thinking">正在查询数据…</span>
                     <span v-if="msg.pending" class="caret" />
+
+                    <div v-for="(chart, chi) in msg.charts || []" :key="chi" class="ai-chart">
+                      <div class="ai-chart-head">{{ chart.title || "数据对比" }}</div>
+                      <div class="ai-chart-legend">
+                        <span v-for="(series, si) in chart.series" :key="series.name">
+                          <i :style="{ background: chartColor(si) }"></i>{{ series.name }}
+                        </span>
+                      </div>
+                      <div class="ai-chart-plot">
+                        <div
+                          v-for="(cat, ci) in chart.categories"
+                          :key="`${cat}-${ci}`"
+                          class="ai-chart-group"
+                        >
+                          <div class="ai-chart-bars">
+                            <div
+                              v-for="(series, si) in chart.series"
+                              :key="series.name"
+                              class="ai-chart-col"
+                            >
+                              <span class="ai-chart-val">{{ formatChartValue(series.data?.[ci] ?? 0) }}</span>
+                              <div
+                                class="ai-chart-bar"
+                                :style="{
+                                  height: chartPct(chart, ci, series.data?.[ci] ?? 0) + '%',
+                                  background: chartColor(si),
+                                }"
+                              />
+                            </div>
+                          </div>
+                          <span class="ai-chart-cat">{{ cat }}</span>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
             </el-scrollbar>
 
             <div class="ai-input">
-              <el-input
-                v-model="input"
-                type="textarea"
-                :rows="2"
-                resize="none"
-                :disabled="streaming"
-                placeholder="Enter 发送，Shift+Enter 换行"
-                @keydown.enter="onEnter"
-              />
-              <div class="input-bar">
-                <button class="tool-btn" type="button" title="技能市场" @click="openSkills">
-                  <el-icon><MagicStick /></el-icon>
-                  <span>技能</span>
-                </button>
-                <button
-                  class="send-btn"
-                  type="button"
-                  title="发送"
+              <div class="composer">
+                <el-input
+                  v-model="input"
+                  type="textarea"
+                  :rows="2"
+                  resize="none"
                   :disabled="streaming"
-                  @click="send"
-                >
-                  <el-icon v-if="streaming" class="is-loading"><Loading /></el-icon>
-                  <el-icon v-else><Promotion /></el-icon>
-                </button>
+                  placeholder="Enter 发送，Shift+Enter 换行"
+                  @keydown.enter="onEnter"
+                />
+                <div class="composer-bar">
+                  <button class="tool-btn" type="button" title="技能市场" @click="openSkills">
+                    <el-icon><MagicStick /></el-icon>
+                  </button>
+                  <button
+                    class="send-btn"
+                    type="button"
+                    title="发送"
+                    :disabled="streaming"
+                    @click="send"
+                  >
+                    <el-icon v-if="streaming" class="is-loading"><Loading /></el-icon>
+                    <el-icon v-else><Promotion /></el-icon>
+                  </button>
+                </div>
               </div>
             </div>
             </template>
@@ -198,16 +241,29 @@ interface ConversationItem {
   updateTime: string;
 }
 
+interface ChartSeries {
+  name: string;
+  data: number[];
+}
+
+interface ChartData {
+  type: string;
+  title?: string;
+  categories: string[];
+  series: ChartSeries[];
+}
+
 interface ChatMessage {
   key: string;
   role: "user" | "assistant";
   content: string;
   pending?: boolean;
+  charts?: ChartData[];
 }
 
 const BUBBLE_SIZE = 56;
-const PANEL_WIDTH = 760;
-const PANEL_HEIGHT = 560;
+const PANEL_WIDTH = 920;
+const PANEL_HEIGHT = 680;
 
 const { isClientLoggedIn: loggedIn, openLoginDialog } = useClientAuth();
 
@@ -259,7 +315,7 @@ async function loadSkills() {
   if (skillsLoading.value || skills.value.length) return;
   skillsLoading.value = true;
   try {
-    const res = await clientHttp.get("/api/ai-server/ai/skills");
+    const res = await clientHttp.post("/api/ai-server/ai/skills", {});
     if (res.data?.code === 200) {
       skills.value = res.data.data || [];
     }
@@ -304,6 +360,12 @@ async function toggleSkill(skill: SkillItem, enabled: boolean) {
 
 const open = ref(false);
 const sidebarOpen = ref(true);
+const sphereRef = ref<HTMLElement | null>(null);
+let sphereTiltX = 0;
+let sphereTiltY = 0;
+let sphereHovering = false;
+let sphereRaf = 0;
+
 const conversations = ref<ConversationItem[]>([]);
 const conversationId = ref<number | null>(null);
 const messages = ref<ChatMessage[]>([]);
@@ -312,16 +374,84 @@ const streaming = ref(false);
 const scrollRef = ref<any>(null);
 let seq = 0;
 
+const CHAT_DRAWER_SPACE = 428;
 const bubblePos = reactive(loadPosition("ai-bubble-pos", () => ({
-  x: Math.max(12, window.innerWidth - BUBBLE_SIZE - 24),
+  x: Math.max(
+    12,
+    window.innerWidth - BUBBLE_SIZE - (window.innerWidth >= 860 ? CHAT_DRAWER_SPACE : 24),
+  ),
   y: Math.max(12, window.innerHeight - BUBBLE_SIZE - 32),
 })));
+// 旧位置落在聊天抽屉右下角区域时，自动左移避免遮挡
+if (
+  window.innerWidth >= 860 &&
+  bubblePos.x + BUBBLE_SIZE > window.innerWidth - 416 &&
+  bubblePos.y + BUBBLE_SIZE > window.innerHeight - 50
+) {
+  bubblePos.x = Math.max(12, window.innerWidth - BUBBLE_SIZE - CHAT_DRAWER_SPACE);
+}
 const panelPos = reactive(loadPosition("ai-panel-pos", () => ({
   x: clamp(bubblePos.x - PANEL_WIDTH + BUBBLE_SIZE, 8, window.innerWidth - PANEL_WIDTH - 8),
   y: Math.max(8, bubblePos.y - PANEL_HEIGHT + BUBBLE_SIZE),
 })));
 
 const nextKey = () => `local-${Date.now()}-${seq++}`;
+
+/** 光标拨动球体：整体旋转，内部圆环仍按各自轨道自转 */
+function renderSphere() {
+  const el = sphereRef.value;
+  if (!el) {
+    return;
+  }
+  el.style.transform = `rotateX(${sphereTiltX.toFixed(2)}deg) rotateY(${sphereTiltY.toFixed(2)}deg)`;
+}
+
+function sphereDecay() {
+  if (!sphereHovering) {
+    sphereTiltX *= 0.9;
+    sphereTiltY *= 0.9;
+    if (Math.abs(sphereTiltX) < 0.05 && Math.abs(sphereTiltY) < 0.05) {
+      sphereTiltX = 0;
+      sphereTiltY = 0;
+      renderSphere();
+      sphereRaf = 0;
+      return;
+    }
+    renderSphere();
+  }
+  sphereRaf = requestAnimationFrame(sphereDecay);
+}
+
+function startSphereLoop() {
+  if (!sphereRaf) {
+    sphereRaf = requestAnimationFrame(sphereDecay);
+  }
+}
+
+function onBallEnter() {
+  sphereHovering = true;
+}
+
+function onBallMove(e: PointerEvent) {
+  if (!sphereHovering) {
+    return;
+  }
+  const el = e.currentTarget as HTMLElement | null;
+  if (!el) {
+    return;
+  }
+  const rect = el.getBoundingClientRect();
+  const dx = e.clientX - (rect.left + rect.width / 2);
+  const dy = e.clientY - (rect.top + rect.height / 2);
+  sphereTiltY = clamp(dx * 0.4, -18, 18);
+  sphereTiltX = clamp(-dy * 0.4, -18, 18);
+  renderSphere();
+}
+
+function onBallLeave() {
+  sphereHovering = false;
+  startSphereLoop();
+}
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), Math.max(min, max));
@@ -531,7 +661,9 @@ async function send() {
         "Content-Type": "application/json",
         "X-Requested-With": "XMLHttpRequest",
       },
-      body: JSON.stringify({ conversationId: conversationId.value, question }),
+      body: JSON.stringify(
+        conversationId.value ? { conversationId: conversationId.value, question } : { question },
+      ),
     });
     if (response.status === 401) {
       pending.content = "请先登录后再使用 AI 问答。";
@@ -598,6 +730,14 @@ function handleFrame(raw: string, pending: ChatMessage) {
     scrollToBottom();
     return;
   }
+  if (event === "chart") {
+    if (!pending.charts) {
+      pending.charts = [];
+    }
+    pending.charts.push(data as ChartData);
+    scrollToBottom();
+    return;
+  }
   if (event === "done") {
     pending.pending = false;
     return;
@@ -612,6 +752,23 @@ function handleFrame(raw: string, pending: ChatMessage) {
 
 function scrollToBottom() {
   nextTick(() => scrollRef.value?.setScrollTop(Number.MAX_SAFE_INTEGER));
+}
+
+const CHART_COLORS = ["#6366f1", "#f97316", "#10b981", "#0ea5e9"];
+
+function chartColor(index: number) {
+  return CHART_COLORS[index % CHART_COLORS.length];
+}
+
+/** 每组按该指标两人最高值归一，柱高只表达相对差距，数值标签保持真实值 */
+function chartPct(chart: ChartData, index: number, value: number) {
+  const max = Math.max(1, ...chart.series.map((series) => Number(series.data?.[index]) || 0));
+  return Math.min(100, Math.max(4, ((Number(value) || 0) / max) * 100));
+}
+
+function formatChartValue(value: number) {
+  const num = Number(value) || 0;
+  return Number.isInteger(num) ? String(num) : num.toFixed(1);
 }
 
 /** 先转义 HTML，再渲染少量安全的 Markdown（粗体/标题），避免 XSS */
@@ -640,6 +797,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener("resize", onResize);
+  if (sphereRaf) cancelAnimationFrame(sphereRaf);
   window.removeEventListener("pointermove", onDragMove);
   window.removeEventListener("pointerup", onDragEnd);
 });
@@ -681,10 +839,116 @@ onBeforeUnmount(() => {
   animation: orb-spin 6s linear infinite;
 }
 
-.orb-icon {
-  width: 26px;
-  height: 26px;
-  filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.65));
+.ball-surface {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  background: radial-gradient(circle at 32% 28%, #312e81 0%, #0b1020 72%);
+  box-shadow: inset -6px -8px 14px rgba(2, 6, 23, 0.6), inset 4px 5px 12px rgba(56, 189, 248, 0.12);
+}
+
+.ball-surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.2px rgba(103, 232, 249, 0.45);
+  pointer-events: none;
+}
+
+/* 线框球：三条大圆环按不同轴自转，形成霓虹弧线交汇 */
+.ball-sphere {
+  position: absolute;
+  inset: 6%;
+  transform-style: preserve-3d;
+  transition: transform 0.2s ease-out;
+  animation: glow-breathe 2.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* 霓虹发光带呼吸感 */
+@keyframes glow-breathe {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 2px rgba(192, 132, 252, 0.85))
+      drop-shadow(0 0 6px rgba(99, 102, 241, 0.6))
+      drop-shadow(0 0 10px rgba(56, 189, 248, 0.4));
+  }
+  50% {
+    filter: drop-shadow(0 0 3px rgba(192, 132, 252, 1))
+      drop-shadow(0 0 9px rgba(99, 102, 241, 0.85))
+      drop-shadow(0 0 16px rgba(56, 189, 248, 0.65));
+  }
+}
+
+.ball-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, #c084fc, #818cf8, #38bdf8, #a855f7, #c084fc);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1.7px), #000 calc(100% - 1.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 1.7px), #000 calc(100% - 1.5px));
+}
+
+/* 线框球：4 条大圆弧各绕不同三维轴旋转，周期错开，
+   观感依次出现斜向单带、十字交汇、上下对称的「8」字 */
+.seam-system {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+.ring-1 {
+  animation: ring-spin-a 5.2s linear infinite;
+}
+
+.ring-2 {
+  animation: ring-spin-b 6.8s linear infinite;
+}
+
+.ring-3 {
+  animation: ring-spin-c 8.2s linear infinite;
+}
+
+.ring-4 {
+  animation: ring-spin-d 7.4s linear infinite;
+}
+
+@keyframes ring-spin-a {
+  from {
+    transform: rotate3d(1, 1, 0, 0deg);
+  }
+  to {
+    transform: rotate3d(1, 1, 0, 360deg);
+  }
+}
+
+@keyframes ring-spin-b {
+  from {
+    transform: rotate3d(0, 1, 1, 25deg);
+  }
+  to {
+    transform: rotate3d(0, 1, 1, 385deg);
+  }
+}
+
+@keyframes ring-spin-c {
+  from {
+    transform: rotate3d(1, 0.5, 0.3, 80deg);
+  }
+  to {
+    transform: rotate3d(1, 0.5, 0.3, 440deg);
+  }
+}
+
+@keyframes ring-spin-d {
+  from {
+    transform: rotate3d(0.4, 1, 0.7, -60deg);
+  }
+  to {
+    transform: rotate3d(0.4, 1, 0.7, 300deg);
+  }
 }
 
 .bubble-dot {
@@ -715,8 +979,8 @@ onBeforeUnmount(() => {
 .ai-panel {
   position: fixed;
   z-index: 1200;
-  width: min(760px, calc(100vw - 16px));
-  height: min(560px, calc(100vh - 24px));
+  width: min(920px, calc(100vw - 16px));
+  height: min(680px, calc(100vh - 24px));
   background: #fff;
   border: 1px solid #e5e7eb;
   border-radius: 16px;
@@ -996,8 +1260,98 @@ onBeforeUnmount(() => {
   margin: 3px 0;
 }
 
+.bubble.has-chart {
+  max-width: 92%;
+}
+
 .thinking {
   color: #6b7280;
+}
+
+.ai-chart {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  white-space: normal;
+}
+
+.ai-chart-head {
+  font-size: 12px;
+  font-weight: 700;
+  color: #374151;
+  margin-bottom: 6px;
+}
+
+.ai-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11px;
+  color: #6b7280;
+  margin-bottom: 6px;
+}
+
+.ai-chart-legend i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  margin-right: 4px;
+}
+
+.ai-chart-plot {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 6px 2px 0;
+}
+
+.ai-chart-group {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.ai-chart-bars {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  height: 110px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.ai-chart-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  gap: 2px;
+}
+
+.ai-chart-val {
+  font-size: 9.5px;
+  line-height: 1;
+  color: #64748b;
+}
+
+.ai-chart-bar {
+  width: 12px;
+  min-height: 3px;
+  border-radius: 3px 3px 0 0;
+}
+
+.ai-chart-cat {
+  font-size: 11px;
+  color: #6b7280;
+  white-space: nowrap;
 }
 
 .caret {
@@ -1017,31 +1371,49 @@ onBeforeUnmount(() => {
 }
 
 .ai-input {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
   padding: 10px 14px 14px;
   border-top: 1px solid #eef0f3;
 }
 
-.ai-input :deep(.el-textarea__inner) {
-  border-radius: 10px;
-  padding: 9px 12px;
-  line-height: 1.6;
+.composer {
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
 
-.input-bar {
+.composer:focus-within {
+  border-color: #a5b4fc;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12);
+}
+
+.composer :deep(.el-textarea__inner),
+.composer :deep(.el-textarea__inner:focus) {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 10px 12px;
+  line-height: 1.6;
+  background: transparent;
+}
+
+.composer-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  padding: 6px 8px;
+  border-top: 1px solid #eef0f3;
+  background: #fafbff;
 }
 
 .tool-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 11px;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   border: none;
   border-radius: 8px;
   background: #eef2ff;
@@ -1058,18 +1430,18 @@ onBeforeUnmount(() => {
 }
 
 .send-btn {
-  width: 34px;
-  height: 32px;
+  width: 32px;
+  height: 28px;
   border: none;
-  border-radius: 9px;
+  border-radius: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: #fff;
-  font-size: 17px;
+  font-size: 16px;
   cursor: pointer;
   background: linear-gradient(135deg, #6366f1, #4f46e5);
-  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.35);
+  box-shadow: 0 3px 10px rgba(79, 70, 229, 0.3);
   transition: filter 0.15s, opacity 0.15s;
 }
 

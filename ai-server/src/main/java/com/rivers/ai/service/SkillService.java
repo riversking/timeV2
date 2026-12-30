@@ -1,9 +1,10 @@
 package com.rivers.ai.service;
 
-import com.rivers.ai.dto.SkillVO;
+import com.rivers.ai.SkillRes;
 import com.rivers.ai.entity.AiSkillPref;
 import com.rivers.ai.repository.AiSkillPrefRepository;
 import com.rivers.core.vo.ResultVO;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import reactor.core.publisher.Mono;
@@ -19,24 +20,21 @@ import java.util.Set;
  * 没有任何偏好记录时默认全部启用。
  */
 @Service
+@RequiredArgsConstructor
 public class SkillService {
 
     private final SkillCatalog catalog;
 
     private final AiSkillPrefRepository prefRepository;
 
-    public SkillService(SkillCatalog catalog, AiSkillPrefRepository prefRepository) {
-        this.catalog = catalog;
-        this.prefRepository = prefRepository;
-    }
-
-    public Mono<List<SkillVO>> skillsOf(String userId) {
+    public Mono<List<SkillRes>> skillsOf(String userId) {
         if (!StringUtils.hasText(userId)) {
             return Mono.just(catalog.skills());
         }
         return prefsOf(userId).map(prefs -> catalog.skills().stream()
-                .map(skill -> new SkillVO(skill.key(), skill.name(), skill.category(), skill.description(),
-                        skill.examples(), prefs.getOrDefault(skill.key(), true)))
+                .map(skill -> SkillRes.newBuilder(skill)
+                        .setEnabled(prefs.getOrDefault(skill.getKey(), true))
+                        .build())
                 .toList());
     }
 
@@ -66,8 +64,9 @@ public class SkillService {
             return save(userId, key, true);
         }
         return skillsOf(userId).flatMap(skills -> {
-            long enabledCount = skills.stream().filter(SkillVO::enabled).count();
-            boolean currentlyEnabled = skills.stream().anyMatch(skill -> skill.key().equals(key) && skill.enabled());
+            long enabledCount = skills.stream().filter(SkillRes::getEnabled).count();
+            boolean currentlyEnabled = skills.stream()
+                    .anyMatch(skill -> skill.getKey().equals(key) && skill.getEnabled());
             if (currentlyEnabled && enabledCount <= 1) {
                 return Mono.just(ResultVO.<Void>fail("至少保留一个启用技能"));
             }

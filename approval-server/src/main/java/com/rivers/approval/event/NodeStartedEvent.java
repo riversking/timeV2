@@ -16,14 +16,10 @@ public record NodeStartedEvent(
         Map<String, Object> inputVariables
 ) implements FlowEvent {
 
-    public static NodeStartedEvent of(
-            FlowEventMetadata meta,
-            Long nodeInstanceId, String nodeId, String nodeName,
-            String nodeType, Map<String, Object> inputVariables) {
-        var enrichedMeta = new FlowEventMetadata(
-                meta.instanceId(), meta.instanceNo(), "NODE_STARTED",
-                meta.timestamp(), meta.operatorId(), meta.operatorName(), meta.variables(), meta.businessKey());
-        return new NodeStartedEvent(enrichedMeta, nodeInstanceId, nodeId, nodeName,
-                nodeType, inputVariables);
+    public static NodeStartedEvent of(FlowEventMetadata meta, NodeIdentity node,
+                                      Map<String, Object> inputVariables) {
+        return new NodeStartedEvent(meta.withEventType("NODE_STARTED"),
+                node.nodeInstanceId(), node.nodeId(), node.nodeName(), node.nodeType(),
+                inputVariables);
     }
 }

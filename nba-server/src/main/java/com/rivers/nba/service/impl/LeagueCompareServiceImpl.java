@@ -158,26 +158,30 @@ public class LeagueCompareServiceImpl implements ILeagueCompareService {
                 int games = defaultInt(row.getGames());
                 double selfValue = perGameRaw(stat.total().apply(row), games);
                 int totalPlayers = games >= minGames ? pool.size() : pool.size() + 1;
-                result.add(toCompareRow(season, i, stat, row, selfValue, avg, max,
-                        aheadCount(values, selfValue) + 1, totalPlayers));
+                CompareRowSpec spec = new CompareRowSpec(season, i, stat, selfValue, avg, max,
+                        aheadCount(values, selfValue) + 1, totalPlayers);
+                result.add(toCompareRow(row, spec));
             }
         }
         return result;
     }
 
-    private static PlayerLeagueStat toCompareRow(int season, int sortNo, CompareStat stat, PlayerSeasonStat row,
-                                                 double selfValue, double avg, double max, int rank, int totalPlayers) {
+    private record CompareRowSpec(int season, int sortNo, CompareStat stat, double selfValue,
+                                  double avg, double max, int rank, int totalPlayers) {
+    }
+
+    private static PlayerLeagueStat toCompareRow(PlayerSeasonStat row, CompareRowSpec spec) {
         PlayerLeagueStat entity = new PlayerLeagueStat();
-        entity.setSeason(season);
+        entity.setSeason(spec.season());
         entity.setPlayerId(defaultLong(row.getPlayerId()));
-        entity.setStatKey(stat.key());
-        entity.setStatLabel(stat.label());
-        entity.setSortNo(sortNo);
-        entity.setPlayerValue(roundOneDecimal(selfValue));
-        entity.setLeagueAvg(roundOneDecimal(avg));
-        entity.setLeagueMax(roundOneDecimal(max));
-        entity.setRankNo(rank);
-        entity.setTotalPlayers(totalPlayers);
+        entity.setStatKey(spec.stat().key());
+        entity.setStatLabel(spec.stat().label());
+        entity.setSortNo(spec.sortNo());
+        entity.setPlayerValue(roundOneDecimal(spec.selfValue()));
+        entity.setLeagueAvg(roundOneDecimal(spec.avg()));
+        entity.setLeagueMax(roundOneDecimal(spec.max()));
+        entity.setRankNo(spec.rank());
+        entity.setTotalPlayers(spec.totalPlayers());
         return entity;
     }
 

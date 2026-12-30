@@ -19,6 +19,7 @@ import com.rivers.user.util.PortalAccountValidator;
 import com.rivers.user.util.SliderCaptcha;
 import com.rivers.user.vo.SliderCaptchaVO;
 import com.rivers.user.vo.SliderVerifyReq;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.dao.DuplicateKeyException;
@@ -42,8 +43,10 @@ import java.util.UUID;
  */
 @Service
 @Slf4j
+@RequiredArgsConstructor
 public class LoginServiceImpl implements ILoginService {
 
+    private static final String QR_EXPIRED_MSG = "二维码已过期";
     private static final String FAIL_PREFIX = "login:fail:";
     private static final String LOGIN_IP_FAIL_PREFIX = "login:fail:ip:";
     private static final String PORTAL_FAIL_PREFIX = "portal:login:fail:";
@@ -85,18 +88,6 @@ public class LoginServiceImpl implements ILoginService {
     private final QrCodeWebSocketHandler qrCodeWebSocketHandler;
     private final ReactiveStringRedisTemplate reactiveRedisTemplate;
     private final ObjectMapper objectMapper;
-
-    public LoginServiceImpl(TimerUserRepository timerUserRepository,
-                            PortalUserRepository portalUserRepository,
-                            QrCodeWebSocketHandler qrCodeWebSocketHandler,
-                            ReactiveStringRedisTemplate reactiveRedisTemplate,
-                            ObjectMapper objectMapper) {
-        this.timerUserRepository = timerUserRepository;
-        this.portalUserRepository = portalUserRepository;
-        this.qrCodeWebSocketHandler = qrCodeWebSocketHandler;
-        this.reactiveRedisTemplate = reactiveRedisTemplate;
-        this.objectMapper = objectMapper;
-    }
 
     // ═══════════════════════════════════════════════════════════════
     //  密码 / 自动登录
@@ -242,10 +233,13 @@ public class LoginServiceImpl implements ILoginService {
         if (invalid != null) {
             return Mono.just(ResultVO.<AutoLoginRes>fail(invalid));
         }
-        return portalUserRepository.existsByUsernameAndIsDeleted(username, NOT_DELETED)
-                .flatMap(exists -> Boolean.TRUE.equals(exists)
-                        ? Mono.just(ResultVO.<AutoLoginRes>fail("用户名已存在"))
-                        : createPortalUser(username, password));
+        return timerUserRepository.existsByUserIdAndIsDeleted(username, NOT_DELETED)
+                .flatMap(adminExists -> Boolean.TRUE.equals(adminExists)
+                        ? Mono.just(ResultVO.<AutoLoginRes>fail("该用户名已被后台账号使用，请更换"))
+                        : portalUserRepository.existsByUsernameAndIsDeleted(username, NOT_DELETED)
+                                .flatMap(exists -> Boolean.TRUE.equals(exists)
+                                        ? Mono.just(ResultVO.<AutoLoginRes>fail("用户名已存在"))
+                                        : createPortalUser(username, password)));
     }
 
     /**
@@ -432,14 +426,14 @@ public class LoginServiceImpl implements ILoginService {
         return reactiveRedisTemplate.opsForValue().get(statusKey)
                 .flatMap(currentStatus -> {
                     if (StringUtils.isBlank(currentStatus)) {
-                        return Mono.just(ResultVO.<Void>fail("二维码已过期"));
+                        return Mono.just(ResultVO.<Void>fail(QR_EXPIRED_MSG));
                     }
                     if (!WAIT_SCAN.equals(currentStatus)) {
                         return Mono.just(ResultVO.<Void>fail("二维码状态异常"));
                     }
                     return processScan(qrCodeId, userId, statusKey);
                 })
-                .switchIfEmpty(Mono.just(ResultVO.<Void>fail("二维码已过期")));
+                .switchIfEmpty(Mono.just(ResultVO.<Void>fail(QR_EXPIRED_MSG)));
     }
 
     private Mono<ResultVO<Void>> processScan(String qrCodeId, String userId, String statusKey) {
@@ -480,7 +474,7 @@ public class LoginServiceImpl implements ILoginService {
         return reactiveRedisTemplate.opsForValue().get(statusKey)
                 .flatMap(currentStatus -> {
                     if (StringUtils.isBlank(currentStatus)) {
-                        return Mono.just(ResultVO.<Void>fail("二维码已过期"));
+                        return Mono.just(ResultVO.<Void>fail(QR_EXPIRED_MSG));
                     }
                     if (!SCANNED.equals(currentStatus)) {
                         return Mono.just(ResultVO.<Void>fail("请先扫描二维码"));
@@ -492,9 +486,9 @@ public class LoginServiceImpl implements ILoginService {
                                 }
                                 return completeQrLogin(qrCodeId, userId, statusKey, userKey);
                             })
-                            .switchIfEmpty(Mono.just(ResultVO.<Void>fail("二维码已过期")));
+                            .switchIfEmpty(Mono.just(ResultVO.<Void>fail(QR_EXPIRED_MSG)));
                 })
-                .switchIfEmpty(Mono.just(ResultVO.<Void>fail("二维码已过期")));
+                .switchIfEmpty(Mono.just(ResultVO.<Void>fail(QR_EXPIRED_MSG)));
     }
 
     private Mono<ResultVO<Void>> completeQrLogin(String qrCodeId, String userId,

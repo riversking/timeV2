@@ -1,0 +1,1137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>NBA 门户聊天入口 · 设计稿</title>
+<style>
+  :root {
+    --bg-0: #0b1220;
+    --bg-1: #0f172a;
+    --bg-2: #1e293b;
+    --line: rgba(255, 255, 255, 0.08);
+    --line-strong: rgba(148, 163, 184, 0.2);
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --faint: #64748b;
+    --orange: #fb923c;
+    --orange-deep: #f97316;
+    --green: #34d399;
+    --red: #fb7185;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 1440px;
+    height: 900px;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    color: var(--text);
+    background: var(--bg-1);
+  }
+
+  body {
+    background: linear-gradient(135deg, #0f172a, #1e293b);
+  }
+
+  .portal {
+    width: 1440px;
+    height: 900px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* ── 顶部导航 ── */
+  .portal-header {
+    height: 64px;
+    background: rgba(15, 23, 42, 0.9);
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    position: relative;
+    z-index: 2;
+  }
+
+  .header-inner {
+    width: 1200px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 30px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+  }
+
+  .brand-logo { font-size: 23px; }
+
+  .brand-name {
+    background: linear-gradient(135deg, #fb923c, #f97316);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .nav-menu {
+    display: flex;
+    gap: 4px;
+    flex: 1;
+  }
+
+  .nav-item {
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 14px;
+    color: #94a3b8;
+  }
+
+  .nav-item.active {
+    color: #fb923c;
+    background: rgba(249, 115, 22, 0.12);
+    font-weight: 600;
+  }
+
+  .user-area {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .user-chip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: #cbd5e1;
+  }
+
+  .user-avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 700;
+    color: #fff7ed;
+    background: linear-gradient(135deg, #fb923c, #ea580c);
+  }
+
+  .user-arrow { color: #64748b; font-size: 11px; }
+
+  /* ── 主内容（背景页） ── */
+  .portal-main {
+    width: 1200px;
+    margin: 0 auto;
+    padding: 22px 0 30px;
+  }
+
+  .hero {
+    text-align: center;
+    padding: 14px 0 24px;
+  }
+
+  .hero h1 {
+    font-size: 38px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    margin-bottom: 8px;
+  }
+
+  .hero p {
+    color: #94a3b8;
+    font-size: 14px;
+  }
+
+  .hero-stats {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 28px;
+    margin-top: 18px;
+  }
+
+  .stat {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .stat .num {
+    font-size: 21px;
+    font-weight: 800;
+    color: #fb923c;
+  }
+
+  .stat .label { font-size: 12px; color: #64748b; }
+
+  .stat-divider {
+    width: 1px;
+    height: 26px;
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  .section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  .section-title {
+    font-size: 17px;
+    font-weight: 700;
+  }
+
+  .more-link {
+    font-size: 12px;
+    color: #fb923c;
+  }
+
+  .news-recent-layout {
+    display: grid;
+    grid-template-columns: 328px 1fr;
+    gap: 22px;
+    margin-bottom: 24px;
+  }
+
+  .recent-list {
+    background: rgba(30, 41, 59, 0.72);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 6px 14px;
+  }
+
+  .recent-item {
+    padding: 11px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .recent-item:last-child { border-bottom: none; }
+
+  .recent-top {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #64748b;
+    margin-bottom: 6px;
+  }
+
+  .recent-channel {
+    color: #94a3b8;
+    background: rgba(255, 255, 255, 0.06);
+    padding: 1px 6px;
+    border-radius: 4px;
+  }
+
+  .recent-match {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 7px;
+  }
+
+  .recent-match .at { color: #64748b; font-size: 11px; font-weight: 400; }
+
+  .recent-bottom {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  .recent-bottom .win { color: #fb923c; }
+  .recent-bottom .lose { color: #64748b; }
+
+  .live-flag {
+    font-size: 9px;
+    font-weight: 800;
+    color: #fca5a5;
+    background: rgba(248, 113, 113, 0.16);
+    border: 1px solid rgba(248, 113, 113, 0.35);
+    border-radius: 4px;
+    padding: 1px 5px;
+    letter-spacing: 0.5px;
+  }
+
+  .news-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+  }
+
+  .news-card {
+    background: rgba(30, 41, 59, 0.75);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+
+  .news-img {
+    height: 92px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 32px;
+    opacity: 0.9;
+  }
+
+  .news-img.one { background: linear-gradient(135deg, #1e3a8a, #0f172a); }
+  .news-img.two { background: linear-gradient(135deg, #7c2d12, #0f172a); }
+
+  .news-body { padding: 10px 14px 12px; }
+
+  .news-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.45;
+    margin-bottom: 5px;
+  }
+
+  .news-desc {
+    font-size: 11px;
+    color: #94a3b8;
+    line-height: 1.5;
+  }
+
+  .player-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 14px;
+  }
+
+  .player-card {
+    background: rgba(30, 41, 59, 0.75);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 14px 10px 12px;
+    text-align: center;
+  }
+
+  .player-photo {
+    width: 50px;
+    height: 50px;
+    margin: 0 auto 8px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    font-weight: 800;
+    color: #e2e8f0;
+    background: linear-gradient(135deg, #334155, #0f172a);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+  }
+
+  .player-name { font-size: 13px; font-weight: 600; margin-bottom: 5px; }
+  .player-meta { font-size: 11px; color: #64748b; }
+  .team-tag { color: #fb923c; margin-right: 5px; }
+
+  /* ── 设计标注 ── */
+  .design-note {
+    position: absolute;
+    top: 84px;
+    left: 36px;
+    width: 262px;
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: rgba(2, 6, 23, 0.66);
+    border: 1px solid rgba(251, 146, 60, 0.35);
+    backdrop-filter: blur(8px);
+    z-index: 8;
+  }
+
+  .design-note .eyebrow {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+    color: #fb923c;
+    margin-bottom: 6px;
+  }
+
+  .design-note h3 { font-size: 14px; margin-bottom: 6px; }
+  .design-note p { font-size: 11.5px; line-height: 1.65; color: #94a3b8; }
+  .design-note b { color: #e2e8f0; font-weight: 600; }
+
+  /* ── 抽屉容器：面板与上拉按钮连成一体 ── */
+  .chat-drawer {
+    position: absolute;
+    right: 24px;
+    bottom: 0;
+    width: 392px;
+    border-radius: 18px 18px 0 0;
+    background: linear-gradient(180deg, rgba(17, 25, 45, 0.985), rgba(9, 15, 30, 0.985));
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-bottom: none;
+    box-shadow: 0 -22px 60px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.03);
+    overflow: hidden;
+    z-index: 12;
+  }
+
+  /* ── 右下角上拉按钮（抽屉底部按钮条） ── */
+  .chat-pull {
+    position: relative;
+    height: 46px;
+    padding: 0 14px;
+    background: linear-gradient(180deg, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.98));
+    border-top: 1px solid rgba(251, 146, 60, 0.32);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: ns-resize;
+  }
+
+  .chat-pull::before {
+    content: "";
+    position: absolute;
+    top: 4px;
+    left: 50%;
+    width: 30px;
+    height: 3px;
+    margin-left: -15px;
+    border-radius: 3px;
+    background: rgba(251, 146, 60, 0.55);
+  }
+
+  .pull-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    background: linear-gradient(145deg, #fb923c, #ea580c);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff7ed;
+    flex-shrink: 0;
+  }
+
+  .pull-icon svg { width: 14px; height: 14px; }
+
+  .pull-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: #e2e8f0;
+    letter-spacing: 0.2px;
+  }
+
+  .pull-online {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 2px;
+    font-size: 10.5px;
+    color: #94a3b8;
+  }
+
+  .pull-online i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 6px rgba(52, 211, 153, 0.8);
+  }
+
+  .pull-spacer { flex: 1; }
+
+  .pull-badge {
+    min-width: 19px;
+    height: 19px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #f43f5e;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .pull-arrow {
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    background: rgba(249, 115, 22, 0.16);
+    border: 1px solid rgba(251, 146, 60, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fb923c;
+    flex-shrink: 0;
+  }
+
+  .pull-arrow svg { width: 12px; height: 12px; }
+  .pull-arrow.down svg { transform: rotate(180deg); }
+
+  /* ── 原 AI 助手入口（展示相对位置） ── */
+  .ai-orb {
+    position: absolute;
+    right: 430px;
+    bottom: 27px;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 32% 28%, #312e81 0%, #0b1020 72%);
+    border: 1px solid rgba(129, 140, 248, 0.55);
+    box-shadow: 0 10px 28px rgba(49, 46, 129, 0.45);
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .ai-orb::before {
+    content: "";
+    position: absolute;
+    inset: 8px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(103, 232, 249, 0.55);
+    box-shadow: 0 0 12px rgba(99, 102, 241, 0.6);
+  }
+
+  .ai-orb::after {
+    content: "";
+    position: absolute;
+    inset: 12px 5px;
+    border-radius: 50%;
+    border: 1.2px solid rgba(192, 132, 252, 0.5);
+    transform: rotate(42deg);
+  }
+
+  .ai-orb .dot {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #67e8f9;
+    box-shadow: 0 0 8px #22d3ee;
+    z-index: 2;
+  }
+
+  /* ── 向上拉出的面板 ── */
+  .chat-panel {
+    position: relative;
+    height: 642px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  @keyframes popUp {
+    from { opacity: 0; transform: translateY(10px) scale(0.97); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  .chat-panel::before {
+    content: "";
+    position: absolute;
+    top: -80px;
+    right: -60px;
+    width: 220px;
+    height: 180px;
+    background: radial-gradient(circle, rgba(249, 115, 22, 0.2), transparent 68%);
+    pointer-events: none;
+  }
+
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 16px 10px;
+    position: relative;
+  }
+
+  .panel-head-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .panel-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    background: linear-gradient(145deg, rgba(251, 146, 60, 0.24), rgba(249, 115, 22, 0.1));
+    border: 1px solid rgba(251, 146, 60, 0.4);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fdba74;
+  }
+
+  .panel-icon svg { width: 16px; height: 16px; }
+
+  .panel-title {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+  }
+
+  .online-count {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 2px;
+    font-size: 10.5px;
+    color: #94a3b8;
+  }
+
+  .online-count i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 7px rgba(52, 211, 153, 0.8);
+  }
+
+  .panel-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .icon-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #64748b;
+    font-size: 16px;
+  }
+
+  .icon-btn:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: #cbd5e1;
+  }
+
+  .panel-tabs {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    padding: 0 18px;
+    border-bottom: 1px solid var(--line);
+    position: relative;
+  }
+
+  .panel-tab {
+    position: relative;
+    padding: 9px 0 11px;
+    font-size: 13.5px;
+    color: #94a3b8;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .panel-tab.active {
+    color: #fb923c;
+    font-weight: 700;
+  }
+
+  .panel-tab.active::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, #fb923c, #ea580c);
+    box-shadow: 0 0 8px rgba(249, 115, 22, 0.65);
+  }
+
+  .tab-count {
+    min-width: 18px;
+    height: 17px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.07);
+    color: #94a3b8;
+    font-size: 10px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .panel-tab.active .tab-count {
+    background: rgba(249, 115, 22, 0.2);
+    color: #fdba74;
+  }
+
+  .mark-read {
+    margin-left: auto;
+    font-size: 11px;
+    color: #64748b;
+  }
+
+  .panel-search {
+    margin: 12px 14px 8px;
+    height: 36px;
+    padding: 0 11px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #64748b;
+    font-size: 12px;
+  }
+
+  .panel-search svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+  .panel-list {
+    flex: 1;
+    overflow: hidden;
+    padding: 0 8px 6px;
+  }
+
+  .list-caption {
+    padding: 6px 10px 5px;
+    font-size: 10.5px;
+    color: #64748b;
+    letter-spacing: 0.3px;
+  }
+
+  .chat-row {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 9px 10px;
+    border-radius: 12px;
+    position: relative;
+  }
+
+  .chat-row.hovered {
+    background: rgba(249, 115, 22, 0.09);
+    box-shadow: inset 2px 0 0 #f97316;
+  }
+
+  .chat-row + .chat-row { margin-top: 2px; }
+
+  .avatar {
+    position: relative;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    font-weight: 800;
+    color: #fff;
+  }
+
+  .avatar.a1 { background: linear-gradient(135deg, #f97316, #7c2d12); }
+  .avatar.a2 { background: linear-gradient(135deg, #6366f1, #1e1b4b); }
+  .avatar.a3 { background: linear-gradient(135deg, #0ea5e9, #0c4a6e); }
+  .avatar.a4 { background: linear-gradient(135deg, #10b981, #064e3b); }
+  .avatar.a5 { background: linear-gradient(135deg, #a855f7, #3b0764); }
+  .avatar.a6 { background: linear-gradient(135deg, #64748b, #1e293b); }
+
+  .avatar .status {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 2px solid #0d1526;
+    background: #34d399;
+  }
+
+  .avatar .status.offline { background: #475569; }
+
+  .group-avatar {
+    border-radius: 12px;
+    font-size: 19px;
+  }
+
+  .group-avatar.g1 { background: linear-gradient(135deg, #fb923c, #9a3412); }
+  .group-avatar.g2 { background: linear-gradient(135deg, #6366f1, #312e81); }
+  .group-avatar.g3 { background: linear-gradient(135deg, #0ea5e9, #0c4a6e); }
+  .group-avatar.g4 { background: linear-gradient(135deg, #10b981, #065f46); }
+
+  .row-main {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .row-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+
+  .row-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: #e2e8f0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .row-time {
+    font-size: 10px;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+
+  .row-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .row-msg {
+    font-size: 11.5px;
+    color: #94a3b8;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .row-msg strong { color: #cbd5e1; font-weight: 500; }
+
+  .unread {
+    min-width: 19px;
+    height: 19px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: linear-gradient(145deg, #fb923c, #f43f5e);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .unread.muted {
+    background: rgba(255, 255, 255, 0.1);
+    color: #94a3b8;
+    font-weight: 600;
+  }
+
+  .panel-foot {
+    height: 42px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    font-size: 11px;
+    color: #64748b;
+    background: rgba(2, 6, 23, 0.35);
+  }
+
+  .panel-foot .cta {
+    color: #fb923c;
+    font-weight: 600;
+  }
+
+  .state-groups .friends-only { display: none; }
+  .state-friends .groups-only { display: none; }
+</style>
+</head>
+<body>
+<div class="portal">
+  <!-- 顶部导航（还原现有门户风格） -->
+  <header class="portal-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-logo">🏀</span>
+        <span class="brand-name">NBA 数据中心</span>
+      </div>
+      <nav class="nav-menu">
+        <span class="nav-item active">首页</span>
+        <span class="nav-item">赛程</span>
+        <span class="nav-item">球队</span>
+        <span class="nav-item">球员</span>
+        <span class="nav-item">排行</span>
+        <span class="nav-item">选秀</span>
+        <span class="nav-item">动态</span>
+        <span class="nav-item">资讯</span>
+      </nav>
+      <div class="user-area">
+        <div class="user-chip">
+          <span class="user-avatar">R</span>
+          <span>Rivers</span>
+        </div>
+        <span class="user-arrow">▼</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- 门户首页背景 -->
+  <main class="portal-main">
+    <section class="hero">
+      <h1>NBA 数据中心</h1>
+      <p>球员 · 球队 · 赛程 · 热点资讯，一站掌握</p>
+      <div class="hero-stats">
+        <div class="stat"><span class="num">620</span><span class="label">球员</span></div>
+        <span class="stat-divider"></span>
+        <div class="stat"><span class="num">30</span><span class="label">球队</span></div>
+        <span class="stat-divider"></span>
+        <div class="stat"><span class="num">1240</span><span class="label">场赛程</span></div>
+      </div>
+    </section>
+
+    <section class="news-recent-layout">
+      <aside>
+        <div class="section-header">
+          <h2 class="section-title">最近的比赛</h2>
+          <span class="more-link">全部赛程 →</span>
+        </div>
+        <div class="recent-list">
+          <div class="recent-item">
+            <div class="recent-top"><span>12-25</span><span class="recent-channel">ESPN</span></div>
+            <div class="recent-match"><span>LAL</span><span class="at">@</span><span>OKC</span></div>
+            <div class="recent-bottom"><span class="lose">118</span><span>-</span><span class="win">124</span><span class="live-flag">LIVE</span></div>
+          </div>
+          <div class="recent-item">
+            <div class="recent-top"><span>12-24</span><span class="recent-channel">TNT</span></div>
+            <div class="recent-match"><span>GSW</span><span class="at">@</span><span>DEN</span></div>
+            <div class="recent-bottom"><span class="win">110</span><span>-</span><span class="lose">104</span></div>
+          </div>
+          <div class="recent-item">
+            <div class="recent-top"><span>12-23</span><span class="recent-channel">NBC</span></div>
+            <div class="recent-match"><span>BOS</span><span class="at">@</span><span>NYK</span></div>
+            <div class="recent-bottom"><span class="win">121</span><span>-</span><span class="lose">115</span></div>
+          </div>
+        </div>
+      </aside>
+
+      <main>
+        <div class="section-header">
+          <h2 class="section-title">新闻资讯</h2>
+          <span class="more-link">更多资讯 →</span>
+        </div>
+        <div class="news-grid">
+          <div class="news-card">
+            <div class="news-img one">🏀</div>
+            <div class="news-body">
+              <div class="news-title">湖人加时险胜雷霆，东契奇砍下 38 分</div>
+              <div class="news-desc">末节连续命中关键三分，湖人客场带走胜利，豪取四连胜。</div>
+            </div>
+          </div>
+          <div class="news-card">
+            <div class="news-img two">🔥</div>
+            <div class="news-body">
+              <div class="news-title">交易流言更新：多队关注全明星锋线</div>
+              <div class="news-desc">随着交易窗口临近，西部多支球队开始评估补强后场的机会。</div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </section>
+
+    <section>
+      <div class="section-header">
+        <h2 class="section-title">球员速览</h2>
+        <span class="more-link">查看全部 →</span>
+      </div>
+      <div class="player-grid">
+        <div class="player-card"><div class="player-photo">L</div><div class="player-name">LeBron James</div><div class="player-meta"><span class="team-tag">LAL</span>#23 · F</div></div>
+        <div class="player-card"><div class="player-photo">C</div><div class="player-name">Stephen Curry</div><div class="player-meta"><span class="team-tag">GSW</span>#30 · G</div></div>
+        <div class="player-card"><div class="player-photo">J</div><div class="player-name">Jayson Tatum</div><div class="player-meta"><span class="team-tag">BOS</span>#0 · F</div></div>
+        <div class="player-card"><div class="player-photo">N</div><div class="player-name">Nikola Jokic</div><div class="player-meta"><span class="team-tag">DEN</span>#15 · C</div></div>
+        <div class="player-card"><div class="player-photo">S</div><div class="player-name">Shai Gilgeous</div><div class="player-meta"><span class="team-tag">OKC</span>#2 · G</div></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 设计说明（仅设计稿展示） -->
+  <aside class="design-note">
+    <div class="eyebrow">PORTAL CHAT · DESIGN v3</div>
+    <h3>按钮与面板一体 · 上拉展开</h3>
+    <p>
+      不再使用悬浮球。面板与底部按钮<b>连成同一个抽屉</b>，无间隙。<br />
+      <b>按住/点击按钮条向上拉</b>，面板直接从按钮块向上展开；向下拉收起后只保留底部按钮条。<br />
+      展开后显示好友/群组 Tab，右上角可一键收起。
+    </p>
+  </aside>
+
+  <!-- 向上弹出的消息面板 -->
+  <div class="chat-drawer">
+  <section class="chat-panel state-friends">
+    <div class="panel-head">
+      <div class="panel-head-left">
+        <div class="panel-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+        </div>
+        <div>
+          <div class="panel-title">消息</div>
+          <div class="online-count"><i></i>在线好友 5</div>
+        </div>
+      </div>
+      <div class="panel-actions">
+        <span class="icon-btn">—</span>
+        <span class="icon-btn">×</span>
+      </div>
+    </div>
+
+    <div class="panel-tabs">
+      <span class="panel-tab active">好友 <span class="tab-count">12</span></span>
+      <span class="panel-tab">群组 <span class="tab-count">3</span></span>
+      <span class="mark-read">全部已读</span>
+    </div>
+
+    <div class="panel-search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span>搜索好友 / 群组</span>
+    </div>
+
+    <div class="panel-list">
+      <div class="friends-only">
+        <div class="list-caption">最近消息</div>
+
+        <div class="chat-row hovered">
+          <div class="avatar a1">詹<span class="status"></span></div>
+          <div class="row-main">
+            <div class="row-top"><span class="row-name">詹姆斯迷弟</span><span class="row-time">14:32</span></div>
+            <div class="row-bottom"><span class="row-msg"><strong>今晚湖人这场稳吗？</strong></span><span class="unread">2</span></div>
+          </div>
+        </div>
+
+        <div class="chat-row">
+          <div class="avatar a2">库<span class="status"></span></div>
+          <div class="row-main">
+            <div class="row-top"><span class="row-name">库里的小跟班</span><span class="row-time">13:58</span></div>
+            <div class="row-bottom"><span class="row-msg">刚看了三分集锦，太离谱了</span><span class="unread">1</span></div>
+          </div>
+        </div>
+
+        <div class="chat-row">
+          <div class="avatar a3">篮<span class="status"></span></div>
+          <div class="row-main">
+            <div class="row-top"><span class="row-name">篮球老炮</span><span class="row-time">12:10</span></div>
+            <div class="row-bottom"><span class="row-msg">周末约球吗，老地方</span><span class="unread muted">3</span></div>
+          </div>
+        </div>
+
+        <div class="chat-row">
+          <div class="avatar a4">湖<span class="status"></span></div>
+          <div class="row-main">
+            <div class="row-top"><span class="row-name">湖人总冠军</span><span class="row-time">11:40</span></div>
+            <div class="row-bottom"><span class="row-msg">交易新闻看了吗？大新闻</span></div>
+          </div>
+        </div>
+
+        <div class="chat-row">
+          <div class="avatar a5">数<span class="status"></span></div>
+          <div class="row-main">
+            <div class="row-top"><span class="row-name">数据控</span><span class="row-time">昨天</span></div>
+            <div class="row-bottom"><span class="row-msg">你发的数据图不错</span><span class="unread muted">1</span></div>
+          </div>
+        </div>
+
+        <div class="chat-row">
+          <div class="avatar a6">火<span class="status offline"></span></div>
+          <div class="row-main">
+            <div class="row-top"><span class="row-name">火箭加油</span><span class="row-time">昨天</span></div>
+            <div class="row-bottom"><span class="row-msg">下次一起看球</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="groups-only">
+        <div class="list-caption">我的群组</div>
+
+        <div class="chat-row hovered">
+          <div class="avatar group-avatar g1">🏀</div>
+          <div class="row-main">
+            <div class="row-top"><span class="row-name">NBA 西部讨论群</span><span class="row-time">14:20</span></div>
+            <div class="row-bottom"><span class="row-msg"><strong>湖人总冠军：</strong>这波交易值了</span><span class="unread">5</span></div>
+          </div>
+        </div>
+
+        <div class="chat-row">
+          <div class="avatar group-avatar g2">🏆</div>
+          <div class="row-main">
+            <div class="row-top"><span class="row-name">选秀观察室</span><span class="row-time">13:05</span></div>
+            <div class="row-bottom"><span class="row-msg"><strong>数据控：</strong>2027 届预测更新了</span><span class="unread">1</span></div>
+          </div>
+        </div>
+
+        <div class="chat-row">
+          <div class="avatar group-avatar g3">🔥</div>
+          <div class="row-main">
+            <div class="row-top"><span class="row-name">球迷夜聊群</span><span class="row-time">昨天</span></div>
+            <div class="row-bottom"><span class="row-msg"><strong>篮球老炮：</strong>今晚看直播</span><span class="unread muted">2</span></div>
+          </div>
+        </div>
+
+        <div class="chat-row">
+          <div class="avatar group-avatar g4">👟</div>
+          <div class="row-main">
+            <div class="row-top"><span class="row-name">周末约球群</span><span class="row-time">昨天</span></div>
+            <div class="row-bottom"><span class="row-msg">[图片] 新球馆环境不错</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel-foot">
+      <span class="friends-only">共 12 位好友 · 5 人在线</span>
+      <span class="groups-only">共 3 个群组</span>
+      <span class="cta">查看全部 →</span>
+    </div>
+  </section>
+
+    <!-- 上拉按钮条：与面板连成一体，向上拉起直接展开面板 -->
+    <div class="chat-pull">
+      <span class="pull-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+          <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+        </svg>
+      </span>
+      <span class="pull-title">消息</span>
+      <span class="pull-online"><i></i>在线 5</span>
+      <span class="pull-spacer"></span>
+      <span class="pull-badge">3</span>
+      <span class="pull-arrow down">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>
+      </span>
+    </div>
+  </div>
+
+  <!-- 现有 AI 助手入口位置 -->
+  <div class="ai-orb"><span class="dot"></span></div>
+</div>
+
+<script>
+  const params = new URLSearchParams(location.search);
+  const panel = document.querySelector(".chat-panel");
+  if (params.get("tab") === "groups") {
+    panel.classList.remove("state-friends");
+    panel.classList.add("state-groups");
+    const tabs = document.querySelectorAll(".panel-tab");
+    tabs[0].classList.remove("active");
+    tabs[1].classList.add("active");
+  }
+</script>
+</body>
+</html>

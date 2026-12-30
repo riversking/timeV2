@@ -2,12 +2,15 @@ package com.rivers.user.service.impl;
 
 import com.rivers.core.constant.SessionConstant;
 import com.rivers.core.tree.TreeFactory;
+import com.rivers.core.proto.ProtoBeanMapper;
+import com.rivers.core.proto.ProtoCopyOptions;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.proto.*;
 import com.rivers.user.entity.TimerMenu;
 import com.rivers.user.entity.TimerRoleMenu;
 import com.rivers.user.entity.TimerUser;
 import com.rivers.user.entity.TimerUserRole;
+import com.rivers.user.repository.PortalUserRepository;
 import com.rivers.user.repository.TimerMenuRepository;
 import com.rivers.user.repository.TimerRoleMenuRepository;
 import com.rivers.user.repository.TimerUserRepository;
@@ -16,6 +19,7 @@ import com.rivers.user.service.IUserService;
 import com.rivers.user.util.PasswordGenerator;
 import com.rivers.user.util.PasswordHasher;
 import com.rivers.user.vo.MenuTreeVO;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -25,39 +29,28 @@ import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
 @Service
 @Slf4j
+@RequiredArgsConstructor
 public class UserServiceImpl implements IUserService {
 
     public static final String USER_EMPTY = "用户ID不能为空";
+    private static final String USER_NOT_FOUND_MSG = "用户不存在";
     private static final Integer NOT_DELETED = 0;
     private static final String ONLINE_KEY_PREFIX = "user:online:";
     private static final String ADMIN_DISABLED_PREFIX = "admin:user:disabled:";
     private static final String ADMIN_PWD_RESET_PREFIX = "admin:user:pwd-reset:";
-    private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final TimerUserRepository timerUserRepository;
     private final TimerUserRoleRepository timerUserRoleRepository;
     private final TimerRoleMenuRepository timerRoleMenuRepository;
     private final TimerMenuRepository timerMenuRepository;
+    private final PortalUserRepository portalUserRepository;
     private final ReactiveStringRedisTemplate reactiveRedisTemplate;
-
-    public UserServiceImpl(TimerUserRepository timerUserRepository,
-                           TimerUserRoleRepository timerUserRoleRepository,
-                           TimerRoleMenuRepository timerRoleMenuRepository,
-                           TimerMenuRepository timerMenuRepository,
-                           ReactiveStringRedisTemplate reactiveRedisTemplate) {
-        this.timerUserRepository = timerUserRepository;
-        this.timerUserRoleRepository = timerUserRoleRepository;
-        this.timerRoleMenuRepository = timerRoleMenuRepository;
-        this.timerMenuRepository = timerMenuRepository;
-        this.reactiveRedisTemplate = reactiveRedisTemplate;
-    }
 
     @Override
     public Mono<ResultVO<Void>> saveUser(SaveUserReq saveUserReq) {
@@ -80,29 +73,36 @@ public class UserServiceImpl implements IUserService {
                     if (Boolean.TRUE.equals(exists)) {
                         return Mono.just(ResultVO.<Void>fail("用户ID已存在"));
                     }
-                    String rawPassword = PasswordGenerator.generateComplexPassword(16);
-                    return Mono.fromCallable(() -> {
-                                TimerUser timerUser = new TimerUser();
-                                timerUser.setUsername(saveUserReq.getUsername());
-                                timerUser.setUserId(userId);
-                                timerUser.setPassword(PasswordHasher.hashSelfContained(rawPassword));
-                                timerUser.setPhone(saveUserReq.getPhone());
-                                timerUser.setMail(saveUserReq.getMail());
-                                timerUser.setUserCode(UUID.randomUUID().toString());
-                                timerUser.setCreateUser(currentUserId);
-                                timerUser.setUpdateUser(currentUserId);
-                                timerUser.setCreateTime(LocalDateTime.now());
-                                timerUser.setUpdateTime(LocalDateTime.now());
-                                return timerUser;
-                            })
-                            .subscribeOn(Schedulers.boundedElastic())
-                            .flatMap(timerUserRepository::save)
-                            .thenReturn(ResultVO.<Void>ok());
+                    return portalUserRepository.existsByUsernameAndIsDeleted(userId, NOT_DELETED)
+                            .flatMap(portalExists -> Boolean.TRUE.equals(portalExists)
+                                    ? Mono.just(ResultVO.<Void>fail("该登录名已被门户用户使用，后台账号不可与其同名"))
+                                    : createAdminUser(saveUserReq, userId, currentUserId));
                 })
                 .onErrorResume(Exception.class, e -> {
                     log.error("保存用户失败", e);
                     return Mono.just(ResultVO.fail("系统异常"));
                 });
+    }
+
+    private Mono<ResultVO<Void>> createAdminUser(SaveUserReq saveUserReq, String userId, String currentUserId) {
+        String rawPassword = PasswordGenerator.generateComplexPassword(16);
+        return Mono.fromCallable(() -> {
+                    TimerUser timerUser = new TimerUser();
+                    timerUser.setUsername(saveUserReq.getUsername());
+                    timerUser.setUserId(userId);
+                    timerUser.setPassword(PasswordHasher.hashSelfContained(rawPassword));
+                    timerUser.setPhone(saveUserReq.getPhone());
+                    timerUser.setMail(saveUserReq.getMail());
+                    timerUser.setUserCode(UUID.randomUUID().toString());
+                    timerUser.setCreateUser(currentUserId);
+                    timerUser.setUpdateUser(currentUserId);
+                    timerUser.setCreateTime(LocalDateTime.now());
+                    timerUser.setUpdateTime(LocalDateTime.now());
+                    return timerUser;
+                })
+                .subscribeOn(Schedulers.boundedElastic())
+                .flatMap(timerUserRepository::save)
+                .thenReturn(ResultVO.<Void>ok());
     }
 
     @Override
@@ -174,14 +174,9 @@ public class UserServiceImpl implements IUserService {
             return Mono.just(ResultVO.fail(USER_EMPTY));
         }
         return timerUserRepository.findByUserIdAndIsDeleted(userReq.getUserId(), NOT_DELETED)
-                .map(user -> ResultVO.ok(UserDetailRes.newBuilder()
-                        .setId(user.getId())
-                        .setUserId(user.getUserId())
-                        .setUsername(user.getUsername())
-                        .setMail(user.getMail())
-                        .setPhone(user.getPhone())
-                        .build()))
-                .switchIfEmpty(Mono.just(ResultVO.<UserDetailRes>fail("用户不存在")))
+                .map(user -> ResultVO.ok(
+                        ProtoBeanMapper.copy(user, UserDetailRes.newBuilder()).build()))
+                .switchIfEmpty(Mono.just(ResultVO.<UserDetailRes>fail(USER_NOT_FOUND_MSG)))
                 .onErrorResume(Exception.class, e -> {
                     log.error("查询用户详情失败", e);
                     return Mono.just(ResultVO.fail("查询用户详情失败"));
@@ -196,7 +191,7 @@ public class UserServiceImpl implements IUserService {
         String userId = userReq.getUserId();
         return timerUserRepository.softDeleteByUserId(userId)
                 .flatMap(rows -> rows == 0
-                        ? Mono.just(ResultVO.<Void>fail("用户不存在"))
+                        ? Mono.just(ResultVO.<Void>fail(USER_NOT_FOUND_MSG))
                         : syncAdminDisabledMark(userId, true).thenReturn(ResultVO.<Void>ok()))
                 .onErrorResume(Exception.class, e -> {
                     log.error("删除用户失败", e);
@@ -249,12 +244,8 @@ public class UserServiceImpl implements IUserService {
     public Mono<ResultVO<UserDetailRes>> getCurrentUser(CommonReq commonReq) {
         String userId = commonReq.getLoginUser().getUserId();
         return timerUserRepository.findByUserIdAndIsDeleted(userId, NOT_DELETED)
-                .map(user -> ResultVO.ok(UserDetailRes.newBuilder()
-                        .setUserId(user.getUserId())
-                        .setUsername(user.getUsername())
-                        .setMail(user.getMail())
-                        .setPhone(user.getPhone())
-                        .build()))
+                .map(user -> ResultVO.ok(
+                        ProtoBeanMapper.copy(user, UserDetailRes.newBuilder()).build()))
                 .defaultIfEmpty(ResultVO.ok(UserDetailRes.newBuilder().build()))
                 .onErrorResume(Exception.class, e -> {
                     log.error("获取当前用户失败", e);
@@ -275,7 +266,7 @@ public class UserServiceImpl implements IUserService {
     private Mono<ResultVO<Void>> changeUserStatus(String userId, String isDisable, LoginUser loginUser) {
         return timerUserRepository.updateDisable(userId, isDisable, loginUser.getUserId())
                 .flatMap(rows -> rows == 0
-                        ? Mono.just(ResultVO.<Void>fail("用户不存在"))
+                        ? Mono.just(ResultVO.<Void>fail(USER_NOT_FOUND_MSG))
                         : syncAdminDisabledMark(userId, "1".equals(isDisable))
                         .thenReturn(ResultVO.<Void>ok()))
                 .onErrorResume(Exception.class, e -> {
@@ -337,11 +328,11 @@ public class UserServiceImpl implements IUserService {
                                     .subscribeOn(Schedulers.boundedElastic())
                                     .flatMap(hash -> timerUserRepository.updatePassword(userId, hash)
                                             .flatMap(rows -> rows == 0
-                                                    ? Mono.just(ResultVO.<Void>fail("用户不存在"))
+                                                    ? Mono.just(ResultVO.<Void>fail(USER_NOT_FOUND_MSG))
                                                     : syncPasswordResetMark(userId)
                                                     .thenReturn(ResultVO.<Void>ok())));
                         }))
-                .switchIfEmpty(Mono.just(ResultVO.<Void>fail("用户不存在")))
+                .switchIfEmpty(Mono.just(ResultVO.<Void>fail(USER_NOT_FOUND_MSG)))
                 .onErrorResume(Exception.class, e -> {
                     log.error("重置密码失败", e);
                     return Mono.just(ResultVO.fail("重置密码失败"));
@@ -383,16 +374,7 @@ public class UserServiceImpl implements IUserService {
     }
 
     private User toProtoUser(TimerUser user) {
-        return User.newBuilder()
-                .setId(user.getId())
-                .setUserId(user.getUserId())
-                .setUsername(user.getUsername())
-                .setMail(user.getMail())
-                .setPhone(user.getPhone())
-                .setIsDisable(user.getIsDisable())
-                .setCreateTime(formatTime(user.getCreateTime()))
-                .setUpdateTime(formatTime(user.getUpdateTime()))
-                .build();
+        return ProtoBeanMapper.copy(user, User.newBuilder(), ProtoCopyOptions.DATE_TIME).build();
     }
 
     private MenuTreeVO toMenuTreeVO(TimerMenu menu) {
@@ -409,7 +391,4 @@ public class UserServiceImpl implements IUserService {
         return vo;
     }
 
-    private static String formatTime(LocalDateTime time) {
-        return time == null ? "" : DATE_TIME_FORMATTER.format(time);
-    }
 }

@@ -20,15 +20,9 @@ public record TaskCompletedEvent(
         boolean advanceNode
 ) implements FlowEvent {
 
-    public static TaskCompletedEvent of(
-            FlowEventMetadata meta,
-            Long taskId, String taskNo, Long nodeInstanceId,
-            String taskName, String result, String comment, String completedBy,
-            boolean advanceNode) {
-        var enrichedMeta = new FlowEventMetadata(
-                meta.instanceId(), meta.instanceNo(), "TASK_COMPLETED",
-                meta.timestamp(), meta.operatorId(), meta.operatorName(), meta.variables(), meta.businessKey());
-        return new TaskCompletedEvent(enrichedMeta, taskId, taskNo, nodeInstanceId,
-                taskName, result, comment, completedBy, advanceNode);
+    public static TaskCompletedEvent of(FlowEventMetadata meta, TaskIdentity task, TaskOutcome outcome) {
+        return new TaskCompletedEvent(meta.withEventType("TASK_COMPLETED"),
+                task.taskId(), task.taskNo(), task.nodeInstanceId(), task.taskName(),
+                outcome.result(), outcome.comment(), outcome.completedBy(), outcome.advanceNode());
     }
 }

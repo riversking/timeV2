@@ -22,7 +22,7 @@
               <span class="follow-label">球队</span>
             </div>
             <div class="follow-stat">
-              <span class="follow-value">{{ isClientLoggedIn ? following.length : "—" }}</span>
+              <span class="follow-value">{{ isClientLoggedIn ? followingTotal : "—" }}</span>
               <span class="follow-label">关注的人</span>
             </div>
             <div class="follow-stat">
@@ -619,7 +619,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick, onMounted, watch } from "vue";
+import { ref, computed, nextTick, onBeforeUnmount, onMounted, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { Close, Delete, EditPen } from "@element-plus/icons-vue";
 import {
@@ -744,6 +744,7 @@ const pendingJoinTeamId = ref<number | null>(null);
 const activeCommunity = ref<PortalTeam | null>(null);
 
 const following = ref<SocialUser[]>([]);
+const followingTotal = ref(0);
 const followersCount = ref(0);
 const socialUpdatingId = ref<string | null>(null);
 const pendingFollowUser = ref<SocialUser | null>(null);
@@ -1248,6 +1249,7 @@ function isFollowing(userId: string) {
 function resetSocial() {
   myCommunityIds.value = [];
   following.value = [];
+  followingTotal.value = 0;
   followersCount.value = 0;
 }
 
@@ -1261,8 +1263,8 @@ async function loadSocial() {
     if (res.code === 200) {
       myCommunityIds.value = (res.data?.communityTeamIds || []).map(Number);
       following.value = res.data?.following || [];
-      followersCount.value =
-        res.data?.followersTotal ?? (res.data?.followers || []).length;
+      followingTotal.value = Number(res.data?.followingTotal ?? following.value.length);
+      followersCount.value = Number(res.data?.followersTotal ?? (res.data?.followers || []).length);
     }
   } catch (error) {
     console.error("加载社交数据失败:", error);
@@ -1333,7 +1335,11 @@ async function toggleUserFollow(userId: string, userName: string) {
     following.value = currentlyFollowing
       ? following.value.filter((user) => user.userId !== userId)
       : [{ userId, userName: userName || userId }, ...following.value];
+    followingTotal.value = currentlyFollowing
+      ? Math.max(0, followingTotal.value - 1)
+      : followingTotal.value + 1;
     ElMessage.success(currentlyFollowing ? "已取消关注" : "已关注");
+    window.dispatchEvent(new CustomEvent("portal-social-updated"));
   } catch (error) {
     console.error("关注操作失败:", error);
     ElMessage.error("操作失败，请稍后重试");
@@ -1395,6 +1401,28 @@ function onImgError(e: Event) {
   (e.target as HTMLImageElement).style.visibility = "hidden";
 }
 
+async function refreshSocialCounts() {
+  if (!isClientLoggedIn.value || document.visibilityState !== "visible") return;
+  try {
+    const res = await getMySocial({
+      followingPage: 1,
+      followingPageSize: 1,
+      followerPage: 1,
+      followerPageSize: 1,
+    });
+    if (res.code !== 200) return;
+    const data = res.data || {};
+    followingTotal.value = Number(data.followingTotal ?? 0);
+    followersCount.value = Number(data.followersTotal ?? 0);
+  } catch {
+    /* 静默 */
+  }
+}
+
+const onSocialVisible = () => {
+  if (document.visibilityState === "visible") refreshSocialCounts();
+};
+
 onMounted(() => {
   loadPage(true);
   loadHotNews();
@@ -1402,6 +1430,15 @@ onMounted(() => {
   if (isClientLoggedIn.value) {
     loadSocial();
   }
+  document.addEventListener("visibilitychange", onSocialVisible);
+  window.addEventListener("focus", refreshSocialCounts);
+  window.addEventListener("portal-social-updated", refreshSocialCounts);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener("visibilitychange", onSocialVisible);
+  window.removeEventListener("focus", refreshSocialCounts);
+  window.removeEventListener("portal-social-updated", refreshSocialCounts);
 });
 </script>
 

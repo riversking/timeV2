@@ -16,6 +16,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.util.*;
+import com.rivers.approval.event.TaskIdentity;
 
 /**
  * USER_TASK 节点处理器。
@@ -85,9 +86,10 @@ public class UserTaskHandler implements NodeHandler {
                     var plan = buildPlan(config, resolved);
                     var handlers = plan.handlers().isEmpty() ? List.of("") : plan.handlers();
                     // 2. 逐人建行：SEQUENTIAL 仅首位 PENDING，其余 WAITING；其他模式全部 PENDING
+                    var taskCtx = new TaskCreateContext(instance, nodeInstance, ctx);
                     return Flux.range(1, handlers.size())
-                            .concatMap(seq -> createTask(instance, nodeInstance,
-                                    handlers.get(seq - 1), plan.taskMode(), seq, ctx))
+                            .concatMap(seq -> createTask(taskCtx,
+                                    handlers.get(seq - 1), plan.taskMode(), seq))
                             .then();
                 });
     }
@@ -113,12 +115,13 @@ public class UserTaskHandler implements NodeHandler {
         return new TaskPlan(collectHandlers(config), resolveTaskMode(config));
     }
 
-    private Mono<Void> createTask(FlowInstance instance,
-                                  FlowNodeInstance nodeInstance,
-                                  String user,
-                                  String taskMode,
-                                  int seq,
-                                  NodeContext ctx) {
+    private record TaskCreateContext(FlowInstance instance, FlowNodeInstance nodeInstance,
+                                     NodeContext ctx) {
+    }
+
+    private Mono<Void> createTask(TaskCreateContext base, String user, String taskMode, int seq) {
+        var instance = base.instance();
+        var nodeInstance = base.nodeInstance();
         var status = SEQUENTIAL.equals(taskMode) && seq > 1 ? WAITING : PENDING;
         var task = FlowTask.builder()
                 .instanceId(instance.getId())
@@ -146,9 +149,11 @@ public class UserTaskHandler implements NodeHandler {
                             t.getId(), t.getTaskNo(), t.getAssignee(), t.getTaskMode());
                     var meta = FlowEventMetadata.of(
                             instance.getId(), instance.getInstanceNo(), "TASK_CREATED");
-                    ctx.eventBus().publish(TaskCreatedEvent.of(
-                            meta, t.getId(), t.getTaskNo(), nodeInstance.getId(),
-                            t.getTaskName(), t.getAssignee(), List.of(t.getAssignee())));
+                    base.ctx().eventBus().publish(TaskCreatedEvent.of(
+                            meta,
+                            new TaskIdentity(t.getId(), t.getTaskNo(), nodeInstance.getId(),
+                                    t.getTaskName()),
+                            t.getAssignee(), List.of(t.getAssignee())));
                 })
                 .then();
     }

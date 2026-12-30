@@ -16,11 +16,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import reactor.core.publisher.Mono;
 
-import java.time.LocalDateTime;
-
-import static com.rivers.core.util.DateTimeUtils.formatDate;
-import static com.rivers.core.util.ValueUtils.defaultInt;
-import static com.rivers.core.util.ValueUtils.defaultString;
+import com.rivers.core.proto.ProtoBeanMapper;
+import com.rivers.core.proto.ProtoCopyOptions;
 
 /**
  * <p>
@@ -88,16 +85,8 @@ public class CurrentSeasonServiceImpl implements ICurrentSeasonService {
     public Mono<ResultVO<GetCurrentSeasonRes>> getCurrentSeason() {
         return currentSeasonRepository.findActive()
                 .map(s -> GetCurrentSeasonRes.newBuilder()
-                        .setCurrentSeason(CurrentSeasonInfo.newBuilder()
-                                .setSeason(defaultInt(s.getSeason()))
-                                .setStartYear(defaultInt(s.getStartYear()))
-                                .setEndYear(defaultInt(s.getEndYear()))
-                                .setDescription(defaultString(s.getDescription()))
-                                .setRegularSeasonStartDate(formatDate(s.getRegularSeasonStartDate()))
-                                .setPostSeasonStartDate(formatDate(s.getPostSeasonStartDate()))
-                                .setSeasonType(defaultString(s.getSeasonType()))
-                                .setApiSeason(defaultString(s.getApiSeason()))
-                                .build())
+                        .setCurrentSeason(ProtoBeanMapper.copy(s, CurrentSeasonInfo.newBuilder(),
+                                ProtoCopyOptions.DATE).build())
                         .build())
                 .map(ResultVO::ok)
                 .defaultIfEmpty(ResultVO.ok(GetCurrentSeasonRes.newBuilder().getDefaultInstanceForType()));

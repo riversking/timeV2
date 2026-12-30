@@ -327,7 +327,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import {
@@ -504,14 +504,14 @@ const loadSocialPage = async (
     if (kind === "following") {
       const list = Array.isArray(data.following) ? data.following : [];
       social.value.following = append ? [...social.value.following, ...list] : list;
-      social.value.followingTotal = data.followingTotal ?? social.value.followingTotal;
-      social.value.followersTotal = data.followersTotal ?? social.value.followersTotal;
+      social.value.followingTotal = Number(data.followingTotal ?? 0);
+      social.value.followersTotal = Number(data.followersTotal ?? 0);
       followingPage.value = targetPage;
     } else {
       const list = Array.isArray(data.followers) ? data.followers : [];
       social.value.followers = append ? [...social.value.followers, ...list] : list;
-      social.value.followersTotal = data.followersTotal ?? social.value.followersTotal;
-      social.value.followingTotal = data.followingTotal ?? social.value.followingTotal;
+      social.value.followersTotal = Number(data.followersTotal ?? 0);
+      social.value.followingTotal = Number(data.followingTotal ?? 0);
       followersPage.value = targetPage;
     }
     social.value.communityTeamIds = data.communityTeamIds ?? social.value.communityTeamIds;
@@ -542,6 +542,35 @@ const refreshSocial = async () => {
     loadSocialPage("following", 1, false),
     loadSocialPage("followers", 1, false),
   ]);
+};
+
+const refreshSocialCounts = async () => {
+  if (!isClientLoggedIn.value || document.visibilityState !== "visible") return;
+  try {
+    const res = await getMySocial({
+      followingPage: 1,
+      followingPageSize: 1,
+      followerPage: 1,
+      followerPageSize: 1,
+    });
+    if (res.code !== 200) return;
+    const data = res.data || {};
+    const followingTotal = Number(data.followingTotal ?? 0);
+    const followersTotal = Number(data.followersTotal ?? 0);
+    if (
+      Number(social.value.followingTotal || 0) !== followingTotal ||
+      Number(social.value.followersTotal || 0) !== followersTotal
+    ) {
+      social.value.followingTotal = followingTotal;
+      social.value.followersTotal = followersTotal;
+    }
+  } catch {
+    /* 静默 */
+  }
+};
+
+const onSocialVisible = () => {
+  if (document.visibilityState === "visible") refreshSocialCounts();
 };
 
 const openDiscover = () => {
@@ -590,6 +619,7 @@ const toggleFollow = async (targetId: string, targetName: string, forceUnfollow 
     }
     ElMessage.success(following ? "已取消关注" : "关注成功");
     await refreshSocial();
+    window.dispatchEvent(new CustomEvent("portal-social-updated"));
   } catch (error) {
     ElMessage.error("操作失败");
   } finally {
@@ -635,7 +665,14 @@ const load = async () => {
     }
     profile.value = profileRes.data;
     if (socialRes.code === 200) {
-      social.value = socialRes.data || social.value;
+      const socialData = socialRes.data || {};
+      social.value = {
+        ...socialData,
+        followers: socialData.followers || [],
+        following: socialData.following || [],
+        followingTotal: Number(socialData.followingTotal ?? 0),
+        followersTotal: Number(socialData.followersTotal ?? 0),
+      };
     }
     if (teamList) {
       teams.value = teamList;
@@ -649,7 +686,18 @@ const load = async () => {
   }
 };
 
-onMounted(load);
+onMounted(() => {
+  load();
+  document.addEventListener("visibilitychange", onSocialVisible);
+  window.addEventListener("focus", refreshSocialCounts);
+  window.addEventListener("portal-social-updated", refreshSocialCounts);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener("visibilitychange", onSocialVisible);
+  window.removeEventListener("focus", refreshSocialCounts);
+  window.removeEventListener("portal-social-updated", refreshSocialCounts);
+});
 </script>
 
 <style scoped>

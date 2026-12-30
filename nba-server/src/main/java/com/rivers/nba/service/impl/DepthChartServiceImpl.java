@@ -20,15 +20,12 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
 
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-import static com.rivers.core.util.DateTimeUtils.formatDateTime;
-import static com.rivers.core.util.ValueUtils.defaultInt;
-import static com.rivers.core.util.ValueUtils.defaultLong;
-import static com.rivers.core.util.ValueUtils.defaultString;
+import com.rivers.core.proto.ProtoBeanMapper;
+import com.rivers.core.proto.ProtoCopyOptions;
 
 /**
  * <p>
@@ -112,16 +109,7 @@ public class DepthChartServiceImpl implements IDepthChartService {
                         return Mono.just(ResultVO.ok(GetDepthChartsRes.newBuilder().getDefaultInstanceForType()));
                     }
                     return getPageFlux(teamId, pageSize, offset)
-                            .map(d -> DepthChartInfo.newBuilder()
-                                    .setTeamId(defaultInt(d.getTeamId()))
-                                    .setPlayerId(defaultLong(d.getPlayerId()))
-                                    .setName(defaultString(d.getName()))
-                                    .setPositionCategory(defaultString(d.getPositionCategory()))
-                                    .setPosition(defaultString(d.getPosition()))
-                                    .setDepthOrder(defaultInt(d.getDepthOrder()))
-                                    .setDepthChartId(defaultInt(d.getDepthChartId()))
-                                    .setUpdated(formatDateTime(d.getUpdated()))
-                                    .build())
+                            .map(this::toProto)
                             .collectList()
                             .map(list -> GetDepthChartsRes.newBuilder()
                                     .setTotal(total)
@@ -129,6 +117,10 @@ public class DepthChartServiceImpl implements IDepthChartService {
                                     .build())
                             .map(ResultVO::ok);
                 });
+    }
+
+    private DepthChartInfo toProto(DepthChart d) {
+        return ProtoBeanMapper.copy(d, DepthChartInfo.newBuilder(), ProtoCopyOptions.DATE_TIME).build();
     }
 
     /**

@@ -9,6 +9,7 @@ import com.rivers.approval.repository.FlowDefinitionRepository;
 import com.rivers.approval.repository.FlowInstanceRepository;
 import com.rivers.approval.repository.FlowNodeInstanceRepository;
 import com.rivers.approval.rule.RuleEngineFacade;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
@@ -28,6 +29,7 @@ import java.util.Map;
  */
 @Component
 @Slf4j
+@RequiredArgsConstructor
 public class NextNodeProbe {
 
     private static final String USER_TASK = "USER_TASK";
@@ -38,18 +40,6 @@ public class NextNodeProbe {
     private final FlowNodeInstanceRepository nodeRepo;
     private final RuleEngineFacade ruleEngineFacade;
     private final ObjectMapper objectMapper;
-
-    public NextNodeProbe(FlowInstanceRepository instanceRepo,
-                         FlowDefinitionRepository defRepo,
-                         FlowNodeInstanceRepository nodeRepo,
-                         RuleEngineFacade ruleEngineFacade,
-                         ObjectMapper objectMapper) {
-        this.instanceRepo = instanceRepo;
-        this.defRepo = defRepo;
-        this.nodeRepo = nodeRepo;
-        this.ruleEngineFacade = ruleEngineFacade;
-        this.objectMapper = objectMapper;
-    }
 
     /**
      * 前瞻下一 USER_TASK 节点的处理人（逗号拼接；不确定返回空串）。

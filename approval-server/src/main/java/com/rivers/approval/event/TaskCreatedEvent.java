@@ -15,14 +15,10 @@ public record TaskCreatedEvent(
         List<String> candidateUsers
 ) implements FlowEvent {
 
-    public static TaskCreatedEvent of(
-            FlowEventMetadata meta,
-            Long taskId, String taskNo, Long nodeInstanceId,
-            String taskName, String assignee, List<String> candidateUsers) {
-        var enrichedMeta = new FlowEventMetadata(
-                meta.instanceId(), meta.instanceNo(), "TASK_CREATED",
-                meta.timestamp(), meta.operatorId(), meta.operatorName(), meta.variables(), meta.businessKey());
-        return new TaskCreatedEvent(enrichedMeta, taskId, taskNo, nodeInstanceId,
-                taskName, assignee, candidateUsers);
+    public static TaskCreatedEvent of(FlowEventMetadata meta, TaskIdentity task,
+                                      String assignee, List<String> candidateUsers) {
+        return new TaskCreatedEvent(meta.withEventType("TASK_CREATED"),
+                task.taskId(), task.taskNo(), task.nodeInstanceId(), task.taskName(),
+                assignee, candidateUsers);
     }
 }

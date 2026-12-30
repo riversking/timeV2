@@ -13,6 +13,7 @@ import com.rivers.moment.entity.UserFollow;
 import com.rivers.moment.repository.CommunityMemberRepository;
 import com.rivers.moment.repository.UserFollowRepository;
 import com.rivers.moment.service.ISocialService;
+import com.rivers.moment.service.SocialSseService;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
@@ -37,11 +38,14 @@ public class SocialServiceImpl implements ISocialService {
 
     private final CommunityMemberRepository communityMemberRepository;
     private final UserFollowRepository userFollowRepository;
+    private final SocialSseService socialSseService;
 
     public SocialServiceImpl(CommunityMemberRepository communityMemberRepository,
-                             UserFollowRepository userFollowRepository) {
+                             UserFollowRepository userFollowRepository,
+                             SocialSseService socialSseService) {
         this.communityMemberRepository = communityMemberRepository;
         this.userFollowRepository = userFollowRepository;
+        this.socialSseService = socialSseService;
     }
 
     @Override
@@ -133,7 +137,10 @@ public class SocialServiceImpl implements ISocialService {
         String targetUserName = StringUtils.defaultIfBlank(
                 StringUtils.trimToEmpty(req.getTargetUserName()), targetUserId);
         return complete(userFollowRepository.upsert(
-                followerId, followerName, targetUserId, targetUserName), "关注失败");
+                followerId, followerName, targetUserId, targetUserName), "关注失败")
+                .flatMap(result -> Integer.valueOf(200).equals(result.getCode())
+                        ? notifySocialChanged(followerId, targetUserId).thenReturn(result)
+                        : Mono.just(result));
     }
 
     @Override
@@ -143,7 +150,16 @@ public class SocialServiceImpl implements ISocialService {
         if (targetUserId.isEmpty()) {
             return Mono.just(ResultVO.fail("被关注用户不能为空"));
         }
-        return complete(userFollowRepository.unfollow(followerId, targetUserId), "取消关注失败");
+        return complete(userFollowRepository.unfollow(followerId, targetUserId), "取消关注失败")
+                .flatMap(result -> Integer.valueOf(200).equals(result.getCode())
+                        ? notifySocialChanged(followerId, targetUserId).thenReturn(result)
+                        : Mono.just(result));
+    }
+
+    private Mono<Void> notifySocialChanged(String followerId, String targetUserId) {
+        socialSseService.notifyUser(followerId);
+        socialSseService.notifyUser(targetUserId);
+        return Mono.empty();
     }
 
     private static SocialUser socialUser(String userId, String userName, boolean followed) {

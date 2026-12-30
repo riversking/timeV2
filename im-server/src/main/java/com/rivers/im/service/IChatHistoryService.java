@@ -8,4 +8,6 @@ import reactor.core.publisher.Mono;
 public interface IChatHistoryService {
 
     Mono<ResultVO<GetChatHistoryRes>> getChatHistory(GetChatHistoryReq req);
+
+    Mono<ResultVO<Void>> clearChatHistory(GetChatHistoryReq req);
 }

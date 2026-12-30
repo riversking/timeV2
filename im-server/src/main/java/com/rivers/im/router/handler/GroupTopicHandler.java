@@ -6,6 +6,7 @@ import com.rivers.im.mapper.TimerGroupMapper;
 import com.rivers.im.mapper.TimerGroupMemberMapper;
 import com.rivers.im.router.TopicHandler;
 import com.rivers.im.service.IWebSocketPushService;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -20,7 +21,6 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -29,6 +29,7 @@ import java.util.stream.Collectors;
 @Component
 @Slf4j
 @NullMarked
+@RequiredArgsConstructor
 public class GroupTopicHandler implements TopicHandler {
 
     private static final String ACTION = "action";
@@ -52,16 +53,6 @@ public class GroupTopicHandler implements TopicHandler {
     private final IWebSocketPushService webSocketPushService;
     private final ObjectMapper objectMapper;
     private final TransactionalOperator txOperator;
-
-    public GroupTopicHandler(TimerGroupMapper timerGroupMapper, TimerGroupMemberMapper timerGroupMemberMapper,
-                             IWebSocketPushService webSocketPushService, ObjectMapper objectMapper,
-                             TransactionalOperator txOperator) {
-        this.timerGroupMapper = timerGroupMapper;
-        this.timerGroupMemberMapper = timerGroupMemberMapper;
-        this.webSocketPushService = webSocketPushService;
-        this.objectMapper = objectMapper;
-        this.txOperator = txOperator;
-    }
 
 
     @Override

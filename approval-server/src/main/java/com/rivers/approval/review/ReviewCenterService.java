@@ -66,30 +66,36 @@ public class ReviewCenterService {
         String keyword = StringUtils.defaultString(req.keyword()).trim();
         String riskLevel = StringUtils.defaultString(req.riskLevel()).trim();
         return Mono.zip(
-                        reviewTaskRepository.page(definitionKey, assignee, keyword, riskLevel, size, offset)
+                        reviewTaskRepository.page(new ReviewTaskRepository.ReviewTaskQuery(
+                                        definitionKey, assignee, keyword, riskLevel, size, offset))
                                 .map(this::toVO)
                                 .collectList(),
                         reviewTaskRepository.count(definitionKey, assignee, keyword, riskLevel))
                 .map(tuple -> new ReviewPageRes(tuple.getT1(), tuple.getT2()));
     }
 
+    private record BatchActor(String userId, String userName, String definitionKey) {
+    }
+
     public Mono<BatchTaskRes> batchClaim(BatchTaskReq req, String userId, String userName,
                                          String definitionKey) {
-        return execute("claim", req, userId, userName, definitionKey);
+        return execute("claim", req, new BatchActor(userId, userName, definitionKey));
     }
 
     public Mono<BatchTaskRes> batchApprove(BatchTaskReq req, String userId, String userName,
                                            String definitionKey) {
-        return execute("approve", req, userId, userName, definitionKey);
+        return execute("approve", req, new BatchActor(userId, userName, definitionKey));
     }
 
     public Mono<BatchTaskRes> batchReject(BatchTaskReq req, String userId, String userName,
                                           String definitionKey) {
-        return execute("reject", req, userId, userName, definitionKey);
+        return execute("reject", req, new BatchActor(userId, userName, definitionKey));
     }
 
-    private Mono<BatchTaskRes> execute(String action, BatchTaskReq req, String userId,
-                                       String userName, String definitionKey) {
+    private Mono<BatchTaskRes> execute(String action, BatchTaskReq req, BatchActor actor) {
+        String userId = actor.userId();
+        String userName = actor.userName();
+        String definitionKey = actor.definitionKey();
         List<String> rawTaskNos = req.taskNos() == null ? List.of() : req.taskNos();
         if (rawTaskNos.size() > MAX_BATCH) {
             List<BatchFailure> failures = rawTaskNos.stream()
@@ -201,13 +207,8 @@ public class ReviewCenterService {
         if (StringUtils.isBlank(json)) {
             return Map.of();
         }
-        try {
-            return objectMapper.readValue(json, new TypeReference<Map<String, Object>>() {
-            });
-        } catch (Exception e) {
-            log.warn("[ReviewCenter] 流程变量解析失败: {}", e.getMessage());
-            return Map.of();
-        }
+        return objectMapper.readValue(json, new TypeReference<Map<String, Object>>() {
+        });
     }
 
     private String text(Object value) {

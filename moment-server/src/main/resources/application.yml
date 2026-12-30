@@ -1,6 +1,10 @@
 spring:
   application:
     name: moment-server
+  data:
+    redis:
+      repositories:
+        enabled: false
   cloud:
     nacos:
       config:

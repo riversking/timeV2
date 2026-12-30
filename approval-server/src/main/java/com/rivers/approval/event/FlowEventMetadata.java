@@ -46,6 +46,14 @@ public record FlowEventMetadata(
     }
 
     /**
+     * 返回一个修改了事件类型的新副本
+     */
+    public FlowEventMetadata withEventType(String eventType) {
+        return new FlowEventMetadata(instanceId, instanceNo, eventType,
+                timestamp, operatorId, operatorName, variables, businessKey);
+    }
+
+    /**
      * 返回一个修改了 variables 的新副本（不可变更新）
      */
     public FlowEventMetadata withVariables(Map<String, Object> newVars) {

@@ -21,6 +21,18 @@ x-service-base: &service-base
       max-file: "3"
 
 services:
+  frontend:
+    <<: *service-base
+    mem_limit: 128m
+    build:
+      context: ./timer-admin
+      dockerfile: Dockerfile
+    image: timev2/frontend:local
+    ports:
+      - "0.0.0.0:80:80"
+    depends_on:
+      - gateway
+
   gateway:
     <<: *service-base
     build:
@@ -32,6 +44,7 @@ services:
     environment:
       <<: *container-env
       SPRING_CONFIG_IMPORT: nacos:gateway-server.yml?group=CONTAINER
+      GATEWAY_TRUSTED_PROXIES: "127.0.0.1,::1,0:0:0:0:0:0:0:1,172.16.0.0/12"
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError"
     depends_on:
       - user-server
@@ -40,6 +53,7 @@ services:
       - timer-batch
       - im-server
       - approval-server
+      - rule-engine-server
       - ai-server
 
   user-server:
@@ -127,4 +141,16 @@ services:
       SPRING_CONFIG_IMPORT: optional:nacos:ai-server.yml?group=CONTAINER
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:?请先导出 DASHSCOPE_API_KEY}
       RIVERS_GATEWAY_SECRET_FILTER_ENABLED: "true"
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError"
+
+  rule-engine-server:
+    <<: *service-base
+    mem_limit: 512m
+    build:
+      context: ./rule-engine-server
+      dockerfile: Dockerfile
+    image: timev2/rule-engine-server:local
+    environment:
+      <<: *container-env
+      SPRING_CONFIG_IMPORT: optional:nacos:rule-engine-server.yml?group=CONTAINER
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError"

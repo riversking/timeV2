@@ -68,15 +68,18 @@ public class ReviewTaskRepository {
         this.databaseClient = databaseClient;
     }
 
-    public Flux<ReviewTaskRow> page(String definitionKey, String assignee, String keyword,
-                                    String riskLevel, int limit, long offset) {
+    public record ReviewTaskQuery(String definitionKey, String assignee, String keyword,
+                                  String riskLevel, int limit, long offset) {
+    }
+
+    public Flux<ReviewTaskRow> page(ReviewTaskQuery query) {
         return databaseClient.sql(PAGE_SQL)
-                .bind("definitionKey", definitionKey)
-                .bind("assignee", assignee)
-                .bind("keyword", keyword)
-                .bind("riskLevel", riskLevel)
-                .bind("limit", limit)
-                .bind("offset", offset)
+                .bind("definitionKey", query.definitionKey())
+                .bind("assignee", query.assignee())
+                .bind("keyword", query.keyword())
+                .bind("riskLevel", query.riskLevel())
+                .bind("limit", query.limit())
+                .bind("offset", query.offset())
                 .map((row, meta) -> new ReviewTaskRow(
                         row.get("task_no", String.class),
                         row.get("instance_id", Long.class),

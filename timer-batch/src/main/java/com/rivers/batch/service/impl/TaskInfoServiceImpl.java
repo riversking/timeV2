@@ -29,6 +29,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import com.rivers.core.proto.ProtoBeanMapper;
+import com.rivers.core.proto.ProtoCopyOptions;
 
 /**
  * @author xx
@@ -240,25 +242,15 @@ public class TaskInfoServiceImpl implements ITaskInfoService {
         Map<String, JobRunTimeVO> jobRunTimeMap = jobRunTimes.stream()
                 .collect(Collectors.toMap(JobRunTimeVO::getJobName, v -> v));
         List<JobDetailRes> jobs = records.stream()
-                .map(i ->
-                        JobDetailRes.newBuilder()
-                                .setId(i.getId())
-                                .setTaskName(i.getTaskName())
-                                .setJobName(i.getJobName())
-                                .setServerName(i.getServerName())
-                                .setCron(i.getCron())
-                                .setEmail(i.getEmail())
-                                .setStatus(i.getStatus())
-                                .setCreateTime(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-                                        .format(i.getCreateTime()))
-                                .setLastRunTime(Optional.ofNullable(jobRunTimeMap.get(i.getTaskName()))
-                                        .map(t -> DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-                                                .format(t.getLastUpdated()))
-                                        .orElse(""))
-                                .setRunStatus(Optional.ofNullable(jobRunTimeMap.get(i.getTaskName()))
-                                        .map(JobRunTimeVO::getStatus)
-                                        .orElse(""))
-                                .build())
+                .map(i -> ProtoBeanMapper.copy(i, JobDetailRes.newBuilder(), ProtoCopyOptions.DATE_TIME)
+                        .setLastRunTime(Optional.ofNullable(jobRunTimeMap.get(i.getTaskName()))
+                                .map(t -> DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+                                        .format(t.getLastUpdated()))
+                                .orElse(""))
+                        .setRunStatus(Optional.ofNullable(jobRunTimeMap.get(i.getTaskName()))
+                                .map(JobRunTimeVO::getStatus)
+                                .orElse(""))
+                        .build())
                 .toList();
         return ResultVO.ok(JobPageRes.newBuilder()
                 .addAllJobs(jobs)
@@ -271,17 +263,9 @@ public class TaskInfoServiceImpl implements ITaskInfoService {
         long id = commonTaskReq.getId();
         TaskInfo taskInfo = taskInfoMapper.selectById(id);
         JobDetailRes jobDetailRes = Optional.ofNullable(taskInfo)
-                .map(i -> {
-                    return JobDetailRes.newBuilder()
-                            .setId(taskInfo.getId())
-                            .setTaskName(taskInfo.getTaskName())
-                            .setJobName(taskInfo.getJobName())
-                            .setServerName(taskInfo.getServerName())
-                            .setCron(taskInfo.getCron())
-                            .setEmail(taskInfo.getEmail())
-                            .setStatus(taskInfo.getStatus())
-                            .build();
-                }).orElse(JobDetailRes.newBuilder().build());
+                .map(i -> ProtoBeanMapper.copy(i, JobDetailRes.newBuilder(),
+                        ProtoCopyOptions.DATE_TIME).build())
+                .orElse(JobDetailRes.newBuilder().build());
         return ResultVO.ok(jobDetailRes);
     }
 

@@ -5,6 +5,7 @@ import com.rivers.im.mapper.TimerGroupMemberMapper;
 import com.rivers.im.router.TopicHandler;
 import com.rivers.im.service.IWebSocketPushService;
 import com.rivers.im.util.SnowflakeIdGenerator;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.data.r2dbc.core.R2dbcEntityTemplate;
@@ -19,6 +20,7 @@ import java.time.LocalDateTime;
 @Component
 @Slf4j
 @NullMarked
+@RequiredArgsConstructor
 public class ChatTopicHandler implements TopicHandler {
 
     private static final String CONTENT = "content";
@@ -35,16 +37,6 @@ public class ChatTopicHandler implements TopicHandler {
     private final R2dbcEntityTemplate entityTemplate;
     private final SnowflakeIdGenerator snowflakeIdGenerator;
     private final ObjectMapper objectMapper;
-
-    public ChatTopicHandler(IWebSocketPushService pushService, TimerGroupMemberMapper timerGroupMemberMapper,
-                            R2dbcEntityTemplate entityTemplate, SnowflakeIdGenerator snowflakeIdGenerator,
-                            ObjectMapper objectMapper) {
-        this.webSocketPushService = pushService;
-        this.timerGroupMemberMapper = timerGroupMemberMapper;
-        this.entityTemplate = entityTemplate;
-        this.snowflakeIdGenerator = snowflakeIdGenerator;
-        this.objectMapper = objectMapper;
-    }
 
     @Override
     public String getTopic() {
@@ -76,9 +68,9 @@ public class ChatTopicHandler implements TopicHandler {
         long msgId = resolveMsgId(payload);
         log.debug("💬 [Chat] 私聊消息 userId={} -> {}, msgId={}, length={}",
                 userId, toUserId, msgId, content.length());
-        var chatData = buildChatData(userId, toUserId, "private", null, content, msgId);
+        var chatData = buildChatData(userId, toUserId, "private", new ChatPayload(null, content, msgId));
         // 先落库再推送：推送失败（离线）不影响消息持久化，接收方上线后可拉取
-        return saveMessage(msgId, userId, toUserId, null, content)
+        return saveMessage(new MessageRecordSpec(msgId, userId, toUserId, null, content))
                 .then(pushAndIgnoreFailure(toUserId, chatData, "私聊"))
                 .then(sendResult(userId, payload, true, "发送成功"))
                 .onErrorResume(e -> {
@@ -98,10 +90,10 @@ public class ChatTopicHandler implements TopicHandler {
         long msgId = resolveMsgId(payload);
         log.debug("💬 [Chat] 群聊消息 groupId={}, userId={}, msgId={}, length={}",
                 groupId, userId, msgId, content.length());
-        var chatData = buildChatData(userId, to, "group", groupId, content, msgId);
+        var chatData = buildChatData(userId, to, "group", new ChatPayload(groupId, content, msgId));
         // 仅群成员可发言：非成员不得向群内成员广播消息
         return timerGroupMemberMapper.selectByGroupIdAndUserId(groupId, userId)
-                .flatMap(member -> saveMessage(msgId, userId, "0", groupId, content)
+                .flatMap(member -> saveMessage(new MessageRecordSpec(msgId, userId, "0", groupId, content))
                         .then(timerGroupMemberMapper.selectByGroupId(groupId)
                                 .filter(target -> !target.getUserId().equals(userId))
                                 .flatMap(target -> pushAndIgnoreFailure(target.getUserId(), chatData, "群聊"))
@@ -119,17 +111,19 @@ public class ChatTopicHandler implements TopicHandler {
                 });
     }
 
-    private ObjectNode buildChatData(String userId, String to, String chatType,
-                                     Long groupId, String content, long msgId) {
+    private record ChatPayload(Long groupId, String content, long msgId) {
+    }
+
+    private ObjectNode buildChatData(String userId, String to, String chatType, ChatPayload payload) {
         ObjectNode chatData = objectMapper.createObjectNode()
                 .put("from", userId)
                 .put("to", to)
-                .put(CONTENT, content)
+                .put(CONTENT, payload.content())
                 .put("chatType", chatType)
-                .put(MSG_ID, msgId)
+                .put(MSG_ID, payload.msgId())
                 .put("ts", System.currentTimeMillis());
-        if (groupId != null) {
-            chatData.put("groupId", groupId);
+        if (payload.groupId() != null) {
+            chatData.put("groupId", payload.groupId());
         }
         return chatData;
     }
@@ -137,27 +131,30 @@ public class ChatTopicHandler implements TopicHandler {
     /**
      * 消息先落 timer_message（状态/时间等由服务端填充），id 作为对外 msgId 返回给客户端
      */
-    private Mono<Void> saveMessage(long msgId, String fromUserId, String toUserId,
-                                   Long groupId, String content) {
+    private record MessageRecordSpec(long msgId, String fromUserId, String toUserId,
+                                     Long groupId, String content) {
+    }
+
+    private Mono<Void> saveMessage(MessageRecordSpec spec) {
         LocalDateTime now = LocalDateTime.now();
         TimerMessage message = new TimerMessage();
-        message.setId(msgId);
-        message.setFromUserId(fromUserId);
-        message.setToUserId(toUserId);
+        message.setId(spec.msgId());
+        message.setFromUserId(spec.fromUserId());
+        message.setToUserId(spec.toUserId());
         // 表字段均为 NOT NULL：私聊显式写 group_id=0，文件位留空串
-        message.setGroupId(groupId == null ? 0L : groupId);
+        message.setGroupId(spec.groupId() == null ? 0L : spec.groupId());
         message.setFileUrl("");
         message.setMessageType(MESSAGE_TYPE_TEXT);
-        message.setContent(content);
+        message.setContent(spec.content());
         message.setReadStatus((byte) 0);
         message.setSentTime(now);
         message.setCreateTime(now);
-        message.setCreateUser(fromUserId);
-        message.setUpdateUser(fromUserId);
+        message.setCreateUser(spec.fromUserId());
+        message.setUpdateUser(spec.fromUserId());
         // 显式雪花 ID 必须走 insert：repository.save 见非空 @Id 会判定为已存在并执行 UPDATE（静默 0 行）
         return entityTemplate.insert(message)
                 .doOnSuccess(saved -> log.debug("📝 [Chat] 消息已入库: id={}, to={}, groupId={}",
-                        msgId, toUserId, groupId))
+                        spec.msgId(), spec.toUserId(), spec.groupId()))
                 .then();
     }
 

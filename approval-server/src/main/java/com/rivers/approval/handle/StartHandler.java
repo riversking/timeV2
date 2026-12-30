@@ -9,6 +9,7 @@ import reactor.core.publisher.Mono;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import com.rivers.approval.event.NodeIdentity;
 
 @Component
 @Slf4j
@@ -38,10 +39,8 @@ public class StartHandler implements NodeHandler {
                             "NODE_COMPLETED");
                     var event = NodeCompletedEvent.of(
                             meta,
-                            nodeInstance.getId(),
-                            nodeInstance.getNodeId(),
-                            nodeInstance.getNodeName(),
-                            nodeInstance.getNodeType(),
+                            new NodeIdentity(nodeInstance.getId(), nodeInstance.getNodeId(),
+                                    nodeInstance.getNodeName(), nodeInstance.getNodeType()),
                             null,     // outputVariables
                             null      // targetNodeId（Start 不选分支）
                     );

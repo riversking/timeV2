@@ -2,46 +2,45 @@ package com.rivers.ai.config;
 
 import com.rivers.ai.client.MomentServerClient;
 import com.rivers.ai.client.NbaServerClient;
-import io.netty.channel.ChannelOption;
-import org.springframework.beans.factory.annotation.Value;
+import com.rivers.core.http.ProtoHttpClientFactory;
+import com.rivers.moment.GetMySocialRes;
+import com.rivers.nba.GetCurrentSeasonRes;
+import com.rivers.nba.GetEspnTransactionTeamsRes;
+import com.rivers.nba.GetEspnTransactionsRes;
+import com.rivers.nba.GetGameCalendarRes;
+import com.rivers.nba.GetGameDetailRes;
+import com.rivers.nba.GetGamesRes;
+import com.rivers.nba.GetNewsDetailRes;
+import com.rivers.nba.GetNewsRes;
+import com.rivers.nba.GetPlayerDetailRes;
+import com.rivers.nba.GetPlayerSeasonStatsRes;
+import com.rivers.nba.GetPlayerStatLeadersRes;
+import com.rivers.nba.GetPlayersRes;
+import com.rivers.nba.GetTeamSeasonStatsRes;
+import com.rivers.nba.GetTeamStandingsRes;
+import com.rivers.nba.GetTeamsRes;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.client.reactive.ReactorClientHttpConnector;
-import org.springframework.web.reactive.function.client.WebClient;
-import org.springframework.web.reactive.function.client.support.WebClientAdapter;
-import org.springframework.web.service.invoker.HttpServiceProxyFactory;
-import reactor.netty.http.client.HttpClient;
 
-import java.time.Duration;
-
+/**
+ * ai-server 声明式 HTTP 客户端注册：公共工厂（ProtoHttpClientFactory）负责
+ * proto 编解码器、网关密钥与超时，这里只声明各客户端的 proto 响应类型。
+ */
 @Configuration
 public class AiHttpClientConfig {
 
-    /** 内部服务直连需携带网关共享密钥（nba-server 有 GatewaySecretFilter） */
-    @Value("${rivers.gateway.secret:${RIVERS_GATEWAY_SECRET:}}")
-    private String gatewaySecret;
-
     @Bean
-    public NbaServerClient nbaServerClient(WebClient.Builder webClientBuilder) {
-        return createClient(webClientBuilder, NbaServerClient.class);
+    public NbaServerClient nbaServerClient(ProtoHttpClientFactory factory) {
+        return factory.create(NbaServerClient.class,
+                GetGamesRes.class, GetGameCalendarRes.class, GetGameDetailRes.class,
+                GetTeamStandingsRes.class, GetPlayerStatLeadersRes.class, GetTeamSeasonStatsRes.class,
+                GetTeamsRes.class, GetCurrentSeasonRes.class, GetEspnTransactionTeamsRes.class,
+                GetEspnTransactionsRes.class, GetPlayersRes.class, GetPlayerDetailRes.class,
+                GetPlayerSeasonStatsRes.class, GetNewsRes.class, GetNewsDetailRes.class);
     }
 
     @Bean
-    public MomentServerClient momentServerClient(WebClient.Builder webClientBuilder) {
-        return createClient(webClientBuilder, MomentServerClient.class);
-    }
-
-    private <T> T createClient(WebClient.Builder webClientBuilder, Class<T> clientType) {
-        HttpClient httpClient = HttpClient.create()
-                .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 3000)
-                .responseTimeout(Duration.ofSeconds(8));
-        WebClient webClient = webClientBuilder.clone()
-                .clientConnector(new ReactorClientHttpConnector(httpClient))
-                .defaultHeader("X-Gateway-Secret", gatewaySecret)
-                .build();
-        return HttpServiceProxyFactory
-                .builderFor(WebClientAdapter.create(webClient))
-                .build()
-                .createClient(clientType);
+    public MomentServerClient momentServerClient(ProtoHttpClientFactory factory) {
+        return factory.create(MomentServerClient.class, GetMySocialRes.class);
     }
 }

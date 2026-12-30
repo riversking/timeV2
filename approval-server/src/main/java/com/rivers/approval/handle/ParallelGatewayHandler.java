@@ -3,6 +3,7 @@ package com.rivers.approval.handle;
 import com.rivers.approval.entity.FlowNodeInstance;
 import com.rivers.approval.event.FlowEventMetadata;
 import com.rivers.approval.event.NodeCompletedEvent;
+import com.rivers.approval.event.NodeIdentity;
 import com.rivers.approval.model.EdgeDef;
 import com.rivers.approval.model.NodeContext;
 import com.rivers.approval.model.NodeDef;
@@ -112,10 +113,8 @@ public class ParallelGatewayHandler implements NodeHandler {
                             instance.getId(), instance.getInstanceNo(), NODE_COMPLETED);
                     ctx.eventBus().publish(NodeCompletedEvent.of(
                             meta,
-                            nodeInstance.getId(),
-                            nodeInstance.getNodeId(),
-                            nodeInstance.getNodeName(),
-                            nodeInstance.getNodeType(),
+                            new NodeIdentity(nodeInstance.getId(), nodeInstance.getNodeId(),
+                                    nodeInstance.getNodeName(), nodeInstance.getNodeType()),
                             Collections.emptyMap(),
                             null));
                     return Mono.empty();
@@ -260,10 +259,8 @@ public class ParallelGatewayHandler implements NodeHandler {
                             instance.getId(), instance.getInstanceNo(), NODE_COMPLETED);
                     ctx.eventBus().publish(NodeCompletedEvent.of(
                             meta,
-                            nodeInstance.getId(),
-                            nodeInstance.getNodeId(),
-                            nodeInstance.getNodeName(),
-                            nodeInstance.getNodeType(),
+                            new NodeIdentity(nodeInstance.getId(), nodeInstance.getNodeId(),
+                                    nodeInstance.getNodeName(), nodeInstance.getNodeType()),
                             Collections.emptyMap(),
                             null));
                     return Mono.empty();
@@ -291,10 +288,8 @@ public class ParallelGatewayHandler implements NodeHandler {
                             instance.getId(), instance.getInstanceNo(), NODE_COMPLETED);
                     ctx.eventBus().publish(NodeCompletedEvent.of(
                             meta,
-                            nodeInstance.getId(),
-                            nodeInstance.getNodeId(),
-                            nodeInstance.getNodeName(),
-                            nodeInstance.getNodeType(),
+                            new NodeIdentity(nodeInstance.getId(), nodeInstance.getNodeId(),
+                                    nodeInstance.getNodeName(), nodeInstance.getNodeType()),
                             Collections.emptyMap(),
                             null));
                     return Mono.empty();

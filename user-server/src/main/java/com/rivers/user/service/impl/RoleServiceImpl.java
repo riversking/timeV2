@@ -1,6 +1,8 @@
 package com.rivers.user.service.impl;
 
 import com.google.protobuf.ProtocolStringList;
+import com.rivers.core.proto.ProtoBeanMapper;
+import com.rivers.core.proto.ProtoCopyOptions;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.proto.*;
 import com.rivers.user.entity.TimerRole;
@@ -17,7 +19,6 @@ import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -28,7 +29,6 @@ public class RoleServiceImpl implements IRoleService {
 
     public static final String ROLE_EMPTY = "角色编码不能为空";
     private static final Integer NOT_DELETED = 0;
-    private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final TimerRoleRepository timerRoleRepository;
     private final TimerUserRepository timerUserRepository;
@@ -149,11 +149,8 @@ public class RoleServiceImpl implements IRoleService {
             return Mono.just(ResultVO.fail(ROLE_EMPTY));
         }
         return timerRoleRepository.findByRoleCodeAndIsDeleted(roleDetailReq.getRoleCode(), NOT_DELETED)
-                .map(role -> ResultVO.ok(RoleDetailRes.newBuilder()
-                        .setId(role.getId())
-                        .setRoleCode(role.getRoleCode())
-                        .setRoleName(role.getRoleName())
-                        .build()))
+                .map(role -> ResultVO.ok(
+                        ProtoBeanMapper.copy(role, RoleDetailRes.newBuilder()).build()))
                 .defaultIfEmpty(ResultVO.ok(RoleDetailRes.newBuilder().build()))
                 .onErrorResume(Exception.class, e -> {
                     log.error("查询角色详情失败", e);
@@ -307,16 +304,6 @@ public class RoleServiceImpl implements IRoleService {
     }
 
     private Role toProtoRole(TimerRole role) {
-        return Role.newBuilder()
-                .setId(role.getId())
-                .setRoleCode(role.getRoleCode())
-                .setRoleName(role.getRoleName())
-                .setCreateTime(formatTime(role.getCreateTime()))
-                .setUpdateTime(formatTime(role.getUpdateTime()))
-                .build();
-    }
-
-    private static String formatTime(LocalDateTime time) {
-        return time == null ? "" : DATE_TIME_FORMATTER.format(time);
+        return ProtoBeanMapper.copy(role, Role.newBuilder(), ProtoCopyOptions.DATE_TIME).build();
     }
 }

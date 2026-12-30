@@ -139,7 +139,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onBeforeUnmount } from "vue";
+import { computed, ref, watch, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { getPlayerPage, getGamePage, getNews, getRecentGames } from "@/api/portal";
@@ -546,6 +546,9 @@ onMounted(() => {
   flex-direction: column;
   gap: 10px;
   min-height: 120px;
+  max-height: 620px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .recent-item {

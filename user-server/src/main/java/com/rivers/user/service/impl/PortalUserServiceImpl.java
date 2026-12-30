@@ -1,5 +1,7 @@
 package com.rivers.user.service.impl;
 
+import com.rivers.core.proto.ProtoBeanMapper;
+import com.rivers.core.proto.ProtoCopyOptions;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.proto.DiscoverPortalUser;
 import com.rivers.proto.DiscoverPortalUserReq;
@@ -12,6 +14,7 @@ import com.rivers.proto.SavePortalUserReq;
 import com.rivers.proto.UpdatePortalUserStatusReq;
 import com.rivers.user.entity.PortalUserEntity;
 import com.rivers.user.repository.PortalUserRepository;
+import com.rivers.user.repository.TimerUserRepository;
 import com.rivers.user.service.IPortalUserService;
 import com.rivers.user.util.PasswordHasher;
 import com.rivers.user.util.PortalAccountValidator;
@@ -25,7 +28,6 @@ import reactor.core.scheduler.Schedulers;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.UUID;
 
 /**
@@ -39,17 +41,20 @@ import java.util.UUID;
 public class PortalUserServiceImpl implements IPortalUserService {
 
     private static final Integer NOT_DELETED = 0;
-    private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final String PORTAL_DISABLED_PREFIX = "portal:user:disabled:";
     private static final Duration PORTAL_DISABLED_TTL = Duration.ofDays(30);
 
     private final PortalUserRepository portalUserRepository;
 
+    private final TimerUserRepository timerUserRepository;
+
     private final ReactiveStringRedisTemplate redisTemplate;
 
     public PortalUserServiceImpl(PortalUserRepository portalUserRepository,
+                                 TimerUserRepository timerUserRepository,
                                  ReactiveStringRedisTemplate redisTemplate) {
         this.portalUserRepository = portalUserRepository;
+        this.timerUserRepository = timerUserRepository;
         this.redisTemplate = redisTemplate;
     }
 
@@ -85,14 +90,8 @@ public class PortalUserServiceImpl implements IPortalUserService {
             return Mono.just(ResultVO.fail("未登录"));
         }
         return portalUserRepository.findByPortalUserIdAndIsDeleted(portalUserId, NOT_DELETED)
-                .map(user -> ResultVO.ok(PortalProfileRes.newBuilder()
-                        .setPortalUserId(StringUtils.defaultString(user.getPortalUserId()))
-                        .setUsername(StringUtils.defaultString(user.getUsername()))
-                        .setNickname(StringUtils.defaultString(user.getNickname()))
-                        .setAvatar(StringUtils.defaultString(user.getAvatar()))
-                        .setCreateTime(user.getCreateTime() == null
-                                ? "" : DATE_TIME_FORMATTER.format(user.getCreateTime()))
-                        .setJerseyNumber(user.getJerseyNumber() == null ? 0 : user.getJerseyNumber())
+                .map(user -> ResultVO.ok(ProtoBeanMapper.copy(user, PortalProfileRes.newBuilder(),
+                                ProtoCopyOptions.DATE_TIME)
                         .setJerseyCustomized(user.getJerseyNumber() != null)
                         .build()))
                 .switchIfEmpty(Mono.just(ResultVO.<PortalProfileRes>fail("用户不存在")))
@@ -118,11 +117,8 @@ public class PortalUserServiceImpl implements IPortalUserService {
                         return Mono.just(ResultVO.ok(DiscoverPortalUserRes.newBuilder().build()));
                     }
                     return portalUserRepository.pageDiscover(currentUserId, keyword, pageSize, offset)
-                            .map(user -> DiscoverPortalUser.newBuilder()
-                                    .setPortalUserId(StringUtils.defaultString(user.getPortalUserId()))
-                                    .setUsername(StringUtils.defaultString(user.getUsername()))
-                                    .setNickname(StringUtils.defaultString(user.getNickname()))
-                                    .build())
+                            .map(user -> ProtoBeanMapper.copy(user,
+                                    DiscoverPortalUser.newBuilder()).build())
                             .collectList()
                             .map(users -> ResultVO.ok(DiscoverPortalUserRes.newBuilder()
                                     .setTotal(total)
@@ -161,8 +157,11 @@ public class PortalUserServiceImpl implements IPortalUserService {
         if (invalid != null) {
             return Mono.just(ResultVO.fail(invalid));
         }
-        return portalUserRepository.existsByUsernameAndIsDeleted(username, NOT_DELETED)
-                .flatMap(exists -> {
+        return timerUserRepository.existsByUserIdAndIsDeleted(username, NOT_DELETED)
+                .flatMap(adminExists -> Boolean.TRUE.equals(adminExists)
+                        ? Mono.just(ResultVO.<Void>fail("该用户名已被后台账号使用，请更换"))
+                        : portalUserRepository.existsByUsernameAndIsDeleted(username, NOT_DELETED)
+                                .flatMap(exists -> {
                     if (Boolean.TRUE.equals(exists)) {
                         return Mono.just(ResultVO.<Void>fail("用户名已存在"));
                     }
@@ -184,7 +183,7 @@ public class PortalUserServiceImpl implements IPortalUserService {
                     .doOnNext(saved -> log.info("后台创建门户用户: username={}, portalUserId={}",
                             username, saved.getPortalUserId()))
                     .thenReturn(ResultVO.<Void>ok());
-                })
+                                }))
                 .onErrorResume(DuplicateKeyException.class,
                         e -> Mono.just(ResultVO.<Void>fail("用户名已存在")))
                 .onErrorResume(Exception.class, e -> {
@@ -232,15 +231,6 @@ public class PortalUserServiceImpl implements IPortalUserService {
     }
 
     private PortalUser toProto(PortalUserEntity user) {
-        return PortalUser.newBuilder()
-                .setId(user.getId())
-                .setPortalUserId(StringUtils.defaultString(user.getPortalUserId()))
-                .setUsername(StringUtils.defaultString(user.getUsername()))
-                .setNickname(StringUtils.defaultString(user.getNickname()))
-                .setPhone(StringUtils.defaultString(user.getPhone()))
-                .setIsDisable(StringUtils.defaultString(user.getIsDisable()))
-                .setCreateTime(user.getCreateTime() == null
-                        ? "" : DATE_TIME_FORMATTER.format(user.getCreateTime()))
-                .build();
+        return ProtoBeanMapper.copy(user, PortalUser.newBuilder(), ProtoCopyOptions.DATE_TIME).build();
     }
 }

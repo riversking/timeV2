@@ -1,5 +1,6 @@
 package com.rivers.nba.service.impl;
 
+import com.rivers.core.proto.ProtoBeanMapper;
 import com.rivers.core.util.JsonUtils;
 import com.rivers.core.client.WebClientUtil;
 import com.rivers.core.util.PageUtils;
@@ -21,6 +22,7 @@ import com.rivers.nba.repository.PlayerRepository;
 import com.rivers.nba.repository.PlayerSeasonStatsRepository;
 import com.rivers.nba.repository.TeamRepository;
 import com.rivers.nba.service.ITeamService;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -54,6 +56,7 @@ import static com.rivers.core.util.ValueUtils.defaultString;
  */
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class TeamServiceImpl implements ITeamService {
 
     @Value("${nba.key}")
@@ -71,18 +74,6 @@ public class TeamServiceImpl implements ITeamService {
     private final WebClientUtil webClientUtil;
 
     private final TransactionalOperator txOperator;
-
-    public TeamServiceImpl(TeamRepository teamRepository,
-                           PlayerSeasonStatsRepository playerSeasonStatsRepository,
-                           PlayerRepository playerRepository,
-                           WebClientUtil webClientUtil,
-                           TransactionalOperator txOperator) {
-        this.teamRepository = teamRepository;
-        this.playerSeasonStatsRepository = playerSeasonStatsRepository;
-        this.playerRepository = playerRepository;
-        this.webClientUtil = webClientUtil;
-        this.txOperator = txOperator;
-    }
 
     @Override
     public Mono<ResultVO<Void>> syncTeams() {
@@ -189,36 +180,31 @@ public class TeamServiceImpl implements ITeamService {
                     .build());
         }
         List<TeamStatLine> lines = new ArrayList<>(7);
-        lines.add(statLine("points", "得分", target.pointsAvg(), aggs, TeamAgg::pointsAvg, false,
-                target.points, agg -> agg.points));
-        lines.add(statLine("rebounds", "篮板", target.reboundsAvg(), aggs, TeamAgg::reboundsAvg, false,
-                target.rebounds, agg -> agg.rebounds));
-        lines.add(statLine("assists", "助攻", target.assistsAvg(), aggs, TeamAgg::assistsAvg, false,
-                target.assists, agg -> agg.assists));
-        lines.add(statLine("steals", "抢断", target.stealsAvg(), aggs, TeamAgg::stealsAvg, false,
-                target.steals, agg -> agg.steals));
-        lines.add(statLine("blocks", "盖帽", target.blocksAvg(), aggs, TeamAgg::blocksAvg, false,
-                target.blocks, agg -> agg.blocks));
-        lines.add(statLine("threePointersMade", "三分命中", target.threesAvg(), aggs,
-                TeamAgg::threesAvg, false, target.threes, agg -> agg.threes));
-        lines.add(statLine("fieldGoalPct", "投篮命中率", target.fgPct(), aggs, TeamAgg::fgPct, true,
-                target.fgPct(), TeamAgg::fgPct));
-
+        lines.add(statLine(aggs, new StatSpec("points", "得分", target.pointsAvg(),
+                TeamAgg::pointsAvg, false, target.points, agg -> agg.points)));
+        lines.add(statLine(aggs, new StatSpec("rebounds", "篮板", target.reboundsAvg(),
+                TeamAgg::reboundsAvg, false, target.rebounds, agg -> agg.rebounds)));
+        lines.add(statLine(aggs, new StatSpec("assists", "助攻", target.assistsAvg(),
+                TeamAgg::assistsAvg, false, target.assists, agg -> agg.assists)));
+        lines.add(statLine(aggs, new StatSpec("steals", "抢断", target.stealsAvg(),
+                TeamAgg::stealsAvg, false, target.steals, agg -> agg.steals)));
+        lines.add(statLine(aggs, new StatSpec("blocks", "盖帽", target.blocksAvg(),
+                TeamAgg::blocksAvg, false, target.blocks, agg -> agg.blocks)));
+        lines.add(statLine(aggs, new StatSpec("threePointersMade", "三分命中", target.threesAvg(),
+                TeamAgg::threesAvg, false, target.threes, agg -> agg.threes)));
+        lines.add(statLine(aggs, new StatSpec("fieldGoalPct", "投篮命中率", target.fgPct(),
+                TeamAgg::fgPct, true, target.fgPct(), TeamAgg::fgPct)));
         Map<Long, String> photos = players.stream()
                 .filter(player -> player.getPlayerId() != null)
                 .collect(Collectors.toMap(player -> player.getPlayerId().longValue(),
                         player -> defaultString(player.getPhotoUrl()), (first, second) -> first));
-        List<TeamLeaderGroup> groups = new ArrayList<>(3);
-        groups.add(leaderGroup("points", "场均得分", teamKey, rows, photos,
-                row -> defaultDouble(row.getPoints())));
-        groups.add(leaderGroup("rebounds", "场均篮板", teamKey, rows, photos,
-                row -> defaultDouble(row.getRebounds())));
-        groups.add(leaderGroup("assists", "场均助攻", teamKey, rows, photos,
-                row -> defaultDouble(row.getAssists())));
-        groups.add(leaderGroup("steals", "场均抢断", teamKey, rows, photos,
-                row -> defaultDouble(row.getSteals())));
-        groups.add(leaderGroup("blocks", "场均盖帽", teamKey, rows, photos,
-                row -> defaultDouble(row.getBlockedShots())));
+        TeamStatsContext ctx = new TeamStatsContext(teamKey, rows, photos);
+        List<TeamLeaderGroup> groups = new ArrayList<>(5);
+        groups.add(leaderGroup(ctx, "points", "场均得分", row -> defaultDouble(row.getPoints())));
+        groups.add(leaderGroup(ctx, "rebounds", "场均篮板", row -> defaultDouble(row.getRebounds())));
+        groups.add(leaderGroup(ctx, "assists", "场均助攻", row -> defaultDouble(row.getAssists())));
+        groups.add(leaderGroup(ctx, "steals", "场均抢断", row -> defaultDouble(row.getSteals())));
+        groups.add(leaderGroup(ctx, "blocks", "场均盖帽", row -> defaultDouble(row.getBlockedShots())));
         return ResultVO.ok(GetTeamSeasonStatsRes.newBuilder()
                 .setSeason(season)
                 .setTeam(teamKey)
@@ -231,11 +217,13 @@ public class TeamServiceImpl implements ITeamService {
     /**
      * 队内前五：按场均数值排序，头像取球员表最新照片（缺失时前端展示首字母）
      */
-    private static TeamLeaderGroup leaderGroup(String statType, String label, String teamKey,
-                                               List<PlayerSeasonStat> rows, Map<Long, String> photos,
+    private record TeamStatsContext(String teamKey, List<PlayerSeasonStat> rows, Map<Long, String> photos) {
+    }
+
+    private static TeamLeaderGroup leaderGroup(TeamStatsContext ctx, String statType, String label,
                                                ToDoubleFunction<PlayerSeasonStat> totalMetric) {
-        List<PlayerSeasonStat> sorted = rows.stream()
-                .filter(row -> teamKey.equals(defaultString(row.getTeam())))
+        List<PlayerSeasonStat> sorted = ctx.rows().stream()
+                .filter(row -> ctx.teamKey().equals(defaultString(row.getTeam())))
                 .filter(row -> defaultInt(row.getGames()) > 0)
                 .sorted(Comparator.comparingDouble((PlayerSeasonStat row) ->
                         totalMetric.applyAsDouble(row) / defaultInt(row.getGames())).reversed())
@@ -253,7 +241,7 @@ public class TeamServiceImpl implements ITeamService {
                     .setPosition(defaultString(row.getPosition()))
                     .setGames(games)
                     .setValue(totalMetric.applyAsDouble(row) / games)
-                    .setPhotoUrl(photos.getOrDefault(playerId, ""))
+                    .setPhotoUrl(ctx.photos().getOrDefault(playerId, ""))
                     .build());
         }
         return TeamLeaderGroup.newBuilder()
@@ -263,30 +251,34 @@ public class TeamServiceImpl implements ITeamService {
                 .build();
     }
 
-    private static TeamStatLine statLine(String key, String label, double value,
-                                         Map<String, TeamAgg> aggs, ToDoubleFunction<TeamAgg> metric,
-                                         boolean percentage, double total,
-                                         ToDoubleFunction<TeamAgg> totalMetric) {
+    private record StatSpec(String key, String label, double value,
+                            ToDoubleFunction<TeamAgg> metric, boolean percentage, double total,
+                            ToDoubleFunction<TeamAgg> totalMetric) {
+    }
+
+    private static TeamStatLine statLine(Map<String, TeamAgg> aggs, StatSpec spec) {
+        double value = spec.value();
         long better = aggs.values().stream()
-                .mapToDouble(metric)
+                .mapToDouble(spec.metric())
                 .filter(other -> other > value + 1e-9)
                 .count();
+        boolean percentage = spec.percentage();
         double leagueAvg = percentage
                 ? aggs.values().stream().mapToDouble(TeamAgg::fgPct).average().orElse(0)
                 : aggs.values().stream().filter(agg -> agg.games > 0)
-                .mapToDouble(metric).average().orElse(0);
-        double leagueMax = aggs.values().stream().mapToDouble(metric).max().orElse(0);
+                .mapToDouble(spec.metric()).average().orElse(0);
+        double leagueMax = aggs.values().stream().mapToDouble(spec.metric()).max().orElse(0);
         double leagueMaxTotal = percentage
                 ? leagueMax
-                : aggs.values().stream().mapToDouble(totalMetric).max().orElse(0);
+                : aggs.values().stream().mapToDouble(spec.totalMetric()).max().orElse(0);
         return TeamStatLine.newBuilder()
-                .setKey(key)
-                .setLabel(label)
+                .setKey(spec.key())
+                .setLabel(spec.label())
                 .setValue(value)
                 .setRank((int) better + 1)
                 .setLeagueAvg(leagueAvg)
                 .setPercentage(percentage)
-                .setTotal(total)
+                .setTotal(spec.total())
                 .setLeagueMax(leagueMax)
                 .setLeagueMaxTotal(leagueMaxTotal)
                 .build();
@@ -356,24 +348,6 @@ public class TeamServiceImpl implements ITeamService {
      * 实体转 proto 消息
      */
     private TeamInfo toProto(Team t) {
-        return TeamInfo.newBuilder()
-                .setTeamId(defaultInt(t.getTeamId()))
-                .setKey(defaultString(t.getKey()))
-                .setActive(Boolean.TRUE.equals(t.getActive()))
-                .setCity(defaultString(t.getCity()))
-                .setName(defaultString(t.getName()))
-                .setLeagueId(defaultInt(t.getLeagueId()))
-                .setStadiumId(defaultInt(t.getStadiumId()))
-                .setConference(defaultString(t.getConference()))
-                .setDivision(defaultString(t.getDivision()))
-                .setPrimaryColor(defaultString(t.getPrimaryColor()))
-                .setSecondaryColor(defaultString(t.getSecondaryColor()))
-                .setTertiaryColor(defaultString(t.getTertiaryColor()))
-                .setQuaternaryColor(defaultString(t.getQuaternaryColor()))
-                .setWikipediaLogoUrl(defaultString(t.getWikipediaLogoUrl()))
-                .setGlobalTeamId(defaultInt(t.getGlobalTeamId()))
-                .setNbaDotComTeamId(defaultInt(t.getNbaDotComTeamId()))
-                .setHeadCoach(defaultString(t.getHeadCoach()))
-                .build();
+        return ProtoBeanMapper.copy(t, TeamInfo.newBuilder()).build();
     }
 }

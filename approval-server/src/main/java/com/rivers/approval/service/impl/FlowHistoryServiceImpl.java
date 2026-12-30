@@ -13,9 +13,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.Optional;
+import com.rivers.core.proto.ProtoBeanMapper;
+import com.rivers.core.proto.ProtoCopyOptions;
+import com.rivers.core.util.DateTimeUtils;
 
 /**
  * 流程历史服务实现。
@@ -26,8 +26,6 @@ import java.util.Optional;
 @Service
 @Slf4j
 public class FlowHistoryServiceImpl implements IFlowHistoryService {
-
-    private static final String YYYY_MM_DD_HH_MM_SS = "yyyy-MM-dd HH:mm:ss";
 
     private final FlowHistoryRepository historyRepo;
     private final FlowTrackRepository trackRepo;
@@ -86,53 +84,16 @@ public class FlowHistoryServiceImpl implements IFlowHistoryService {
      * Entity → FlowHistoryRes：完整结构化映射（proto 已扩展字段）
      */
     private FlowHistoryRes toHistoryRes(FlowHistory i) {
-        return FlowHistoryRes.newBuilder()
-                .setId(i.getId())
-                .setInstanceId(i.getInstanceId())
-                .setInstanceNo(str(i.getInstanceNo()))
-                .setNodeInstanceId(i.getNodeInstanceId())
-                .setNodeId(str(i.getNodeId()))
-                .setNodeName(str(i.getNodeName()))
-                .setNodeType(str(i.getNodeType()))
-                .setTaskId(i.getTaskId())
-                .setTaskNo(str(i.getTaskNo()))
-                .setTaskName(str(i.getTaskName()))
-                .setAssignee(str(i.getAssignee()))
-                .setTargetAssignee(str(i.getTargetAssignee()))
-                .setResult(str(i.getResult()))
-                .setOpinion(str(i.getOpinion()))
-                .setFromStatus(str(i.getFromStatus()))
-                .setToStatus(str(i.getToStatus()))
-                .setEventType(str(i.getEventType()))
-                .setOperatorId(str(i.getOperatorId()))
-                .setOperatorName(str(i.getOperatorName()))
-                .setRemark(str(i.getRemark()))
-                .setCreateTime(fmt(i.getCreateTime()))
-                .build();
+        return ProtoBeanMapper.copy(i, FlowHistoryRes.newBuilder(), ProtoCopyOptions.DATE_TIME).build();
     }
 
     /**
      * 跟踪行直出：字段一一对应，无任何拼接。
      */
     private FlowTrackItem toTrackItem(FlowTrack t) {
-        return FlowTrackItem.newBuilder()
-                .setNodeName(str(t.getNodeName()))
-                .setAssignee(str(t.getAssignee()))
-                .setTaskTime(fmt(t.getTaskTime()))
-                .setApproveTime(fmt(t.getActionTime()))
-                .setNextAssignee(str(t.getNextAssignee()))
-                .setStatus(str(t.getTrackType()))
-                .setOpinion(str(t.getOpinion()))
+        return ProtoBeanMapper.copy(t, FlowTrackItem.newBuilder(), ProtoCopyOptions.DATE_TIME)
+                .setApproveTime(DateTimeUtils.formatDateTime(t.getActionTime()))
+                .setStatus(t.getTrackType() == null ? "" : t.getTrackType())
                 .build();
-    }
-
-    private String fmt(LocalDateTime time) {
-        return Optional.ofNullable(time)
-                .map(t -> DateTimeFormatter.ofPattern(YYYY_MM_DD_HH_MM_SS).format(t))
-                .orElse("");
-    }
-
-    private static String str(String v) {
-        return v != null ? v : "";
     }
 }

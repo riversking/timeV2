@@ -83,8 +83,18 @@ public interface GameRepository extends ReactiveCrudRepository<Game, Long> {
      * 中国当天凌晨仍在进行/刚结束的比赛归属美东昨日，故下界取 CURDATE() - 1 天；
      * 若用 NOW() 比较会把当天凌晨零点的记录整体排除，导致首页“最近的比赛”跳过当天）
      */
-    @Query("SELECT * FROM game WHERE is_deleted = 0 AND day >= CURDATE() - INTERVAL 1 DAY ORDER BY day ASC, id ASC LIMIT :limit")
-    Flux<Game> findUpcoming(int limit);
+    /**
+     * 最近一个比赛日（中国观赛日口径）：美东日 >= 中国今天-1 的最小比赛日。
+     * 用于首页展示“今天或下一个比赛日”的完整赛程，避免固定条数截断导致当天比赛展示不全
+     */
+    @Query("SELECT MIN(day) FROM game WHERE is_deleted = 0 AND day >= CURDATE() - INTERVAL 1 DAY")
+    Mono<java.time.LocalDateTime> findNextGameDay();
+
+    /**
+     * 某个美东比赛日的全部比赛
+     */
+    @Query("SELECT * FROM game WHERE is_deleted = 0 AND day >= :day AND day < DATE_ADD(:day, INTERVAL 1 DAY) ORDER BY date_time ASC, id ASC")
+    Flux<Game> findByDay(java.time.LocalDateTime day);
 
     @Query("SELECT * FROM game WHERE is_deleted = 0 AND game_id = :gameId LIMIT 1")
     Mono<Game> findByGameId(int gameId);

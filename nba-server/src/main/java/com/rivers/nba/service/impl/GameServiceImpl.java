@@ -14,7 +14,6 @@ import com.rivers.nba.GetGameDetailRes;
 import com.rivers.nba.GetGamesReq;
 import com.rivers.nba.GetGamesRes;
 import com.rivers.nba.HighlightVideo;
-import com.rivers.nba.PeriodScore;
 import com.rivers.nba.TeamRecordInfo;
 import com.rivers.nba.SyncGamesByDateReq;
 import com.rivers.nba.SyncGamesBySeasonReq;
@@ -28,6 +27,7 @@ import com.rivers.nba.repository.GameRepository;
 import com.rivers.nba.repository.TeamRecordRepository;
 import com.rivers.nba.service.GameDetailCodec;
 import com.rivers.nba.service.IGameService;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -54,8 +54,8 @@ import java.util.stream.Collectors;
 
 import static com.rivers.core.util.DateTimeUtils.formatDateTime;
 import static com.rivers.core.util.ValueUtils.defaultInt;
-import static com.rivers.core.util.ValueUtils.defaultLong;
 import static com.rivers.core.util.ValueUtils.defaultString;
+import com.rivers.core.proto.ProtoBeanMapper;
 
 /**
  * <p>
@@ -67,9 +67,9 @@ import static com.rivers.core.util.ValueUtils.defaultString;
  */
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class GameServiceImpl implements IGameService {
 
-    private static final int RECENT_LIMIT = 6;
 
     /** 时间线默认每批条数（请求未指定或非法时兜底） */
     private static final int DEFAULT_TIMELINE_LIMIT = 20;
@@ -96,6 +96,15 @@ public class GameServiceImpl implements IGameService {
     @Value("${nba.url}")
     private String nbaUrl;
 
+    private static final ProtoBeanMapper.CopyOptions GAME_PROTO_OPTIONS =
+            ProtoBeanMapper.CopyOptions.builder()
+                    .converter("day", value -> formatChinaDay((LocalDateTime) value))
+                    .converter("dateTime", value -> formatChinaDateTime((LocalDateTime) value))
+                    .converter("updated", value -> formatDateTime((LocalDateTime) value))
+                    .converter("gameEndDateTime", value -> formatChinaDateTime((LocalDateTime) value))
+                    .converter("dateTimeUtc", value -> formatDateTime((LocalDateTime) value))
+                    .build();
+
     private final GameRepository gameRepository;
 
     private final GameDetailRepository gameDetailRepository;
@@ -107,18 +116,6 @@ public class GameServiceImpl implements IGameService {
     private final EspnScoreboardClient espnScoreboardClient;
 
     private final TeamRecordRepository teamRecordRepository;
-
-    public GameServiceImpl(GameRepository gameRepository, GameDetailRepository gameDetailRepository,
-                           GameDetailSyncJob gameDetailSyncJob,
-                           WebClientUtil webClientUtil, EspnScoreboardClient espnScoreboardClient,
-                           TeamRecordRepository teamRecordRepository) {
-        this.gameRepository = gameRepository;
-        this.gameDetailRepository = gameDetailRepository;
-        this.gameDetailSyncJob = gameDetailSyncJob;
-        this.webClientUtil = webClientUtil;
-        this.espnScoreboardClient = espnScoreboardClient;
-        this.teamRecordRepository = teamRecordRepository;
-    }
 
     /**
      * 整赛季同步：作为赛程骨架来源使用（该端点位于数据源演示环境，比分字段为模拟值），
@@ -338,7 +335,8 @@ public class GameServiceImpl implements IGameService {
 
     @Override
     public Mono<ResultVO<GetGamesRes>> getRecentGames() {
-        return gameRepository.findUpcoming(RECENT_LIMIT)
+        return gameRepository.findNextGameDay()
+                .flatMapMany(day -> day == null ? reactor.core.publisher.Flux.empty() : gameRepository.findByDay(day))
                 .collectList()
                 .flatMap(this::toGameInfosWithTops)
                 .map(list -> ResultVO.ok(GetGamesRes.newBuilder()
@@ -500,34 +498,7 @@ public class GameServiceImpl implements IGameService {
     }
 
     private GameInfo toGameInfo(Game g) {
-        return GameInfo.newBuilder()
-                .setGameId(defaultInt(g.getGameId()))
-                .setId(defaultLong(g.getId()))
-                .setSeason(defaultInt(g.getSeason()))
-                .setSeasonType(defaultInt(g.getSeasonType()))
-                .setStatus(defaultString(g.getStatus()))
-                .setPeriod(defaultInt(g.getPeriod()))
-                .setClock(defaultString(g.getClock()))
-                .setStatusDetail(defaultString(g.getStatusDetail()))
-                .setDay(formatChinaDay(g.getDay()))
-                .setDateTime(formatChinaDateTime(g.getDateTime()))
-                .setAwayTeam(defaultString(g.getAwayTeam()))
-                .setHomeTeam(defaultString(g.getHomeTeam()))
-                .setAwayTeamId(defaultInt(g.getAwayTeamId()))
-                .setHomeTeamId(defaultInt(g.getHomeTeamId()))
-                .setStadiumId(defaultInt(g.getStadiumId()))
-                .setChannel(defaultString(g.getChannel()))
-                .setAttendance(defaultInt(g.getAttendance()))
-                .setAwayTeamScore(defaultInt(g.getAwayTeamScore()))
-                .setHomeTeamScore(defaultInt(g.getHomeTeamScore()))
-                .setUpdated(formatDateTime(g.getUpdated()))
-                .setIsClosed(Boolean.TRUE.equals(g.getIsClosed()))
-                .setGameEndDateTime(formatChinaDateTime(g.getGameEndDateTime()))
-                .setNeutralVenue(Boolean.TRUE.equals(g.getNeutralVenue()))
-                .setDateTimeUtc(formatDateTime(g.getDateTimeUtc()))
-                .setInseasonTournament(Boolean.TRUE.equals(g.getInseasonTournament()))
-                .setGlobalGameId(defaultInt(g.getGlobalGameId()))
-                .build();
+        return ProtoBeanMapper.copy(g, GameInfo.newBuilder(), GAME_PROTO_OPTIONS).build();
     }
 
     /**

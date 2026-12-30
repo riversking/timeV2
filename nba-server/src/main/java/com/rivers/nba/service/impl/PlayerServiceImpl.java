@@ -1,14 +1,12 @@
 package com.rivers.nba.service.impl;
 
-import com.rivers.core.util.JsonUtils;
 import com.rivers.core.client.WebClientUtil;
+import com.rivers.core.proto.ProtoBeanMapper;
+import com.rivers.core.proto.ProtoCopyOptions;
+import com.rivers.core.util.JsonUtils;
 import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
-import com.rivers.nba.GetPlayerDetailReq;
-import com.rivers.nba.GetPlayerDetailRes;
-import com.rivers.nba.GetPlayersReq;
-import com.rivers.nba.GetPlayersRes;
-import com.rivers.nba.Player;
+import com.rivers.nba.*;
 import com.rivers.nba.entity.TimerPlayer;
 import com.rivers.nba.repository.PlayerRepository;
 import com.rivers.nba.service.IPlayerService;
@@ -21,9 +19,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import reactor.core.publisher.Mono;
 
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.List;
 import java.util.Optional;
 
 /**
@@ -37,8 +32,6 @@ import java.util.Optional;
 @Slf4j
 @Service
 public class PlayerServiceImpl implements IPlayerService {
-
-    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
     @Value("${nba.key}")
     private String nbaKey;
@@ -86,7 +79,8 @@ public class PlayerServiceImpl implements IPlayerService {
                                             player.setUpdateUser("system");
                                             return player;
                                         })
-                                        .toList()).orElse(null);
+                                        .toList())
+                            .orElse(null);
                 })
                 .flatMap(nowPlayers -> {
                     if (CollectionUtils.isEmpty(nowPlayers)) {
@@ -131,37 +125,6 @@ public class PlayerServiceImpl implements IPlayerService {
      * 实体转 proto 消息
      */
     private Player toProto(TimerPlayer i) {
-        return Player.newBuilder()
-                .setPlayerId(i.getPlayerId())
-                .setTeam(i.getTeam())
-                .setTeamId(i.getTeamId())
-                .setJersey(i.getJersey())
-                .setStatus(i.getStatus())
-                .setPositionCategory(i.getPositionCategory())
-                .setPosition(i.getPosition())
-                .setFirstName(i.getFirstName())
-                .setLastName(i.getLastName())
-                .setHeight(i.getHeight())
-                .setWeight(i.getWeight())
-                .setBirthDate(toDateString(i.getBirthDate()))
-                .setBirthCity(i.getBirthCity())
-                .setBirthState(i.getBirthState())
-                .setBirthCountry(i.getBirthCountry())
-                .setCollege(i.getCollege())
-                .setSalary(i.getSalary())
-                .setPhotoUrl(i.getPhotoUrl())
-                .setExperience(i.getExperience())
-                .setDraftKingsName(i.getDraftKingsName())
-                .build();
-    }
-
-    /**
-     * LocalDateTime 转日期字符串（yyyy-MM-dd），null 用默认值替换
-     */
-    private static String toDateString(LocalDateTime dateTime) {
-        if (dateTime == null) {
-            return "";
-        }
-        return dateTime.format(DATE_FORMATTER);
+        return ProtoBeanMapper.copy(i, Player.newBuilder(), ProtoCopyOptions.DATE).build();
     }
 }

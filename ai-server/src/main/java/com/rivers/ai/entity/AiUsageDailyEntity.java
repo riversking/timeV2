@@ -1,4 +1,4 @@
-package com.rivers.ai.repository;
+package com.rivers.ai.entity;
 
 import lombok.Data;
 import org.springframework.data.annotation.Id;

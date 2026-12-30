@@ -1,5 +1,6 @@
 package com.rivers.nba.service.impl;
 
+import com.rivers.core.proto.ProtoBeanMapper;
 import com.rivers.core.util.JsonUtils;
 import com.rivers.core.client.WebClientUtil;
 import com.rivers.core.util.PageUtils;
@@ -33,9 +34,6 @@ import java.util.Optional;
 
 import static com.rivers.core.util.DateTimeUtils.formatDate;
 import static com.rivers.core.util.DateTimeUtils.formatDateTime;
-import static com.rivers.core.util.ValueUtils.defaultInt;
-import static com.rivers.core.util.ValueUtils.defaultLong;
-import static com.rivers.core.util.ValueUtils.defaultString;
 
 /**
  * <p>
@@ -58,6 +56,13 @@ public class TransactionServiceImpl implements ITransactionService {
     private final TransactionRepository transactionRepository;
 
     private final WebClientUtil webClientUtil;
+
+    private static final ProtoBeanMapper.CopyOptions TRANSACTION_PROTO_OPTIONS =
+            ProtoBeanMapper.CopyOptions.builder()
+                    .converter("date", value -> formatDate((LocalDateTime) value))
+                    .converter("created", value -> formatDateTime((LocalDateTime) value))
+                    .converter("updated", value -> formatDateTime((LocalDateTime) value))
+                    .build();
 
     private final EspnTransactionsClient espnTransactionsClient;
 
@@ -104,30 +109,22 @@ public class TransactionServiceImpl implements ITransactionService {
         int currentPage = PageUtils.page(req.getCurrentPage());
         int pageSize = PageUtils.size(req.getPageSize());
         String date = StringUtils.defaultIfBlank(req.getDate(), "");
+        boolean hasDate = StringUtils.isNotBlank(date);
         long offset = PageUtils.offset(currentPage, pageSize);
-        Mono<Long> countMono = transactionRepository.countAll();
-        if (StringUtils.isNotBlank(date)) {
-            countMono = transactionRepository.countByDate(date);
-        }
+        Mono<Long> countMono = hasDate
+                ? transactionRepository.countByDate(date)
+                : transactionRepository.countAll();
         return countMono
                 .flatMap(total -> {
                     if (total == 0) {
                         return Mono.just(ResultVO.ok(GetTransactionsRes.newBuilder().getDefaultInstanceForType()));
                     }
-                    return getPageFlux(date, pageSize, offset)
-                            .map(t -> TransactionInfo.newBuilder()
-                                    .setPlayerId(defaultLong(t.getPlayerId()))
-                                    .setName(defaultString(t.getName()))
-                                    .setFormerTeamId(defaultInt(t.getFormerTeamId()))
-                                    .setFormerTeam(defaultString(t.getFormerTeam()))
-                                    .setTeamId(defaultInt(t.getTeamId()))
-                                    .setTeam(defaultString(t.getTeam()))
-                                    .setType(defaultString(t.getType()))
-                                    .setDate(formatDate(t.getDate()))
-                                    .setNote(defaultString(t.getNote()))
-                                    .setCreated(formatDateTime(t.getCreated()))
-                                    .setUpdated(formatDateTime(t.getUpdated()))
-                                    .build())
+                    Flux<TransactionRecord> pageFlux = hasDate
+                            ? transactionRepository.pageByDate(date, pageSize, offset)
+                            : transactionRepository.pageAll(pageSize, offset);
+                    return pageFlux
+                            .map(t -> ProtoBeanMapper.copy(t, TransactionInfo.newBuilder(),
+                                    TRANSACTION_PROTO_OPTIONS).build())
                             .collectList()
                             .map(list -> GetTransactionsRes.newBuilder()
                                     .setTotal(total)
@@ -135,16 +132,6 @@ public class TransactionServiceImpl implements ITransactionService {
                                     .build())
                             .map(ResultVO::ok);
                 });
-    }
-
-    /**
-     * 按条件选择分页查询流（date 非空按日期，否则全量）
-     */
-    private Flux<TransactionRecord> getPageFlux(String date, int pageSize, long offset) {
-        if (StringUtils.isNotBlank(date)) {
-            return transactionRepository.pageByDate(date, pageSize, offset);
-        }
-        return transactionRepository.pageAll(pageSize, offset);
     }
 
     @Override

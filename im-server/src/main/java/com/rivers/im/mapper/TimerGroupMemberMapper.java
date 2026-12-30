@@ -1,6 +1,7 @@
 package com.rivers.im.mapper;
 
 import com.rivers.im.entity.TimerGroupMember;
+import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.data.repository.reactive.ReactiveCrudRepository;
@@ -44,6 +45,7 @@ public interface TimerGroupMemberMapper extends ReactiveCrudRepository<TimerGrou
     Mono<TimerGroupMember> selectByGroupIdAndUserId(@Param("groupId") Long groupId,
                                                     @Param("userId") String userId);
 
+    @Modifying
     @Query("UPDATE timer_group_member SET " +
             "is_deleted = 1, " +
             "update_user = :operator " +
@@ -54,6 +56,7 @@ public interface TimerGroupMemberMapper extends ReactiveCrudRepository<TimerGrou
                                    @Param("userId") String userId,
                                    @Param("operator") String operator);
 
+    @Modifying
     @Query("UPDATE timer_group_member SET " +
             " is_deleted = 1," +
             " update_user = :operator " +
@@ -70,6 +73,7 @@ public interface TimerGroupMemberMapper extends ReactiveCrudRepository<TimerGrou
      * 幂等写入群成员：(group_id, user_id) 唯一约束 + upsert。
      * 已软删成员（退出/被踢）重复邀请时复活（is_deleted 置 0）。
      */
+    @Modifying
     @Query("""
             INSERT INTO timer_group_member
                 (group_id, user_id, role, nickname, joined_at, create_user, update_user, is_deleted)

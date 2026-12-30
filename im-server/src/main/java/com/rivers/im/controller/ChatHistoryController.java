@@ -27,4 +27,12 @@ public class ChatHistoryController {
     public Mono<ResultVO<GetChatHistoryRes>> getChatHistory(@RequestBody GetChatHistoryReq req) {
         return chatHistoryService.getChatHistory(req);
     }
+
+    /**
+     * 删除当前用户视角下的聊天记录（仅对自己隐藏，不影响对方）
+     */
+    @PostMapping("clearChatHistory")
+    public Mono<ResultVO<Void>> clearChatHistory(@RequestBody GetChatHistoryReq req) {
+        return chatHistoryService.clearChatHistory(req);
+    }
 }

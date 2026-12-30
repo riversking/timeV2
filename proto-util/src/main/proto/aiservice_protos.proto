@@ -1,0 +1,83 @@
+syntax="proto3";
+
+package grpc;
+option java_package = "com.rivers.ai";
+option java_outer_classname = "AiServiceProto";
+option java_multiple_files = true;
+
+// ===== 请求 =====
+
+message LoginUser {
+    string username = 1;
+    string userId = 2;
+}
+
+message ChatReq {
+    optional int64 conversationId = 1;
+    string question = 2;
+    LoginUser loginUser = 3;
+}
+
+message ConversationReq {
+    int64 conversationId = 1;
+    LoginUser loginUser = 2;
+}
+
+message MessagesReq {
+    int64 conversationId = 1;
+    int32 currentPage = 2;
+    int32 pageSize = 3;
+    LoginUser loginUser = 4;
+}
+
+message PageReq {
+    int32 currentPage = 1;
+    int32 pageSize = 2;
+    LoginUser loginUser = 3;
+}
+
+message SkillToggleReq {
+    string key = 1;
+    bool enabled = 2;
+    LoginUser loginUser = 3;
+}
+
+message SkillListReq {
+    LoginUser loginUser = 1;
+}
+
+// ===== 响应 =====
+
+message ConversationRes {
+    int64 id = 1;
+    string title = 2;
+    string model = 3;
+    string updateTime = 4;
+}
+
+message ConversationPageRes {
+    repeated ConversationRes list = 1;
+    int64 total = 2;
+}
+
+message MessageRes {
+    int64 id = 1;
+    string role = 2;
+    string content = 3;
+    int32 status = 4;
+    string createTime = 5;
+}
+
+message MessagePageRes {
+    repeated MessageRes list = 1;
+    int64 total = 2;
+}
+
+message SkillRes {
+    string key = 1;
+    string name = 2;
+    string category = 3;
+    string description = 4;
+    repeated string examples = 5;
+    bool enabled = 6;
+}

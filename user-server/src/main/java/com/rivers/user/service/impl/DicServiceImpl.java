@@ -15,12 +15,12 @@ import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Optional;
 import java.util.SequencedCollection;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import com.rivers.core.proto.ProtoBeanMapper;
+import com.rivers.core.proto.ProtoCopyOptions;
 
 /**
  * @author xx
@@ -33,7 +33,6 @@ public class DicServiceImpl implements IDicService {
     public static final String DIC_KEY_EMPTY = "字典key不能为空";
     private static final String DIC_TREE_CACHE_KEY = "all";
     private static final Integer NOT_DELETED = 0;
-    private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final TimerDicRepository timerDicRepository;
 
@@ -182,14 +181,7 @@ public class DicServiceImpl implements IDicService {
     }
 
     private Dic toProtoDic(TimerDic dic) {
-        return Dic.newBuilder()
-                .setId(dic.getId())
-                .setDicKey(dic.getDicKey())
-                .setDicValue(dic.getDicValue())
-                .setParentId(dic.getParentId())
-                .setDicDesc(dic.getDicDesc())
-                .setSort(dic.getSort())
-                .build();
+        return ProtoBeanMapper.copy(dic, Dic.newBuilder()).build();
     }
 
     @Override
@@ -199,16 +191,8 @@ public class DicServiceImpl implements IDicService {
             return Mono.just(ResultVO.fail(DIC_KEY_EMPTY));
         }
         return timerDicRepository.findByDicKeyAndIsDeleted(dicKey, NOT_DELETED)
-                .map(dic -> ResultVO.ok(DicDataDetailRes.newBuilder()
-                        .setId(dic.getId())
-                        .setDicKey(dic.getDicKey())
-                        .setDicValue(dic.getDicValue())
-                        .setDicDesc(dic.getDicDesc())
-                        .setSort(dic.getSort())
-                        .setParentId(dic.getParentId())
-                        .setCreateTime(formatTime(dic.getCreateTime()))
-                        .setUpdateTime(formatTime(dic.getUpdateTime()))
-                        .build()))
+                .map(dic -> ResultVO.ok(ProtoBeanMapper.copy(dic, DicDataDetailRes.newBuilder(),
+                        ProtoCopyOptions.DATE_TIME).build()))
                 .switchIfEmpty(Mono.just(ResultVO.<DicDataDetailRes>fail("字典不存在")))
                 .onErrorResume(Exception.class, e -> {
                     log.error(CHECK_DIC_FAIL, e);
@@ -232,7 +216,4 @@ public class DicServiceImpl implements IDicService {
                 });
     }
 
-    private static String formatTime(LocalDateTime time) {
-        return Optional.ofNullable(time).map(DATE_TIME_FORMATTER::format).orElse("");
-    }
 }

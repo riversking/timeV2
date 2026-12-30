@@ -22,9 +22,7 @@ import reactor.core.publisher.Mono;
 import java.util.List;
 import java.util.Optional;
 
-import static com.rivers.core.util.ValueUtils.defaultInt;
-import static com.rivers.core.util.ValueUtils.defaultLong;
-import static com.rivers.core.util.ValueUtils.defaultString;
+import com.rivers.core.proto.ProtoBeanMapper;
 
 /**
  * <p>
@@ -100,14 +98,7 @@ public class RefereeServiceImpl implements IRefereeService {
                         return Mono.just(ResultVO.ok(GetRefereesRes.newBuilder().getDefaultInstanceForType()));
                     }
                     return refereeRepository.pageByName(name, pageSize, offset)
-                            .map(r -> RefereeInfo.newBuilder()
-                                    .setRefereeId(defaultLong(r.getRefereeId()))
-                                    .setName(defaultString(r.getName()))
-                                    .setNumber(defaultInt(r.getNumber()))
-                                    .setPosition(defaultString(r.getPosition()))
-                                    .setCollege(defaultString(r.getCollege()))
-                                    .setExperience(defaultInt(r.getExperience()))
-                                    .build())
+                            .map(this::toProto)
                             .collectList()
                             .map(list -> GetRefereesRes.newBuilder()
                                     .setTotal(total)
@@ -115,5 +106,8 @@ public class RefereeServiceImpl implements IRefereeService {
                                     .build())
                             .map(ResultVO::ok);
                 });
+    }
+    private RefereeInfo toProto(Referee r) {
+        return ProtoBeanMapper.copy(r, RefereeInfo.newBuilder()).build();
     }
 }

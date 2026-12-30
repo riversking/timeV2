@@ -1,5 +1,7 @@
 package com.rivers.nba.job;
 
+import com.rivers.core.task.JobResults;
+
 import com.rivers.core.entity.JobParamReq;
 import com.rivers.core.task.BusinessTaskHandler;
 import com.rivers.nba.service.IRankingService;

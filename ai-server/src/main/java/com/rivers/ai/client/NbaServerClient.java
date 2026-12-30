@@ -1,68 +1,93 @@
 package com.rivers.ai.client;
 
+import com.rivers.core.vo.ResultVO;
+import com.rivers.nba.GetCurrentSeasonRes;
+import com.rivers.nba.GetEspnTransactionTeamsRes;
+import com.rivers.nba.GetEspnTransactionsReq;
+import com.rivers.nba.GetEspnTransactionsRes;
+import com.rivers.nba.GetGameCalendarReq;
+import com.rivers.nba.GetGameCalendarRes;
+import com.rivers.nba.GetGameDetailReq;
+import com.rivers.nba.GetGameDetailRes;
+import com.rivers.nba.GetGamesReq;
+import com.rivers.nba.GetGamesRes;
+import com.rivers.nba.GetNewsDetailReq;
+import com.rivers.nba.GetNewsDetailRes;
+import com.rivers.nba.GetNewsReq;
+import com.rivers.nba.GetNewsRes;
+import com.rivers.nba.GetPlayerDetailReq;
+import com.rivers.nba.GetPlayerDetailRes;
+import com.rivers.nba.GetPlayerSeasonStatsReq;
+import com.rivers.nba.GetPlayerSeasonStatsRes;
+import com.rivers.nba.GetPlayerStatLeadersReq;
+import com.rivers.nba.GetPlayerStatLeadersRes;
+import com.rivers.nba.GetPlayersReq;
+import com.rivers.nba.GetPlayersRes;
+import com.rivers.nba.GetTeamSeasonStatsReq;
+import com.rivers.nba.GetTeamSeasonStatsRes;
+import com.rivers.nba.GetTeamStandingsReq;
+import com.rivers.nba.GetTeamStandingsRes;
+import com.rivers.nba.GetTeamsReq;
+import com.rivers.nba.GetTeamsRes;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.service.annotation.HttpExchange;
 import org.springframework.web.service.annotation.PostExchange;
 import reactor.core.publisher.Mono;
 
-import java.util.Map;
-
 /**
  * nba-server 声明式 HTTP 客户端（Spring {@code @HttpExchange}）。
  * <p>
- * url 直接使用服务名 http://nba-server，由 @LoadBalanced WebClient + Nacos 服务发现解析实例；
- * 服务端 GatewaySecretFilter 要求携带 X-Gateway-Secret（在 AiHttpClientConfig 中统一注入）。
- * <p>
- * 返回原始 JSON 文本，直接交给大模型作为工具结果，避免 proto 类型编解码耦合。
+ * 请求/响应体直接使用 proto 类型；客户端编解码器由 {@code AiHttpClientConfig}
+ * 挂载 ProtobufModule（rivers-core 客户端默认 codec 无 proto 支持）。
  */
 @HttpExchange(url = "http://nba-server")
 public interface NbaServerClient {
 
     @PostExchange("/game/getRecentGames")
-    Mono<String> getRecentGames(@RequestBody Map<String, Object> body);
+    Mono<ResultVO<GetGamesRes>> getRecentGames();
 
     @PostExchange("/game/getGameCalendar")
-    Mono<String> getGameCalendar(@RequestBody Map<String, Object> body);
+    Mono<ResultVO<GetGameCalendarRes>> getGameCalendar(@RequestBody GetGameCalendarReq req);
 
     @PostExchange("/game/getGameDetail")
-    Mono<String> getGameDetail(@RequestBody Map<String, Object> body);
+    Mono<ResultVO<GetGameDetailRes>> getGameDetail(@RequestBody GetGameDetailReq req);
 
     @PostExchange("/game/getGamePage")
-    Mono<String> getGamePage(@RequestBody Map<String, Object> body);
+    Mono<ResultVO<GetGamesRes>> getGamePage(@RequestBody GetGamesReq req);
 
     @PostExchange("/ranking/getTeamStandings")
-    Mono<String> getTeamStandings(@RequestBody Map<String, Object> body);
+    Mono<ResultVO<GetTeamStandingsRes>> getTeamStandings(@RequestBody GetTeamStandingsReq req);
 
     @PostExchange("/ranking/getPlayerStatLeaders")
-    Mono<String> getPlayerStatLeaders(@RequestBody Map<String, Object> body);
-
-    @PostExchange("/player/getPlayerPage")
-    Mono<String> searchPlayers(@RequestBody Map<String, Object> body);
-
-    @PostExchange("/player/getPlayerDetail")
-    Mono<String> getPlayerDetail(@RequestBody Map<String, Object> body);
-
-    @PostExchange("/player/getPlayerSeasonStats")
-    Mono<String> getPlayerSeasonStats(@RequestBody Map<String, Object> body);
+    Mono<ResultVO<GetPlayerStatLeadersRes>> getPlayerStatLeaders(@RequestBody GetPlayerStatLeadersReq req);
 
     @PostExchange("/team/getTeamSeasonStats")
-    Mono<String> getTeamSeasonStats(@RequestBody Map<String, Object> body);
+    Mono<ResultVO<GetTeamSeasonStatsRes>> getTeamSeasonStats(@RequestBody GetTeamSeasonStatsReq req);
 
     @PostExchange("/team/getTeamPage")
-    Mono<String> getTeamPage(@RequestBody Map<String, Object> body);
+    Mono<ResultVO<GetTeamsRes>> getTeamPage(@RequestBody GetTeamsReq req);
 
     @PostExchange("/season/getCurrentSeason")
-    Mono<String> getCurrentSeason(@RequestBody Map<String, Object> body);
+    Mono<ResultVO<GetCurrentSeasonRes>> getCurrentSeason();
 
     @PostExchange("/transaction/getEspnTeams")
-    Mono<String> getEspnTeams(@RequestBody Map<String, Object> body);
+    Mono<ResultVO<GetEspnTransactionTeamsRes>> getEspnTeams();
 
     @PostExchange("/transaction/getEspnTransactionPage")
-    Mono<String> getEspnTransactionPage(@RequestBody Map<String, Object> body);
+    Mono<ResultVO<GetEspnTransactionsRes>> getEspnTransactionPage(@RequestBody GetEspnTransactionsReq req);
+
+    @PostExchange("/player/getPlayerPage")
+    Mono<ResultVO<GetPlayersRes>> getPlayerPage(@RequestBody GetPlayersReq req);
+
+    @PostExchange("/player/getPlayerDetail")
+    Mono<ResultVO<GetPlayerDetailRes>> getPlayerDetail(@RequestBody GetPlayerDetailReq req);
+
+    @PostExchange("/player/getPlayerSeasonStats")
+    Mono<ResultVO<GetPlayerSeasonStatsRes>> getPlayerSeasonStats(@RequestBody GetPlayerSeasonStatsReq req);
 
     @PostExchange("/news/getNews")
-    Mono<String> getNews(@RequestBody Map<String, Object> body);
+    Mono<ResultVO<GetNewsRes>> getNews(@RequestBody GetNewsReq req);
 
     @PostExchange("/news/getNewsDetail")
-    Mono<String> getNewsDetail(@RequestBody Map<String, Object> body);
+    Mono<ResultVO<GetNewsDetailRes>> getNewsDetail(@RequestBody GetNewsDetailReq req);
 }

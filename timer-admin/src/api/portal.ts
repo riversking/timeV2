@@ -173,6 +173,33 @@ export async function getBpi() {
 }
 
 /**
+ * 选秀页数据（读库优先，缺失时服务端回源 ESPN）
+ */
+export async function getDraftPage(season?: number) {
+  return clientHttp
+    .post(`${API_PREFIX}/draft/getDraftPage`, season ? { season } : {}, { timeout: 120000 })
+    .then((res) => res.data);
+}
+
+/**
+ * 可选选秀届次（含是否已入库）
+ */
+export async function getDraftSeasons() {
+  return clientHttp
+    .post(`${API_PREFIX}/draft/getDraftSeasons`, {}, { timeout: 30000 })
+    .then((res) => res.data);
+}
+
+/**
+ * 选秀球员资料（点击轮次签位展开，服务端回源 ESPN）
+ */
+export async function getDraftAthlete(season: number | null, athleteId: string) {
+  return clientHttp
+    .post(`${API_PREFIX}/draft/getDraftAthlete`, { season, athleteId }, { timeout: 30000 })
+    .then((res) => res.data);
+}
+
+/**
  * 球员详情（需登录）
  */
 export async function getPlayerDetail(data: any) {

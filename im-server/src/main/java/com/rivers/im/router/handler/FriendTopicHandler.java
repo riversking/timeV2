@@ -9,6 +9,7 @@ import com.rivers.im.mapper.TimerMessageMapper;
 import com.rivers.im.router.TopicHandler;
 import com.rivers.im.service.IWebSocketPushService;
 import com.rivers.im.util.SnowflakeIdGenerator;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.stereotype.Component;
@@ -25,6 +26,7 @@ import java.util.Optional;
 @Component
 @Slf4j
 @NullMarked
+@RequiredArgsConstructor
 public class FriendTopicHandler implements TopicHandler {
 
     private static final String ACTION = "action";
@@ -45,19 +47,6 @@ public class FriendTopicHandler implements TopicHandler {
     private final ObjectMapper objectMapper;
     private final SnowflakeIdGenerator snowflakeIdGenerator;
     private final TransactionalOperator txOperator;
-
-    public FriendTopicHandler(TimerFriendRequestMapper timerFriendRequestMapper, TimerFriendMapper timerFriendMapper,
-                              TimerMessageMapper timerMessageMapper, IWebSocketPushService webSocketPushService,
-                              ObjectMapper objectMapper, SnowflakeIdGenerator snowflakeIdGenerator,
-                              TransactionalOperator txOperator) {
-        this.timerFriendRequestMapper = timerFriendRequestMapper;
-        this.timerFriendMapper = timerFriendMapper;
-        this.timerMessageMapper = timerMessageMapper;
-        this.webSocketPushService = webSocketPushService;
-        this.objectMapper = objectMapper;
-        this.snowflakeIdGenerator = snowflakeIdGenerator;
-        this.txOperator = txOperator;
-    }
 
 
     @Override
@@ -108,10 +97,12 @@ public class FriendTopicHandler implements TopicHandler {
                     }
                     long relationId = optional.map(TimerFriendRequest::getRelationId)
                             .orElseGet(snowflakeIdGenerator::nextId);
-                    TimerFriendRequest senderRecord = buildRequest(userId, targetUserId,
-                            TimerFriendRequest.Direction.SENT.getCode(), msg, relationId);
-                    TimerFriendRequest receiverRecord = buildRequest(targetUserId, userId,
-                            TimerFriendRequest.Direction.RECEIVED.getCode(), msg, relationId);
+                    TimerFriendRequest senderRecord = buildRequest(new FriendRequestSpec(
+                            userId, targetUserId, TimerFriendRequest.Direction.SENT.getCode(),
+                            msg, relationId));
+                    TimerFriendRequest receiverRecord = buildRequest(new FriendRequestSpec(
+                            targetUserId, userId, TimerFriendRequest.Direction.RECEIVED.getCode(),
+                            msg, relationId));
                     // 双向记录同事务 upsert；重复请求只刷新 update_time
                     return timerFriendRequestMapper.upsertRequest(senderRecord)
                             .then(timerFriendRequestMapper.upsertRequest(receiverRecord))
@@ -132,17 +123,20 @@ public class FriendTopicHandler implements TopicHandler {
                 });
     }
 
-    private TimerFriendRequest buildRequest(String userId, String opponentId,
-                                            int direction, String msg, long relationId) {
+    private record FriendRequestSpec(String userId, String opponentId, int direction,
+                                      String msg, long relationId) {
+    }
+
+    private TimerFriendRequest buildRequest(FriendRequestSpec spec) {
         return TimerFriendRequest.builder()
-                .userId(userId)
-                .opponentId(opponentId)
-                .direction(direction)
+                .userId(spec.userId())
+                .opponentId(spec.opponentId())
+                .direction(spec.direction())
                 .status(TimerFriendRequest.Status.PENDING.getCode())
-                .message(msg)
-                .relationId(relationId)
-                .createUser(userId)
-                .updateUser(userId)
+                .message(spec.msg())
+                .relationId(spec.relationId())
+                .createUser(spec.userId())
+                .updateUser(spec.userId())
                 .build();
     }
 
@@ -159,7 +153,7 @@ public class FriendTopicHandler implements TopicHandler {
         return timerFriendRequestMapper.findById(requestId)
                 .flatMap(request -> {
                     if (request.getStatus() != TimerFriendRequest.Status.PENDING.getCode()) {
-                        log.info("👥 [Friend] 请求已处理，无需重复操作: requestId={}", requestId);
+                        logRequestAlreadyHandled(requestId);
                         return sendResult(userId, FRIEND_ACCEPT, false, "请求已处理，无需重复操作");
                     }
                     if (!userId.equals(request.getUserId())) {
@@ -199,7 +193,7 @@ public class FriendTopicHandler implements TopicHandler {
                             .as(txOperator::transactional)
                             .flatMap(proceeded -> {
                                 if (!proceeded) {
-                                    log.info("👥 [Friend] 并发操作，请求已被处理: requestId={}", requestId);
+                                    logConcurrentRequestHandled(requestId);
                                     return sendResult(userId, FRIEND_ACCEPT,
                                             false, "请求已处理，无需重复操作");
                                 }
@@ -229,7 +223,7 @@ public class FriendTopicHandler implements TopicHandler {
         return timerFriendRequestMapper.findById(requestId)
                 .flatMap(request -> {
                     if (request.getStatus() != TimerFriendRequest.Status.PENDING.getCode()) {
-                        log.info("👥 [Friend] 请求已处理，无需重复操作: requestId={}", requestId);
+                        logRequestAlreadyHandled(requestId);
                         return sendResult(userId, FRIEND_REJECT, false, "请求已处理，无需重复操作");
                     }
                     if (!userId.equals(request.getUserId())) {
@@ -246,7 +240,7 @@ public class FriendTopicHandler implements TopicHandler {
                                     TimerFriendRequest.Status.REJECTED.getCode())
                             .flatMap(rows -> {
                                 if (rows <= 0) {
-                                    log.info("👥 [Friend] 并发操作，请求已被处理: requestId={}", requestId);
+                                    logConcurrentRequestHandled(requestId);
                                     return sendResult(userId, FRIEND_REJECT,
                                             false, "请求已处理，无需重复操作");
                                 }
@@ -318,6 +312,14 @@ public class FriendTopicHandler implements TopicHandler {
                     log.debug("📭 用户离线或推送失败，通知已入库: to={}, action={}", toUserId, action);
                     return Mono.empty();
                 });
+    }
+
+    private static void logRequestAlreadyHandled(long requestId) {
+        log.info("👥 [Friend] 请求已处理，无需重复操作: requestId={}", requestId);
+    }
+
+    private static void logConcurrentRequestHandled(long requestId) {
+        log.info("👥 [Friend] 并发操作，请求已被处理: requestId={}", requestId);
     }
 
     /**

@@ -17,15 +17,10 @@ public record NodeCompletedEvent(
         String targetNodeId
 ) implements FlowEvent {
 
-    public static NodeCompletedEvent of(
-            FlowEventMetadata meta,
-            Long nodeInstanceId, String nodeId, String nodeName,
-            String nodeType, Map<String, Object> outputVariables,
-            String targetNodeId) {
-        var enrichedMeta = new FlowEventMetadata(
-                meta.instanceId(), meta.instanceNo(), "NODE_COMPLETED",
-                meta.timestamp(), meta.operatorId(), meta.operatorName(), meta.variables(), meta.businessKey());
-        return new NodeCompletedEvent(enrichedMeta, nodeInstanceId, nodeId, nodeName,
-                nodeType, outputVariables, targetNodeId);
+    public static NodeCompletedEvent of(FlowEventMetadata meta, NodeIdentity node,
+                                        Map<String, Object> outputVariables, String targetNodeId) {
+        return new NodeCompletedEvent(meta.withEventType("NODE_COMPLETED"),
+                node.nodeInstanceId(), node.nodeId(), node.nodeName(), node.nodeType(),
+                outputVariables, targetNodeId);
     }
 }

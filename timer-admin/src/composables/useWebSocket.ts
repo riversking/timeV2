@@ -16,7 +16,10 @@ const generateUUID = (): string => {
 };
 
 
-export default function useWebSocket(url: string) {
+export default function useWebSocket(
+  url: string,
+  ticketProvider: () => Promise<any> = createTicket,
+) {
   const messages = ref<any[]>([]);
   const isConnected = ref(false);
   const socket = ref<WebSocket | null>(null);
@@ -44,7 +47,7 @@ export default function useWebSocket(url: string) {
     }
 
     try {
-      const res = await createTicket();
+      const res = await ticketProvider();
       if (res.code !== 200) {
         isConnecting = false; // 失败解锁
         return;

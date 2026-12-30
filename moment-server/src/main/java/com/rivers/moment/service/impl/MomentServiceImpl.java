@@ -1,12 +1,13 @@
 package com.rivers.moment.service.impl;
 
+import com.rivers.core.proto.ProtoBeanMapper;
+import com.rivers.core.proto.ProtoCopyOptions;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.moment.*;
 import com.rivers.moment.entity.Moment;
 import com.rivers.moment.entity.MomentComment;
 import com.rivers.moment.entity.MomentImage;
 import com.rivers.moment.entity.MomentLike;
-import com.rivers.moment.entity.MomentShare;
 import com.rivers.moment.event.MomentDomainEvent;
 import com.rivers.moment.event.MomentEventPublisher;
 import com.rivers.moment.repository.MomentCommentRepository;
@@ -17,6 +18,7 @@ import com.rivers.moment.repository.MomentShareRepository;
 import com.rivers.moment.service.IMomentService;
 import com.rivers.r2dbc.plus.query.LambdaQuery;
 import com.rivers.r2dbc.plus.support.PageResult;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
@@ -32,8 +34,6 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
-import static com.rivers.core.util.DateTimeUtils.formatDateTime;
-import static com.rivers.core.util.ValueUtils.defaultInt;
 import static com.rivers.core.util.ValueUtils.defaultLong;
 import static com.rivers.core.util.ValueUtils.defaultString;
 
@@ -47,6 +47,7 @@ import static com.rivers.core.util.ValueUtils.defaultString;
  */
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class MomentServiceImpl implements IMomentService {
 
     private static final int MAX_CONTENT_LENGTH = 1000;
@@ -65,22 +66,6 @@ public class MomentServiceImpl implements IMomentService {
     private final MomentShareRepository momentShareRepository;
     private final TransactionalOperator txOperator;
     private final MomentEventPublisher momentEventPublisher;
-
-    public MomentServiceImpl(MomentRepository momentRepository,
-                             MomentImageRepository momentImageRepository,
-                             MomentLikeRepository momentLikeRepository,
-                             MomentCommentRepository momentCommentRepository,
-                             MomentShareRepository momentShareRepository,
-                             TransactionalOperator txOperator,
-                             MomentEventPublisher momentEventPublisher) {
-        this.momentRepository = momentRepository;
-        this.momentImageRepository = momentImageRepository;
-        this.momentLikeRepository = momentLikeRepository;
-        this.momentCommentRepository = momentCommentRepository;
-        this.momentShareRepository = momentShareRepository;
-        this.txOperator = txOperator;
-        this.momentEventPublisher = momentEventPublisher;
-    }
 
     @Override
     public Mono<ResultVO<PublishMomentRes>> publishMoment(PublishMomentReq req) {
@@ -239,7 +224,7 @@ public class MomentServiceImpl implements IMomentService {
                 .filter(moment -> Integer.valueOf(0).equals(moment.getIsDeleted()))
                 .flatMap(ignored -> {
                     if (parentId == 0) {
-                        return saveComment(momentId, content, loginUser, 0L, "", "");
+                        return saveComment(new CommentCommand(momentId, content, loginUser, 0L, "", ""));
                     }
                     return momentCommentRepository.findById(parentId)
                             .filter(parent -> Integer.valueOf(0).equals(parent.getIsDeleted())
@@ -250,9 +235,9 @@ public class MomentServiceImpl implements IMomentService {
                                 }
                                 long rootId = defaultLong(parent.getParentId()) > 0
                                         ? parent.getParentId() : parentId;
-                                return saveComment(momentId, content, loginUser, rootId,
-                                        defaultString(parent.getUserId()),
-                                        defaultString(parent.getUserName()));
+                                return saveComment(new CommentCommand(momentId, content, loginUser,
+                                        rootId, defaultString(parent.getUserId()),
+                                        defaultString(parent.getUserName())));
                             })
                             .switchIfEmpty(Mono.just(ResultVO.<AddCommentRes>fail("被回复的评论不存在")));
                 })
@@ -263,11 +248,13 @@ public class MomentServiceImpl implements IMomentService {
                 });
     }
 
-    private Mono<ResultVO<AddCommentRes>> saveComment(long momentId, String content,
-                                                      LoginUser loginUser, long parentId,
-                                                      String replyToUserId, String replyToUserName) {
-        MomentComment comment = buildComment(momentId, content, loginUser, parentId,
-                replyToUserId, replyToUserName);
+    private record CommentCommand(long momentId, String content, LoginUser loginUser,
+                                  long parentId, String replyToUserId, String replyToUserName) {
+    }
+
+    private Mono<ResultVO<AddCommentRes>> saveComment(CommentCommand command) {
+        MomentComment comment = buildComment(command);
+        long momentId = command.momentId();
         Mono<MomentComment> action = momentCommentRepository.save(comment)
                 .flatMap(saved -> momentRepository.refreshCommentCount(momentId)
                         .thenReturn(saved));
@@ -280,20 +267,18 @@ public class MomentServiceImpl implements IMomentService {
                                 .build())));
     }
 
-    private static MomentComment buildComment(long momentId, String content, LoginUser loginUser,
-                                              long parentId, String replyToUserId,
-                                              String replyToUserName) {
+    private static MomentComment buildComment(CommentCommand command) {
         LocalDateTime now = LocalDateTime.now();
-        String userId = loginUser.getUserId();
-        String username = loginUser.getUsername();
+        String userId = command.loginUser().getUserId();
+        String username = command.loginUser().getUsername();
         MomentComment comment = new MomentComment();
-        comment.setMomentId(momentId);
+        comment.setMomentId(command.momentId());
         comment.setUserId(userId);
         comment.setUserName(username);
-        comment.setContent(content);
-        comment.setParentId(parentId);
-        comment.setReplyToUserId(replyToUserId);
-        comment.setReplyToUserName(replyToUserName);
+        comment.setContent(command.content());
+        comment.setParentId(command.parentId());
+        comment.setReplyToUserId(command.replyToUserId());
+        comment.setReplyToUserName(command.replyToUserName());
         comment.setCreateUser(userId);
         comment.setCreateTime(now);
         comment.setUpdateUser(userId);
@@ -320,7 +305,7 @@ public class MomentServiceImpl implements IMomentService {
                             .collectList();
                     Mono<List<SocialUser>> shareUsersMono = momentShareRepository
                             .findShareUsers(momentId, MAX_SHARE_USERS)
-                            .map(share -> socialUser(share.getUserId(), share.getUserName()))
+                            .map(share -> ProtoBeanMapper.copy(share, SocialUser.newBuilder()).build())
                             .collectList();
                     return Mono.zip(imagesMono, shareUsersMono,
                                     likedMomentIds(viewerId, List.of(momentId)))
@@ -451,20 +436,9 @@ public class MomentServiceImpl implements IMomentService {
     }
 
     private static MomentInfo toMomentInfo(Moment moment, List<String> images, Set<Long> likedIds) {
-        return MomentInfo.newBuilder()
-                .setId(defaultLong(moment.getId()))
-                .setContent(defaultString(moment.getContent()))
+        return ProtoBeanMapper.copy(moment, MomentInfo.newBuilder(), ProtoCopyOptions.DATE_TIME)
                 .addAllImages(images)
-                .setUserId(defaultString(moment.getUserId()))
-                .setUserName(defaultString(moment.getUserName()))
-                .setCreateTime(formatDateTime(moment.getCreateTime()))
-                .setTeamId(defaultInt(moment.getTeamId()))
-                .setLikeCount(defaultInt(moment.getLikeCount()))
-                .setCommentCount(defaultInt(moment.getCommentCount()))
-                .setShareCount(defaultInt(moment.getShareCount()))
                 .setLiked(likedIds.contains(moment.getId()))
-                .setStatus(defaultString(moment.getStatus()))
-                .setRejectReason(defaultString(moment.getRejectReason()))
                 .build();
     }
 
@@ -481,25 +455,10 @@ public class MomentServiceImpl implements IMomentService {
     }
 
     private static CommentInfo toCommentInfo(MomentComment comment, Collection<MomentComment> replies) {
-        CommentInfo.Builder builder = CommentInfo.newBuilder()
-                .setId(defaultLong(comment.getId()))
-                .setMomentId(defaultLong(comment.getMomentId()))
-                .setUserId(defaultString(comment.getUserId()))
-                .setUserName(defaultString(comment.getUserName()))
-                .setContent(defaultString(comment.getContent()))
-                .setCreateTime(formatDateTime(comment.getCreateTime()))
-                .setParentId(defaultLong(comment.getParentId()))
-                .setReplyToUserId(defaultString(comment.getReplyToUserId()))
-                .setReplyToUserName(defaultString(comment.getReplyToUserName()));
+        CommentInfo.Builder builder = ProtoBeanMapper.copy(comment, CommentInfo.newBuilder(),
+                ProtoCopyOptions.DATE_TIME);
         replies.forEach(reply -> builder.addReplies(toCommentInfo(reply)));
         return builder.build();
-    }
-
-    private static SocialUser socialUser(String userId, String userName) {
-        return SocialUser.newBuilder()
-                .setUserId(defaultString(userId))
-                .setUserName(defaultString(userName))
-                .build();
     }
 
     private static int resolvePageSize(int pageSize) {

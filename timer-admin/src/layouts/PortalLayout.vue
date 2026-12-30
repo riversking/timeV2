@@ -64,6 +64,8 @@
     <ClientLoginDialog />
     <!-- 悬浮 AI 助手（全门户可用，可拖动） -->
     <PortalAiAssistant />
+    <!-- 右下角上拉式聊天抽屉（全门户可用） -->
+    <PortalChatDrawer />
   </div>
 </template>
 
@@ -76,6 +78,7 @@ import { useClientAuth } from "@/composables/useClientAuth";
 import { loadPortalMenus, type PortalMenuItem } from "@/utils/portalMenu";
 import ClientLoginDialog from "@/components/ClientLoginDialog.vue";
 import PortalAiAssistant from "@/components/PortalAiAssistant.vue";
+import PortalChatDrawer from "@/components/PortalChatDrawer.vue";
 
 const router = useRouter();
 const route = useRoute();

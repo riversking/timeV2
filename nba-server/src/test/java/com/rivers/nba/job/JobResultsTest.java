@@ -1,5 +1,7 @@
 package com.rivers.nba.job;
 
+import com.rivers.core.task.JobResults;
+
 import com.rivers.core.exception.BusinessException;
 import com.rivers.core.vo.ResultVO;
 import org.junit.jupiter.api.Test;

@@ -1,41 +1,41 @@
 package com.rivers.im.service.impl;
 
+import com.rivers.core.proto.ProtoBeanMapper;
+import com.rivers.core.proto.ProtoCopyOptions;
 import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
+import com.rivers.im.entity.TimerGroup;
 import com.rivers.im.entity.TimerGroupMember;
-import com.rivers.im.entity.TimerUser;
 import com.rivers.im.mapper.TimerGroupMapper;
 import com.rivers.im.mapper.TimerGroupMemberMapper;
-import com.rivers.im.mapper.TimerUserMapper;
 import com.rivers.im.service.IGroupService;
+import com.rivers.im.support.UserProfile;
+import com.rivers.im.support.UserProfileDirectory;
 import com.rivers.proto.*;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 
-import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
+import static com.rivers.core.util.DateTimeUtils.formatDateTime;
+import static com.rivers.core.util.ValueUtils.defaultString;
 
 @Service
 @Slf4j
 public class GroupServiceImpl implements IGroupService {
 
-    private static final String YYYY_MM_DD_HH_MM_SS = "yyyy-MM-dd HH:mm:ss";
-
     private final TimerGroupMapper timerGroupMapper;
 
     private final TimerGroupMemberMapper timerGroupMemberMapper;
 
-    private final TimerUserMapper timerUserMapper;
+    private final UserProfileDirectory userProfileDirectory;
 
     public GroupServiceImpl(TimerGroupMapper timerGroupMapper, TimerGroupMemberMapper timerGroupMemberMapper,
-                            TimerUserMapper timerUserMapper) {
+                            UserProfileDirectory userProfileDirectory) {
         this.timerGroupMapper = timerGroupMapper;
         this.timerGroupMemberMapper = timerGroupMemberMapper;
-        this.timerUserMapper = timerUserMapper;
+        this.userProfileDirectory = userProfileDirectory;
     }
 
     @Override
@@ -55,17 +55,7 @@ public class GroupServiceImpl implements IGroupService {
                             .collectList()
                             .map(j -> {
                                 List<GroupDetailRes> list = j.stream()
-                                        .map(g ->
-                                                GroupDetailRes.newBuilder()
-                                                        .setGroupId(g.getId())
-                                                        .setGroupName(g.getName())
-                                                        .setGroupAvatar(g.getAvatar())
-                                                        .setGroupDesc(g.getDescription())
-                                                        .setAnnouncement(g.getAnnouncement())
-                                                        .setCreateTime(DateTimeFormatter
-                                                                .ofPattern(YYYY_MM_DD_HH_MM_SS)
-                                                                .format(g.getCreateTime()))
-                                                        .build())
+                                        .map(GroupServiceImpl::toGroupDetailRes)
                                         .toList();
                                 return MyGroupsRes.newBuilder()
                                         .addAllGroups(list)
@@ -116,27 +106,10 @@ public class GroupServiceImpl implements IGroupService {
                             .map(TimerGroupMember::getUserId)
                             .distinct()
                             .toList();
-                    return timerUserMapper.selectByUserIds(userIds)
-                            .collectList()
-                            .map(u -> {
-                                Map<String, TimerUser> userMap = u.stream()
-                                        .collect(Collectors.toMap(
-                                                TimerUser::getUserId,
-                                                v -> v, (o, _) -> o));
+                    return userProfileDirectory.load(userIds)
+                            .map(userMap -> {
                                 List<GroupMemberDetailRes> list = members.stream()
-                                        .map(m -> {
-                                            TimerUser user = userMap.get(m.getUserId());
-                                            return GroupMemberDetailRes.newBuilder()
-                                                    .setGroupId(m.getGroupId())
-                                                    .setUserId(m.getUserId())
-                                                    .setUsername(user != null ? user.getUsername() : "未知")
-                                                    .setUserAvatar(user != null ? user.getAvatar() : "")
-                                                    .setRole(m.getRole())
-                                                    .setJoinAt(DateTimeFormatter
-                                                            .ofPattern(YYYY_MM_DD_HH_MM_SS)
-                                                            .format(m.getJoinedAt()))
-                                                    .build();
-                                        })
+                                        .map(m -> toGroupMemberDetailRes(m, userMap.get(m.getUserId())))
                                         .toList();
                                 return GroupMembersRes.newBuilder()
                                         .addAllGroupMembers(list)
@@ -157,17 +130,7 @@ public class GroupServiceImpl implements IGroupService {
         // 仅群成员可查看群详情，防止探测任意群信息
         return timerGroupMemberMapper.selectByGroupIdAndUserId(groupId, requesterId)
                 .flatMap(member -> timerGroupMapper.findById(groupId)
-                        .map(i ->
-                                GroupDetailRes.newBuilder()
-                                        .setGroupId(i.getId())
-                                        .setGroupName(i.getName())
-                                        .setGroupAvatar(i.getAvatar())
-                                        .setGroupDesc(i.getDescription())
-                                        .setAnnouncement(i.getAnnouncement())
-                                        .setCreateTime(DateTimeFormatter
-                                                .ofPattern(YYYY_MM_DD_HH_MM_SS)
-                                                .format(i.getCreateTime()))
-                                        .build())
+                        .map(GroupServiceImpl::toGroupDetailRes)
                         .map(ResultVO::ok)
                         .switchIfEmpty(Mono.just(ResultVO.fail("群组不存在"))))
                 .switchIfEmpty(Mono.defer(() -> Mono.just(ResultVO.fail("无权查看该群信息"))))
@@ -175,5 +138,21 @@ public class GroupServiceImpl implements IGroupService {
                     log.error("❌ [Group] 获取群信息失败: groupId={}, requester={}", groupId, requesterId, e);
                     return Mono.just(ResultVO.fail("获取群信息失败"));
                 });
+    }
+    private static GroupDetailRes toGroupDetailRes(TimerGroup group) {
+        return ProtoBeanMapper.copy(group, GroupDetailRes.newBuilder(), ProtoCopyOptions.DATE_TIME)
+                .setGroupId(group.getId() == null ? 0L : group.getId())
+                .setGroupName(defaultString(group.getName()))
+                .setGroupAvatar(defaultString(group.getAvatar()))
+                .setGroupDesc(defaultString(group.getDescription()))
+                .build();
+    }
+
+    private static GroupMemberDetailRes toGroupMemberDetailRes(TimerGroupMember member, UserProfile user) {
+        return ProtoBeanMapper.copy(member, GroupMemberDetailRes.newBuilder())
+                .setUsername(user != null ? defaultString(user.username()) : "未知")
+                .setUserAvatar(user != null ? defaultString(user.avatar()) : "")
+                .setJoinAt(formatDateTime(member.getJoinedAt()))
+                .build();
     }
 }

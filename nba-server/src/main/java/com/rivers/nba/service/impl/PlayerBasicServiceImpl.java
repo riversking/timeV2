@@ -20,14 +20,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import reactor.core.publisher.Mono;
 
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Optional;
 
-import static com.rivers.core.util.ValueUtils.defaultInt;
-import static com.rivers.core.util.ValueUtils.defaultLong;
-import static com.rivers.core.util.ValueUtils.defaultString;
+import com.rivers.core.proto.ProtoBeanMapper;
+import com.rivers.core.proto.ProtoCopyOptions;
 
 /**
  * <p>
@@ -40,8 +37,6 @@ import static com.rivers.core.util.ValueUtils.defaultString;
 @Slf4j
 @Service
 public class PlayerBasicServiceImpl implements IPlayerBasicService {
-
-    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
     @Value("${nba.key}")
     private String nbaKey;
@@ -123,31 +118,7 @@ public class PlayerBasicServiceImpl implements IPlayerBasicService {
                         return Mono.just(ResultVO.ok(GetPlayerBasicsRes.newBuilder().getDefaultInstanceForType()));
                     }
                     return playerBasicRepository.pageBySource(source, name, pageSize, offset)
-                            .map(p -> PlayerBasicInfo.newBuilder()
-                                    .setPlayerId(defaultLong(p.getPlayerId()))
-                                    .setSportsDataId(defaultString(p.getSportsDataId()))
-                                    .setStatus(defaultString(p.getStatus()))
-                                    .setTeamId(defaultInt(p.getTeamId()))
-                                    .setTeam(defaultString(p.getTeam()))
-                                    .setJersey(defaultInt(p.getJersey()))
-                                    .setPositionCategory(defaultString(p.getPositionCategory()))
-                                    .setPosition(defaultString(p.getPosition()))
-                                    .setFirstName(defaultString(p.getFirstName()))
-                                    .setLastName(defaultString(p.getLastName()))
-                                    .setHeight(defaultInt(p.getHeight()))
-                                    .setWeight(defaultInt(p.getWeight()))
-                                    .setBirthDate(toDateString(p.getBirthDate()))
-                                    .setBirthCity(defaultString(p.getBirthCity()))
-                                    .setBirthState(defaultString(p.getBirthState()))
-                                    .setBirthCountry(defaultString(p.getBirthCountry()))
-                                    .setCollege(defaultString(p.getCollege()))
-                                    .setSalary(defaultInt(p.getSalary()))
-                                    .setPhotoUrl(defaultString(p.getPhotoUrl()))
-                                    .setExperience(defaultInt(p.getExperience()))
-                                    .setDraftKingsName(defaultString(p.getDraftKingsName()))
-                                    .setGlobalTeamId(defaultInt(p.getGlobalTeamId()))
-                                    .setSource(defaultInt(p.getSource()))
-                                    .build())
+                            .map(this::toProto)
                             .collectList()
                             .map(list -> GetPlayerBasicsRes.newBuilder()
                                     .setTotal(total)
@@ -157,14 +128,8 @@ public class PlayerBasicServiceImpl implements IPlayerBasicService {
                 });
     }
 
-    /**
-     * LocalDateTime 转日期字符串（yyyy-MM-dd），null 用默认值替换
-     */
-    private static String toDateString(LocalDateTime dateTime) {
-        if (dateTime == null) {
-            return "";
-        }
-        return dateTime.format(DATE_FORMATTER);
+    private PlayerBasicInfo toProto(PlayerBasic p) {
+        return ProtoBeanMapper.copy(p, PlayerBasicInfo.newBuilder(), ProtoCopyOptions.DATE).build();
     }
 
     /**

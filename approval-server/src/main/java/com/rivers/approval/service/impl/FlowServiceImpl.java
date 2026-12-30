@@ -13,6 +13,7 @@ import com.rivers.core.vo.ResultVO;
 import com.rivers.proto.StartProcessReq;
 import com.rivers.proto.StartProcessRes;
 import com.rivers.proto.TerminateInstanceReq;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.reactive.TransactionalOperator;
@@ -29,6 +30,7 @@ import java.util.UUID;
  */
 @Service
 @Slf4j
+@RequiredArgsConstructor
 public class FlowServiceImpl implements IFlowService {
 
     private final FlowDefinitionRepository defRepo;
@@ -37,20 +39,6 @@ public class FlowServiceImpl implements IFlowService {
     private final FlowTaskDoneRepository taskDoneRepo;
     private final FlowEventBus eventBus;
     private final TransactionalOperator txOperator;
-
-    public FlowServiceImpl(FlowDefinitionRepository defRepo,
-                           FlowInstanceRepository instanceRepo,
-                           FlowTaskRepository taskRepo,
-                           FlowTaskDoneRepository taskDoneRepo,
-                           FlowEventBus eventBus,
-                           TransactionalOperator txOperator) {
-        this.defRepo = defRepo;
-        this.instanceRepo = instanceRepo;
-        this.taskRepo = taskRepo;
-        this.taskDoneRepo = taskDoneRepo;
-        this.eventBus = eventBus;
-        this.txOperator = txOperator;
-    }
 
     /**
      * 发起流程。

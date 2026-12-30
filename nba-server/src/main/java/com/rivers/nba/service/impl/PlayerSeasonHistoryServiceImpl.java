@@ -11,6 +11,7 @@ import com.rivers.nba.entity.TimerPlayer;
 import com.rivers.nba.repository.PlayerRepository;
 import com.rivers.nba.repository.PlayerSeasonHistoryRepository;
 import com.rivers.nba.service.IPlayerSeasonHistoryService;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
@@ -45,6 +46,7 @@ import static com.rivers.core.util.ValueUtils.defaultString;
  */
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class PlayerSeasonHistoryServiceImpl implements IPlayerSeasonHistoryService {
 
     /**
@@ -77,18 +79,6 @@ public class PlayerSeasonHistoryServiceImpl implements IPlayerSeasonHistoryServi
     private final EspnScoreboardClient espnScoreboardClient;
 
     private final TransactionalOperator transactionalOperator;
-
-    public PlayerSeasonHistoryServiceImpl(PlayerSeasonHistoryRepository playerSeasonHistoryRepository,
-                                          PlayerRepository playerRepository,
-                                          EspnRankingClient espnRankingClient,
-                                          EspnScoreboardClient espnScoreboardClient,
-                                          TransactionalOperator transactionalOperator) {
-        this.playerSeasonHistoryRepository = playerSeasonHistoryRepository;
-        this.playerRepository = playerRepository;
-        this.espnRankingClient = espnRankingClient;
-        this.espnScoreboardClient = espnScoreboardClient;
-        this.transactionalOperator = transactionalOperator;
-    }
 
     @Override
     public Flux<PlayerSeasonHistory> findByPlayerId(long playerId) {

@@ -30,7 +30,7 @@ dependencies {
     implementation 'org.springframework.cloud:spring-cloud-starter-bus-amqp'
     implementation 'org.springframework.boot:spring-boot-starter-rabbitmq'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
-    implementation ('io.github.riversking:rivers-core:1.0.43')
+    implementation ('io.github.riversking:rivers-core:1.0.48')
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
     implementation files('../protos/userservice_protos.jar')

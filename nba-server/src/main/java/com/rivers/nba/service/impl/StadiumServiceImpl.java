@@ -24,9 +24,7 @@ import reactor.core.publisher.Mono;
 import java.util.List;
 import java.util.Optional;
 
-import static com.rivers.core.util.ValueUtils.defaultDouble;
-import static com.rivers.core.util.ValueUtils.defaultInt;
-import static com.rivers.core.util.ValueUtils.defaultString;
+import com.rivers.core.proto.ProtoBeanMapper;
 
 /**
  * <p>
@@ -123,18 +121,6 @@ public class StadiumServiceImpl implements IStadiumService {
      * 实体转 proto 消息
      */
     private Stadium toProto(TimerStadium s) {
-        return Stadium.newBuilder()
-                .setStadiumId(defaultInt(s.getStadiumId()))
-                .setActive(Boolean.TRUE.equals(s.getActive()))
-                .setName(defaultString(s.getName()))
-                .setAddress(defaultString(s.getAddress()))
-                .setCity(defaultString(s.getCity()))
-                .setState(defaultString(s.getState()))
-                .setZip(defaultString(s.getZip()))
-                .setCountry(defaultString(s.getCountry()))
-                .setCapacity(defaultInt(s.getCapacity()))
-                .setGeoLat(defaultDouble(s.getGeoLat()))
-                .setGeoLong(defaultDouble(s.getGeoLong()))
-                .build();
+        return ProtoBeanMapper.copy(s, Stadium.newBuilder()).build();
     }
 }

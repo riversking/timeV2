@@ -17,6 +17,7 @@ import java.time.ZoneId;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import com.rivers.approval.event.NodeIdentity;
 
 /**
  * 排他网关（XOR Gateway）处理器。
@@ -133,10 +134,8 @@ public class ExclusiveGatewayHandler implements NodeHandler {
                             instance.getId(), instance.getInstanceNo(), "NODE_COMPLETED");
                     ctx.eventBus().publish(NodeCompletedEvent.of(
                             meta,
-                            nodeInstance.getId(),
-                            nodeInstance.getNodeId(),
-                            nodeInstance.getNodeName(),
-                            nodeInstance.getNodeType(),
+                            new NodeIdentity(nodeInstance.getId(), nodeInstance.getNodeId(),
+                                    nodeInstance.getNodeName(), nodeInstance.getNodeType()),
                             outputVars,
                             targetNodeId));
                 }));

@@ -162,7 +162,7 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
         return loadValidUser(exchange, sessionId)
                 .switchIfEmpty(Mono.defer(() -> handleMissedRotation(exchange, sessionId)))
                 .onErrorResume(ReplayRejectedException.class, _ -> {
-                    log.warn("旧会话重放被拒，整族吊销: sessionId={}", sessionId);
+                    logFamilyRevoked("旧会话重放被拒", "sessionId", sessionId);
                     return clearSessionAnd401(exchange, sessionId).then(Mono.<LoginUser>empty());
                 })
                 .onErrorResume(e -> {
@@ -262,7 +262,60 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
     private boolean isTrustedProxy(String ip) {
         return Arrays.stream(trustedProxies.split(","))
                 .map(String::trim)
-                .anyMatch(ip::equals);
+                .filter(pattern -> !pattern.isEmpty())
+                .anyMatch(pattern -> matchesProxyPattern(pattern, ip));
+    }
+
+    /**
+     * 支持精确 IP 与 CIDR（如 172.16.0.0/12），用于信任 Docker 内网 nginx 转发的真实客户端 IP
+     */
+    private static boolean matchesProxyPattern(String pattern, String ip) {
+        if (pattern.equals(ip)) {
+            return true;
+        }
+        int slash = pattern.indexOf('/');
+        if (slash <= 0) {
+            return false;
+        }
+        long network = parseIpv4(pattern.substring(0, slash));
+        long address = parseIpv4(ip);
+        int prefix = parseDigits(pattern.substring(slash + 1));
+        if (network < 0 || address < 0 || prefix < 0 || prefix > 32) {
+            return false;
+        }
+        long mask = prefix == 0 ? 0 : (0xFFFFFFFFL << (32 - prefix)) & 0xFFFFFFFFL;
+        return (network & mask) == (address & mask);
+    }
+
+    private static long parseIpv4(String value) {
+        String[] parts = value.split("\\.", -1);
+        if (parts.length != 4) {
+            return -1;
+        }
+        long result = 0;
+        for (String part : parts) {
+            int octet = parseDigits(part);
+            if (octet < 0 || octet > 255) {
+                return -1;
+            }
+            result = (result << 8) | octet;
+        }
+        return result;
+    }
+
+    private static int parseDigits(String value) {
+        if (value.isEmpty() || value.length() > 3) {
+            return -1;
+        }
+        int result = 0;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c < '0' || c > '9') {
+                return -1;
+            }
+            result = result * 10 + (c - '0');
+        }
+        return result;
     }
 
     private void addGatewaySecret(ServerHttpRequest.Builder builder) {
@@ -354,7 +407,7 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
         return refreshActiveWindow(oldSid)
                 .flatMap(active -> {
                     if (!Boolean.TRUE.equals(active)) {
-                        log.warn("休眠旧会话触发回滚，整族吊销: familyId={}", familyId);
+                        logFamilyRevoked("休眠旧会话触发回滚", "familyId", familyId);
                         return killFamily(familyId, oldSid).then(reject());
                     }
                     log.warn("轮换中断自愈，回滚墓碑: oldSid={}", oldSid);
@@ -375,7 +428,7 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
         return refreshActiveWindow(currentSid)
                 .flatMap(active -> {
                     if (!Boolean.TRUE.equals(active)) {
-                        log.warn("休眠会话重放，整族吊销: familyId={}", familyId);
+                        logFamilyRevoked("休眠会话重放", "familyId", familyId);
                         return killFamily(familyId, currentSid).then(reject());
                     }
                     return loadSessionInfo(currentSid)
@@ -388,7 +441,8 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
                                             SessionConstant.REISSUE_WINDOW, oldSid);
                                     return reject();
                                 }
-                                return grantGrace(exchange, familyId, oldSid, currentSid, info);
+                                return grantGrace(new GraceContext(exchange, familyId, oldSid,
+                                        currentSid, info));
                             });
                 })
                 .switchIfEmpty(Mono.defer(() -> killFamily(familyId, currentSid).then(reject())));
@@ -401,8 +455,16 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
      * 就会触发整族吊销，连带删除刚下发的新 sid。计数窗口容忍突发；持续超限视为盗用。
      * 首次计数时设置窗口 TTL（后续不续期，避免滑动窗口被持续利用）。
      */
-    private Mono<LoginUser> grantGrace(ServerWebExchange exchange, String familyId,
-                                       String oldSid, String currentSid, SessionInfo info) {
+    private record GraceContext(ServerWebExchange exchange, String familyId,
+                                String oldSid, String currentSid, SessionInfo info) {
+    }
+
+    private Mono<LoginUser> grantGrace(GraceContext ctx) {
+        var exchange = ctx.exchange();
+        var familyId = ctx.familyId();
+        var oldSid = ctx.oldSid();
+        var currentSid = ctx.currentSid();
+        var info = ctx.info();
         var graceKey = SessionConstant.grace(currentSid, oldSid);
         return redisTemplate.opsForValue().increment(graceKey)
                 .switchIfEmpty(Mono.defer(() -> killFamily(familyId, currentSid).then(reject())))
@@ -432,7 +494,7 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
      * currentSid 未知时（指针缺失）只删家族指针。
      */
     private Mono<Void> killFamily(String familyId, @Nullable String currentSid) {
-        log.warn("检测到旧会话重放，整族吊销: familyId={}", familyId);
+        logFamilyRevoked("检测到旧会话重放", "familyId", familyId);
         return StringUtils.hasText(currentSid)
                 ? redisTemplate.delete(
                 SessionConstant.session(currentSid),
@@ -556,9 +618,7 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
         // 转发前拒绝超限 JSON：Body 重写失败时会中断下游连接，提前返回 413 更干净
         if (isJsonContentType(finalRequest.getHeaders().getContentType())
                 && finalRequest.getHeaders().getContentLength() > MAX_BODY_BUFFER_SIZE) {
-            log.warn("Body size {} exceeds limit {} for {}",
-                    finalRequest.getHeaders().getContentLength(), MAX_BODY_BUFFER_SIZE,
-                    finalRequest.getURI().getPath());
+            logOversizedBody(finalRequest.getHeaders(), finalRequest.getURI().getPath());
             return payloadTooLarge(exchange);
         }
         return chain.filter(exchange.mutate().request(finalRequest).build());
@@ -689,7 +749,7 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
             return redisTemplate.hasKey(PORTAL_DISABLED_PREFIX + userId)
                     .map(disabled -> !disabled)
                     .onErrorResume(e -> {
-                        log.error("检查门户用户禁用状态失败，按失效处理: userId={}", userId, e);
+                        logStatusCheckFailed("检查门户用户禁用状态", userId, e);
                         return Mono.just(false);
                     });
         }
@@ -709,9 +769,22 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
         return Mono.zip(disabled, pwdResetAt)
                 .map(tuple -> !Boolean.TRUE.equals(tuple.getT1()) && createdAt >= tuple.getT2())
                 .onErrorResume(e -> {
-                    log.error("检查后台用户会话状态失败，按失效处理: userId={}", userId, e);
+                    logStatusCheckFailed("检查后台用户会话状态", userId, e);
                     return Mono.just(false);
                 });
+    }
+
+    private static void logFamilyRevoked(String reason, String key, String value) {
+        log.warn("{}，整族吊销: {}={}", reason, key, value);
+    }
+
+    private static void logOversizedBody(HttpHeaders headers, String path) {
+        log.warn("Body size {} exceeds limit {} for {}",
+                headers.getContentLength(), MAX_BODY_BUFFER_SIZE, path);
+    }
+
+    private static void logStatusCheckFailed(String action, String userId, Throwable e) {
+        log.error("{}失败，按失效处理: userId={}", action, userId, e);
     }
 
     /**
@@ -785,8 +858,7 @@ public class RequestGlobalFilter implements WebFilter, Ordered {
             // 预检：Content-Length 超过阈值直接拒绝。
             // 不能透传：透传会绕过 loginUser 覆盖，下游可能信任客户端伪造的身份
             if (super.getHeaders().getContentLength() > MAX_BODY_BUFFER_SIZE) {
-                log.warn("Body size {} exceeds limit {} for {}",
-                        getHeaders().getContentLength(), MAX_BODY_BUFFER_SIZE, getURI().getPath());
+                logOversizedBody(getHeaders(), getURI().getPath());
                 return Flux.error(new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE,
                         "请求体超过 " + MAX_BODY_BUFFER_SIZE + " 字节限制"));
             }

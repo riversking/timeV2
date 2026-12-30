@@ -1,6 +1,7 @@
 package com.rivers.im.mapper;
 
 import com.rivers.im.entity.TimerFriendRequest;
+import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.data.repository.reactive.ReactiveCrudRepository;
@@ -15,6 +16,7 @@ public interface TimerFriendRequestMapper extends ReactiveCrudRepository<TimerFr
      * 根据 relationId 批量更新状态（一条 SQL 同时更新发送方和接收方的记录）。
      * AND status = 0 乐观锁：并发 accept/reject 只有一个能推进，rows>0 者继续。
      */
+    @Modifying
     @Query("UPDATE timer_friend_request SET status = :status, update_user = :userId " +
             "WHERE relation_id = :relationId AND status = 0 AND is_deleted = 0")
     Mono<Integer> updateStatusByRelationId(@Param("relationId") Long relationId,
@@ -45,7 +47,7 @@ public interface TimerFriendRequestMapper extends ReactiveCrudRepository<TimerFr
             @Param("lastId") Long lastId,
             @Param("limit") Integer limit);
 
-    @Query("SELECT user_id,opponent_id,direction,status,message " +
+    @Query("SELECT id, user_id, opponent_id, direction, status, message, relation_id, update_time " +
             "FROM timer_friend_request " +
             "WHERE user_id = :userId AND opponent_id = :opponentId " +
             "AND is_deleted = 0 LIMIT 1")
@@ -55,6 +57,7 @@ public interface TimerFriendRequestMapper extends ReactiveCrudRepository<TimerFr
     /**
      * 通过 relationId 批量更新 update_time（同时更新发送方和接收方）
      */
+    @Modifying
     @Query("UPDATE timer_friend_request SET update_time = :updateTime " +
             "WHERE relation_id = :relationId AND is_deleted = 0")
     Mono<Integer> updateTimeByRelationId(@Param("relationId") Long relationId,
@@ -63,7 +66,8 @@ public interface TimerFriendRequestMapper extends ReactiveCrudRepository<TimerFr
     /**
      * 通过 relationId 和 userId 查找接收方记录
      */
-    @Query("SELECT user_id,opponent_id,direction,status,message FROM timer_friend_request " +
+    @Query("SELECT id, user_id, opponent_id, direction, status, message, relation_id, update_time " +
+            "FROM timer_friend_request " +
             "WHERE relation_id = :relationId AND user_id = :userId " +
             "AND is_deleted = 0 LIMIT 1")
     Mono<TimerFriendRequest> selectByRelationIdAndUserId(@Param("relationId") Long relationId,
@@ -76,6 +80,7 @@ public interface TimerFriendRequestMapper extends ReactiveCrudRepository<TimerFr
      * <p>
      * 通过 SpEL（:#{#req.xxx}）从实体参数取字段，避免 8 参数方法（Sonar S107）。
      */
+    @Modifying
     @Query("""
             INSERT INTO timer_friend_request
                 (user_id, opponent_id, direction, status, message, relation_id,

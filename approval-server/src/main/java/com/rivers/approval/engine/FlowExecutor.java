@@ -9,6 +9,7 @@ import com.rivers.approval.model.NodeContext;
 import com.rivers.approval.model.NodeDef;
 import com.rivers.approval.model.ProcessDefinition;
 import com.rivers.approval.repository.*;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
 import org.springframework.stereotype.Component;
@@ -24,6 +25,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.rivers.approval.event.NodeIdentity;
 
 /**
  * 流程引擎核心驱动器。
@@ -42,6 +44,7 @@ import java.util.Map;
  */
 @Component
 @Slf4j
+@RequiredArgsConstructor
 public class FlowExecutor {
 
     private static final String START = "START";
@@ -59,26 +62,6 @@ public class FlowExecutor {
     private final FlowTaskDoneRepository taskDoneRepo;
     private final FlowHistoryRepository historyRepo;
     private final ObjectMapper objectMapper;
-
-    public FlowExecutor(NodeHandlerRegistry handlerRegistry,
-                        FlowEventBus eventBus,
-                        FlowInstanceRepository instanceRepo,
-                        FlowNodeInstanceRepository nodeRepo,
-                        FlowDefinitionRepository defRepo,
-                        FlowTaskRepository taskRepo,
-                        FlowTaskDoneRepository taskDoneRepo,
-                        FlowHistoryRepository historyRepo,
-                        ObjectMapper objectMapper) {
-        this.handlerRegistry = handlerRegistry;
-        this.eventBus = eventBus;
-        this.instanceRepo = instanceRepo;
-        this.nodeRepo = nodeRepo;
-        this.defRepo = defRepo;
-        this.taskRepo = taskRepo;
-        this.taskDoneRepo = taskDoneRepo;
-        this.historyRepo = historyRepo;
-        this.objectMapper = objectMapper;
-    }
 
     // ==================== RabbitMQ 消费入口（FlowEventConsumer 桥接调用） ====================
 
@@ -169,8 +152,9 @@ public class FlowExecutor {
                                     instance.getId(), toJson(mergedVars), SYSTEM).then()
                                     : Mono.<Void>empty();
                             return persistVars
-                                    .then(performAdvance(instance, definition, effectiveEdges,
-                                            event.operatorId(), mergedVars, event.nodeId()));
+                                    .then(performAdvance(
+                                            new AdvanceContext(instance, definition, event.operatorId(), mergedVars),
+                                            effectiveEdges, event.nodeId()));
                         }));
     }
 
@@ -184,21 +168,18 @@ public class FlowExecutor {
                 : allEdges;
     }
 
+    private record AdvanceContext(FlowInstance instance, ProcessDefinition definition,
+                                  String operatorId, Map<String, Object> variables) {
+    }
+
     /**
      * 执行推进：为每条边创建节点实例 → 分发 Handler → 最后更新 current_node_ids。
      */
-    private Mono<Void> performAdvance(FlowInstance instance,
-                                      ProcessDefinition definition,
-                                      List<EdgeDef> edges,
-                                      String operatorId,
-                                      Map<String, Object> variables,
-                                      String completedNodeId) {
+    private Mono<Void> performAdvance(AdvanceContext ctx, List<EdgeDef> edges, String completedNodeId) {
         return Flux.fromIterable(edges)
-                .flatMap(edge -> createAndHandleNode(
-                        instance, definition, edge,
-                        operatorId, variables))
+                .flatMap(edge -> createAndHandleNode(ctx, edge))
                 .then()
-                .thenEmpty(refreshCurrentNodeIds(instance, completedNodeId, edges));
+                .thenEmpty(refreshCurrentNodeIds(ctx.instance(), completedNodeId, edges));
     }
 
     // ==================== TaskCompleted → NodeCompleted ====================
@@ -250,8 +231,8 @@ public class FlowExecutor {
                                         parseVariables(instance.getVariables()), outputVars);
                                 var operator = event.completedBy() != null
                                         ? event.completedBy() : SYSTEM;
-                                return markNodeCompleted(instance, nodeInstance,
-                                                outputVars, mergedVars, operator)
+                                return markNodeCompleted(new NodeCompletion(instance, nodeInstance,
+                                                outputVars, mergedVars, operator))
                                         .flatMap(ni -> persistApprovalResult(
                                                 instance, event, operator).thenReturn(ni))
                                         .flatMap(ni -> finalizeCompletion(
@@ -274,17 +255,19 @@ public class FlowExecutor {
     /**
      * 标记节点实例完成（CAS），并将合并后的审批变量落库。
      */
-    private Mono<FlowNodeInstance> markNodeCompleted(FlowInstance instance,
-                                                     FlowNodeInstance nodeInstance,
-                                                     Map<String, Object> outputVars,
-                                                     Map<String, Object> mergedVars,
-                                                     String operator) {
+    private record NodeCompletion(FlowInstance instance, FlowNodeInstance nodeInstance,
+                                  Map<String, Object> outputVars, Map<String, Object> mergedVars,
+                                  String operator) {
+    }
+
+    private Mono<FlowNodeInstance> markNodeCompleted(NodeCompletion completion) {
+        var nodeInstance = completion.nodeInstance();
         return nodeRepo.updateNodeStatus(
                         nodeInstance.getId(),
                         "COMPLETED",
-                        toJson(outputVars),
+                        toJson(completion.outputVars()),
                         LocalDateTime.now(ZoneId.systemDefault()),
-                        operator)
+                        completion.operator())
                 .flatMap(rows -> {
                     if (rows <= 0) {
                         log.warn("[FlowExecutor] 节点实例已非 ACTIVE，跳过重复完成 nodeInstanceId={}",
@@ -292,7 +275,8 @@ public class FlowExecutor {
                         return Mono.<FlowNodeInstance>empty();
                     }
                     return instanceRepo.updateVariables(
-                                    instance.getId(), toJson(mergedVars), operator)
+                                    completion.instance().getId(), toJson(completion.mergedVars()),
+                                    completion.operator())
                             .thenReturn(nodeInstance);
                 });
     }
@@ -406,10 +390,8 @@ public class FlowExecutor {
                 .withOperator(ctx.operator(), "");
         eventBus.publish(NodeCompletedEvent.of(
                 meta,
-                ctx.nodeInstance().getId(),
-                ctx.nodeInstance().getNodeId(),
-                ctx.nodeInstance().getNodeName(),
-                ctx.nodeInstance().getNodeType(),
+                new NodeIdentity(ctx.nodeInstance().getId(), ctx.nodeInstance().getNodeId(),
+                        ctx.nodeInstance().getNodeName(), ctx.nodeInstance().getNodeType()),
                 ctx.outputVars(),
                 null));
     }
@@ -435,11 +417,11 @@ public class FlowExecutor {
      * Join 网关节点不新建实例：复用 ParallelGatewayHandler 在 Fork 时预创建的唯一实例；
      * 实例缺失（异常时序）时兜底创建。
      */
-    private Mono<Void> createAndHandleNode(FlowInstance instance,
-                                           ProcessDefinition definition,
-                                           EdgeDef edge,
-                                           String operatorId,
-                                           Map<String, Object> variables) {
+    private Mono<Void> createAndHandleNode(AdvanceContext ctx, EdgeDef edge) {
+        var instance = ctx.instance();
+        var definition = ctx.definition();
+        var operatorId = ctx.operatorId();
+        var variables = ctx.variables();
         var targetNode = definition.nodeById(edge.target()).orElseThrow(
                 () -> new IllegalStateException("边指向的节点不存在: " + edge.target()));
         // Join 网关：所有分支复用同一个节点实例（Fork 时已由 ParallelGatewayHandler 预创建）

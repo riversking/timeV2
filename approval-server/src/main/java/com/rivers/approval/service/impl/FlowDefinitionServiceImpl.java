@@ -10,8 +10,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 
-import java.time.format.DateTimeFormatter;
-import java.util.Optional;
+import com.rivers.core.proto.ProtoBeanMapper;
+import com.rivers.core.proto.ProtoCopyOptions;
 
 /**
  * 流程定义服务实现。
@@ -26,7 +26,6 @@ import java.util.Optional;
 public class FlowDefinitionServiceImpl implements IFlowDefinitionService {
 
     private static final String FLOW_DEF_FAIL = "流程定义不存在: ";
-    private static final String YYYY_MM_DD_HH_MM_SS = "yyyy-MM-dd HH:mm:ss";
 
     private final FlowDefinitionRepository defRepo;
     private final RuleEngineFacade ruleEngineFacade;
@@ -42,27 +41,7 @@ public class FlowDefinitionServiceImpl implements IFlowDefinitionService {
     @Override
     public Mono<ResultVO<FlowDefinitionRes>> getLatest(GetDefinitionReq req) {
         return defRepo.findLatestPublishedByKey(req.getDefinitionKey())
-                .map(i -> FlowDefinitionRes.newBuilder()
-                        .setId(i.getId())
-                        .setDefinitionKey(i.getDefinitionKey())
-                        .setName(i.getName())
-                        .setDescription(i.getDescription())
-                        .setVersion(i.getVersion())
-                        .setStatus(i.getStatus())
-                        .setCategory(i.getCategory())
-                        .setDefinitionJson(i.getDefinitionJson())
-                        .setIcon(i.getIcon())
-                        .setCreateUser(i.getCreateUser())
-                        .setCreateTime(Optional.ofNullable(i.getCreateTime())
-                                .map(c -> DateTimeFormatter.ofPattern(YYYY_MM_DD_HH_MM_SS)
-                                        .format(c))
-                                .orElse(""))
-                        .setUpdateUser(i.getUpdateUser())
-                        .setUpdateTime(Optional.ofNullable(i.getUpdateTime())
-                                .map(c -> DateTimeFormatter.ofPattern(YYYY_MM_DD_HH_MM_SS)
-                                        .format(c))
-                                .orElse(""))
-                        .build())
+                .map(i -> toFlowDefinitionRes(i))
                 .map(ResultVO::ok)
                 .switchIfEmpty(Mono.just(ResultVO.fail(
                         "流程定义不存在或未发布: " + req.getDefinitionKey())));
@@ -71,27 +50,7 @@ public class FlowDefinitionServiceImpl implements IFlowDefinitionService {
     @Override
     public Mono<ResultVO<FlowDefinitionRes>> getByKeyAndVersion(GetDefinitionReq req) {
         return defRepo.findByKeyAndVersion(req.getDefinitionKey(), req.getVersion())
-                .map(i -> FlowDefinitionRes.newBuilder()
-                        .setId(i.getId())
-                        .setDefinitionKey(i.getDefinitionKey())
-                        .setName(i.getName())
-                        .setDescription(i.getDescription())
-                        .setVersion(i.getVersion())
-                        .setStatus(i.getStatus())
-                        .setCategory(i.getCategory())
-                        .setDefinitionJson(i.getDefinitionJson())
-                        .setIcon(i.getIcon())
-                        .setCreateUser(i.getCreateUser())
-                        .setCreateTime(Optional.ofNullable(i.getCreateTime())
-                                .map(c -> DateTimeFormatter.ofPattern(YYYY_MM_DD_HH_MM_SS)
-                                        .format(c))
-                                .orElse(""))
-                        .setUpdateUser(i.getUpdateUser())
-                        .setUpdateTime(Optional.ofNullable(i.getUpdateTime())
-                                .map(c -> DateTimeFormatter.ofPattern(YYYY_MM_DD_HH_MM_SS)
-                                        .format(c))
-                                .orElse(""))
-                        .build())
+                .map(i -> toFlowDefinitionRes(i))
                 .map(ResultVO::ok)
                 .switchIfEmpty(Mono.just(ResultVO.fail(
                         FLOW_DEF_FAIL + req.getDefinitionKey() + " v" + req.getVersion())));
@@ -167,5 +126,8 @@ public class FlowDefinitionServiceImpl implements IFlowDefinitionService {
                             .map(_ -> ResultVO.<Void>ok());
                 })
                 .switchIfEmpty(Mono.just(ResultVO.fail(FLOW_DEF_FAIL + req.getId())));
+    }
+    private FlowDefinitionRes toFlowDefinitionRes(FlowDefinition i) {
+        return ProtoBeanMapper.copy(i, FlowDefinitionRes.newBuilder(), ProtoCopyOptions.DATE_TIME).build();
     }
 }

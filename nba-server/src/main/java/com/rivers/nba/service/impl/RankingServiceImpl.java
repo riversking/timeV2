@@ -23,6 +23,7 @@ import com.rivers.nba.repository.TeamRepository;
 import com.rivers.nba.repository.TeamStandingsRepository;
 import com.rivers.nba.service.ILeagueCompareService;
 import com.rivers.nba.service.IRankingService;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
@@ -44,6 +45,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static com.rivers.core.util.ValueUtils.*;
+import com.rivers.core.proto.ProtoBeanMapper;
 
 /**
  * <p>
@@ -62,6 +64,7 @@ import static com.rivers.core.util.ValueUtils.*;
  */
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class RankingServiceImpl implements IRankingService {
 
     /**
@@ -137,25 +140,6 @@ public class RankingServiceImpl implements IRankingService {
     private final EspnScoreboardClient espnScoreboardClient;
 
     private final TransactionalOperator transactionalOperator;
-
-    public RankingServiceImpl(PlayerRepository playerRepository, TeamRepository teamRepository,
-                              TeamStandingsRepository teamStandingsRepository,
-                              PlayerSeasonStatsRepository playerSeasonStatsRepository,
-                              PlayerSeasonHistoryRepository playerSeasonHistoryRepository,
-                              ILeagueCompareService leagueCompareService,
-                              EspnRankingClient espnRankingClient,
-                              EspnScoreboardClient espnScoreboardClient,
-                              TransactionalOperator transactionalOperator) {
-        this.playerRepository = playerRepository;
-        this.teamRepository = teamRepository;
-        this.teamStandingsRepository = teamStandingsRepository;
-        this.playerSeasonStatsRepository = playerSeasonStatsRepository;
-        this.playerSeasonHistoryRepository = playerSeasonHistoryRepository;
-        this.leagueCompareService = leagueCompareService;
-        this.espnRankingClient = espnRankingClient;
-        this.espnScoreboardClient = espnScoreboardClient;
-        this.transactionalOperator = transactionalOperator;
-    }
 
     @Override
     public Mono<ResultVO<GetTeamStandingsRes>> getTeamStandings(GetTeamStandingsReq req) {
@@ -413,14 +397,10 @@ public class RankingServiceImpl implements IRankingService {
     }
 
     private static LeagueCompareInfo toLeagueCompareInfo(PlayerLeagueStat row) {
-        return LeagueCompareInfo.newBuilder()
+        return ProtoBeanMapper.copy(row, LeagueCompareInfo.newBuilder())
                 .setKey(defaultString(row.getStatKey()))
                 .setLabel(defaultString(row.getStatLabel()))
-                .setPlayerValue(defaultDouble(row.getPlayerValue()))
-                .setLeagueAvg(defaultDouble(row.getLeagueAvg()))
-                .setLeagueMax(defaultDouble(row.getLeagueMax()))
                 .setRank(defaultInt(row.getRankNo()))
-                .setTotalPlayers(defaultInt(row.getTotalPlayers()))
                 .build();
     }
 
@@ -430,7 +410,8 @@ public class RankingServiceImpl implements IRankingService {
     private Mono<GetDailyLeadersRes> loadDailyLeaders(String requestedDate, String statType, int limit) {
         CachedDaily cached = dailyCache.get(requestedDate);
         if (cached != null && System.currentTimeMillis() - cached.time() < CACHE_MILLIS) {
-            return Mono.just(buildDailyRes(cached.date(), cached.rows(), cached.teams(), statType, limit));
+            return Mono.just(buildDailyRes(new DailyResInput(cached.date(), cached.rows(), cached.teams(),
+                    statType, limit)));
         }
         LocalDate explicitDay = parseDay(requestedDate);
         LocalDate start = explicitDay != null ? explicitDay : LocalDate.now(GAME_ZONE);
@@ -445,8 +426,8 @@ public class RankingServiceImpl implements IRankingService {
                                 data.rows(), data.teams(), System.currentTimeMillis()));
                     }
                 })
-                .map(data -> buildDailyRes(data.day().format(DAY_FORMATTER), data.rows(), data.teams(),
-                        statType, limit));
+                .map(data -> buildDailyRes(new DailyResInput(data.day().format(DAY_FORMATTER),
+                        data.rows(), data.teams(), statType, limit)));
     }
 
     /**
@@ -492,10 +473,10 @@ public class RankingServiceImpl implements IRankingService {
     }
 
     private static DailyRow newDailyRow(String name, String team, LocalPlayer local) {
-        return new DailyRow(name, team,
+        return new DailyRow(new DailyPlayerIdentity(name, team,
                 local == null ? 0L : local.playerId(),
                 local == null ? "" : defaultString(local.position()),
-                local == null ? "" : defaultString(local.photoUrl()));
+                local == null ? "" : defaultString(local.photoUrl())));
     }
 
     /**
@@ -610,24 +591,28 @@ public class RankingServiceImpl implements IRankingService {
         }
     }
 
-    private static GetDailyLeadersRes buildDailyRes(String date, List<DailyRow> rows, List<TeamDailyRow> teams,
-                                                    String statType, int limit) {
-        List<DailyRow> playerOrder = rows.stream()
+    private record DailyResInput(String date, List<DailyRow> rows, List<TeamDailyRow> teams,
+                                 String statType, int limit) {
+    }
+
+    private static GetDailyLeadersRes buildDailyRes(DailyResInput input) {
+        String statType = input.statType();
+        List<DailyRow> playerOrder = input.rows().stream()
                 .filter(row -> !"fieldGoalPercentage".equals(statType)
                         || row.fieldGoalsAttempted >= MIN_DAILY_FG_ATTEMPTS)
                 .sorted(Comparator.comparingDouble((DailyRow row) -> dailyStatValue(statType, row)).reversed()
                         .thenComparing(row -> row.name))
                 .toList();
-        List<TeamDailyRow> teamOrder = teams.stream()
+        List<TeamDailyRow> teamOrder = input.teams().stream()
                 .filter(row -> !"fieldGoalPercentage".equals(statType)
                         || row.fieldGoalsAttempted >= MIN_DAILY_FG_ATTEMPTS)
                 .sorted(Comparator.comparingDouble((TeamDailyRow row) -> dailyTeamStatValue(statType, row)).reversed()
                         .thenComparing(row -> row.team))
                 .toList();
         return GetDailyLeadersRes.newBuilder()
-                .setDate(date)
+                .setDate(input.date())
                 .addAllLeaders(playerOrder.stream()
-                        .limit(limit)
+                        .limit(input.limit())
                         .map(row -> DailyLeaderInfo.newBuilder()
                                 .setPlayerId(row.playerId)
                                 .setName(row.name)
@@ -1371,6 +1356,10 @@ public class RankingServiceImpl implements IRankingService {
     /**
      * 每日最佳可变聚合行：球员身份与库内映射固定，单场数据累加
      */
+    private record DailyPlayerIdentity(String name, String team, long playerId,
+                                       String position, String photoUrl) {
+    }
+
     private static final class DailyRow {
 
         private final String name;
@@ -1399,12 +1388,12 @@ public class RankingServiceImpl implements IRankingService {
 
         private int fieldGoalsAttempted;
 
-        private DailyRow(String name, String team, long playerId, String position, String photoUrl) {
-            this.name = name;
-            this.team = team;
-            this.playerId = playerId;
-            this.position = position;
-            this.photoUrl = photoUrl;
+        private DailyRow(DailyPlayerIdentity identity) {
+            this.name = identity.name();
+            this.team = identity.team();
+            this.playerId = identity.playerId();
+            this.position = identity.position();
+            this.photoUrl = identity.photoUrl();
         }
     }
 

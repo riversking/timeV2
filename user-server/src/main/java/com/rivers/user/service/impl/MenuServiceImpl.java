@@ -22,6 +22,7 @@ import reactor.core.publisher.Mono;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
+import com.rivers.core.proto.ProtoBeanMapper;
 
 @Service
 @Slf4j
@@ -155,17 +156,8 @@ public class MenuServiceImpl implements IMenuService {
             return Mono.just(ResultVO.fail(MENU_EMPTY));
         }
         return timerMenuRepository.findByMenuCodeAndIsDeleted(menuDetailReq.getMenuCode(), NOT_DELETED)
-                .map(menu -> ResultVO.ok(MenuDetailRes.newBuilder()
-                        .setId(menu.getId())
-                        .setMenuCode(menu.getMenuCode())
-                        .setMenuName(menu.getMenuName())
-                        .setMenuType(menu.getMenuType())
-                        .setIcon(menu.getIcon())
-                        .setParentId(menu.getParentId())
-                        .setRoutePath(menu.getRoutePath())
-                        .setSortOrder(menu.getSortOrder())
-                        .setPermissionCode(menu.getPermissionCode())
-                        .build()))
+                .map(menu -> ResultVO.ok(
+                        ProtoBeanMapper.copy(menu, MenuDetailRes.newBuilder()).build()))
                 .defaultIfEmpty(ResultVO.ok(MenuDetailRes.newBuilder().build()))
                 .onErrorResume(Exception.class, e -> {
                     log.error("查询菜单详情失败", e);
