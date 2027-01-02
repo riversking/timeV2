@@ -91,3 +91,26 @@ export function clearPortalChatHistory(data: {
     .post(`${API_PREFIX}/message/clearChatHistory`, data)
     .then((res) => res.data);
 }
+
+export interface PortalConversationKey {
+  chatType: "private" | "group";
+  targetId: string;
+}
+
+export function getPortalUnreadCounts(conversations: PortalConversationKey[]) {
+  return clientHttp
+    .post(`${API_PREFIX}/message/unreadCounts`, { conversations })
+    .then((res) => res.data);
+}
+
+export function markPortalConversationRead(chatType: "private" | "group", targetId: string) {
+  return clientHttp
+    .post(`${API_PREFIX}/message/markRead`, { chatType, targetId })
+    .then((res) => res.data);
+}
+
+export function markPortalConversationsRead(conversations: PortalConversationKey[]) {
+  return clientHttp
+    .post(`${API_PREFIX}/message/markAllRead`, { conversations })
+    .then((res) => res.data);
+}

@@ -1,0 +1,309 @@
+.page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 24px;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.page-title {
+  margin: 0 0 6px;
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--portal-text);
+}
+
+.page-sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--portal-text-secondary);
+}
+
+/* 左右布局：左栏固定窄宽，高度与右侧球员列表一致 */
+.players-layout {
+  display: grid;
+  grid-template-columns: 330px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+/* 左侧球队面板：东西部合并为一张列表卡片 */
+.team-panel {
+  display: flex;
+  flex-direction: column;
+  height: var(--team-panel-height, auto);
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.conference-columns {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.conf-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.conf-col + .conf-col {
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* 与右侧球员列表标题行等高 */
+.conf-title {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--portal-text-secondary);
+  letter-spacing: 0.5px;
+}
+
+/* 球队列表行，15 行均分撑满整列高度 */
+.team-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  flex: 1;
+  min-height: 34px;
+  padding: 0 16px;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.team-row:last-child {
+  border-bottom: none;
+}
+
+.team-row:hover {
+  background: rgba(249, 115, 22, 0.08);
+  color: var(--portal-text);
+}
+
+.team-row.active {
+  background: rgba(249, 115, 22, 0.14);
+  color: var(--portal-brand);
+  font-weight: 700;
+}
+
+.team-logo {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.team-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 右侧球员区域 */
+.players-main {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 球员列表 */
+.list-wrap {
+  min-height: 200px;
+}
+
+.player-list {
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+/* 列表解释行（列名） */
+.list-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 36px;
+  padding: 0 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  color: var(--portal-text-secondary);
+  letter-spacing: 0.5px;
+}
+
+.head-photo {
+  width: 44px;
+  flex-shrink: 0;
+}
+
+.head-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.head-meta {
+  display: grid;
+  grid-template-columns: 48px 44px 58px;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.head-action {
+  width: 78px;
+  flex-shrink: 0;
+  text-align: right;
+}
+
+.player-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  transition: background 0.18s ease;
+}
+
+.player-row:last-child {
+  border-bottom: none;
+}
+
+.player-row:hover {
+  background: rgba(249, 115, 22, 0.08);
+}
+
+.row-photo {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #334155, #1e293b);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.row-photo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.row-photo-fallback {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--portal-text-muted);
+}
+
+.row-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--portal-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-meta {
+  display: grid;
+  grid-template-columns: 48px 44px 58px;
+  gap: 12px;
+  flex-shrink: 0;
+  font-size: 12.5px;
+  color: var(--portal-text-secondary);
+}
+
+.row-jersey {
+  color: var(--portal-brand);
+  font-weight: 700;
+}
+
+.row-hint {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 78px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--portal-text-muted);
+}
+
+.player-row:hover .row-hint {
+  color: var(--portal-brand);
+}
+
+/* 分页（深色适配） */
+.pagination {
+  display: flex;
+  justify-content: center;
+  margin-top: 22px;
+}
+
+.pagination :deep(.el-pagination) {
+  --el-pagination-text-color: #cbd5e1;
+  --el-pagination-button-color: #cbd5e1;
+  --el-pagination-hover-color: var(--portal-brand);
+  --el-pagination-bg-color: transparent;
+  --el-pagination-button-bg-color: rgba(255, 255, 255, 0.06);
+  --el-pagination-button-disabled-bg-color: transparent;
+  --el-pagination-button-disabled-color: #475569;
+}
+
+.pagination :deep(.el-input__wrapper) {
+  background-color: rgba(255, 255, 255, 0.06);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12) inset;
+}
+
+.pagination :deep(.el-input__inner) {
+  color: #cbd5e1;
+}
+
+/* 详情弹窗 */
+/* 响应式 */
+@media (max-width: 900px) {
+  .players-layout {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+  .team-panel {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    max-height: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .row-hint,
+  .head-action {
+    display: none;
+  }
+  .row-meta,
+  .head-meta {
+    gap: 8px;
+  }
+}

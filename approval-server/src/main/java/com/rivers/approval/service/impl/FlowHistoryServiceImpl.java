@@ -3,6 +3,7 @@ package com.rivers.approval.service.impl;
 import com.rivers.approval.entity.FlowHistory;
 import com.rivers.approval.entity.FlowTrack;
 import com.rivers.approval.repository.FlowHistoryRepository;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import com.rivers.approval.repository.FlowTrackRepository;
 import com.rivers.approval.service.IFlowHistoryService;
 import com.rivers.core.util.PageUtils;
@@ -61,14 +62,17 @@ public class FlowHistoryServiceImpl implements IFlowHistoryService {
             return Mono.just(ResultVO.fail("缺少登录身份"));
         }
         // 只允许查询自己的操作记录，忽略请求体 operatorId（可被伪造）
+        int currentPage = PageUtils.page(req.getCurrentPage());
         var pageSize = PageUtils.size(req.getPageSize());
-        var offset = PageUtils.offset(req.getCurrentPage(), pageSize);
-        return historyRepo.findByOperatorWithPage(
-                        requesterId, offset, pageSize)
-                .map(this::toHistoryRes)
-                .collectList()
-                .map(list -> ResultVO.ok(
-                        HistoryListRes.newBuilder().addAllHistories(list).build()));
+        LambdaQuery<FlowHistory> query = LambdaQuery.of(FlowHistory.class)
+                .eq(FlowHistory::getOperatorId, requesterId)
+                .orderByDesc(FlowHistory::getCreateTime);
+        return historyRepo.selectPage(query, currentPage, pageSize)
+                .map(result -> ResultVO.ok(HistoryListRes.newBuilder()
+                        .addAllHistories(result.records().stream()
+                                .map(this::toHistoryRes)
+                                .toList())
+                        .build()));
     }
 
     @Override

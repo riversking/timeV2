@@ -8,12 +8,12 @@ export async function getCurrentUser() {
 }
 
 // 登录：接收任意对象，返回任意响应
-export async function login(data: any) {
+export async function login(data: unknown) {
   return http.post(`${API_PREFIX}/login`, data).then((res) => res.data);
 }
 
 // 刷新token
-export async function refresh(data: any) {
+export async function refresh(data: unknown) {
   return http.post(`${API_PREFIX}/refresh`, data).then((res) => res.data);
 }
 

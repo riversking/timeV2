@@ -6,6 +6,7 @@ import com.rivers.moment.entity.Moment;
 import com.rivers.moment.repository.MomentRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.math.NumberUtils;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
@@ -119,14 +120,13 @@ public class ReviewResultConsumer {
         if (parts.length < 3) {
             return null;
         }
-        try {
-            long momentId = Long.parseLong(parts[1]);
-            int round = Integer.parseInt(parts[2]);
-            Moment moment = momentRepository.findById(momentId).block(Duration.ofSeconds(5));
-            return moment != null && Objects.equals(moment.getReviewRound(), round) ? moment : null;
-        } catch (NumberFormatException e) {
+        if (!NumberUtils.isParsable(parts[1]) || !NumberUtils.isParsable(parts[2])) {
             return null;
         }
+        long momentId = Long.parseLong(parts[1]);
+        int round = Integer.parseInt(parts[2]);
+        Moment moment = momentRepository.findById(momentId).block(Duration.ofSeconds(5));
+        return moment != null && Objects.equals(moment.getReviewRound(), round) ? moment : null;
     }
 
     @SuppressWarnings("unchecked")

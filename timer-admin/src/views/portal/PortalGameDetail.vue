@@ -24,6 +24,7 @@
               <img
                 v-if="teamLogo(game.awayTeam)"
                 :src="teamLogo(game.awayTeam)"
+                :alt="`${game.awayTeam || '客队'} 队标`"
                 class="sb-logo"
                 @error="onImgError"
               />
@@ -37,6 +38,7 @@
               <img
                 v-if="teamLogo(game.homeTeam)"
                 :src="teamLogo(game.homeTeam)"
+                :alt="`${game.homeTeam || '主队'} 队标`"
                 class="sb-logo"
                 @error="onImgError"
               />
@@ -204,12 +206,15 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from "vue";
+import { nbaTeamLogoUrl } from "@/utils/portal/cdn";
 import { useRoute, useRouter } from "vue-router";
 import { ArrowLeft } from "@element-plus/icons-vue";
 import { getGameDetail } from "@/api/portal";
-import { useScoreStream } from "@/composables/useScoreStream";
-import { useTeams } from "@/composables/useTeams";
-import { usePortalDetail } from "@/composables/usePortalDetail";
+import type { PeriodScore, ScheduleGame } from "@/types/portal/portalSports";
+import type { GameBox, GameBoxPlayer, SelectedPlayer, Shot } from "@/types/portal/portalEntities";
+import { useScoreStream } from "@/composables/portal/useScoreStream";
+import { useTeams } from "@/composables/portal/useTeams";
+import { usePortalDetail } from "@/composables/portal/usePortalDetail";
 
 const route = useRoute();
 const router = useRouter();
@@ -217,13 +222,14 @@ const gameId = Number(route.params.gameId);
 
 const loading = ref(false);
 const errorMsg = ref("");
-const game = ref<any>(null);
-const periods = ref<any[]>([]);
-const awayBox = ref<any>({});
-const homeBox = ref<any>({});
+const game = ref<ScheduleGame | null>(null);
+const periods = ref<PeriodScore[]>([]);
+const emptyBox = (): GameBox => ({ team: "", columns: [], players: [] });
+const awayBox = ref<GameBox>(emptyBox());
+const homeBox = ref<GameBox>(emptyBox());
 
-const boxes = computed(() => {
-  const list: any[] = [];
+const boxes = computed<GameBox[]>(() => {
+  const list: GameBox[] = [];
   if (awayBox.value.players?.length) {
     list.push(awayBox.value);
   }
@@ -261,40 +267,43 @@ const statusInfo = computed<{ text: string; type: "primary" | "warning" | "info"
   if (g.isClosed || g.status === "Final") return { text: "已结束", type: "info" };
   if (g.status === "InProgress") return { text: "进行中", type: "warning" };
   if (!g.status || g.status === "Scheduled") return { text: "未开赛", type: "primary" };
-  return { text: g.status, type: "primary" };
+  return { text: g.status || "未开赛", type: "primary" };
 });
 
-const periodLabel = (p: number) => (p <= 4 ? `Q${p}` : p === 5 ? "OT" : `OT${p - 4}`);
+const periodLabel = (p?: number) => {
+  const period = p || 0;
+  return period <= 4 ? `Q${period}` : period === 5 ? "OT" : `OT${period - 4}`;
+};
 
-const statCell = (p: any, index: number | string) => {
+const statCell = (p: GameBoxPlayer, index: number | string) => {
   if (!p.played) return "-";
   return p.stats?.[Number(index)] ?? "-";
 };
 
 /* 球员弹窗与投篮分布 */
 const playerVisible = ref(false);
-const selected = ref<any>(null);
+const selected = ref<SelectedPlayer | null>(null);
 const shotFilter = ref<"all" | "made" | "miss">("all");
 
-const openPlayer = (box: any, p: any) => {
+const openPlayer = (box: GameBox, p: GameBoxPlayer) => {
   selected.value = { ...p, team: box.team, columns: box.columns || [] };
   shotFilter.value = "all";
   playerVisible.value = true;
 };
 
-const visibleShots = computed(() => {
-  const shots: any[] = selected.value?.shots || [];
-  if (shotFilter.value === "made") return shots.filter((s: any) => s.made);
-  if (shotFilter.value === "miss") return shots.filter((s: any) => !s.made);
+const visibleShots = computed<Shot[]>(() => {
+  const shots: Shot[] = selected.value?.shots || [];
+  if (shotFilter.value === "made") return shots.filter((s) => s.made);
+  if (shotFilter.value === "miss") return shots.filter((s) => !s.made);
   return shots;
 });
 
 const shotStats = computed(() => {
-  const shots: any[] = selected.value?.shots || [];
+  const shots: Shot[] = selected.value?.shots || [];
   const attempts = shots.length;
-  const made = shots.filter((s: any) => s.made).length;
-  const threes = shots.filter((s: any) => Number(s.value) === 3);
-  const threeMade = threes.filter((s: any) => s.made).length;
+  const made = shots.filter((s) => s.made).length;
+  const threes = shots.filter((s) => Number(s.value) === 3);
+  const threeMade = threes.filter((s) => s.made).length;
   return {
     attempts,
     made,
@@ -305,13 +314,13 @@ const shotStats = computed(() => {
 });
 
 /* ESPN 投篮坐标（英尺）：x 0~50 为场地宽度、y 为距底线深度，图上 y 轴翻转并裁到半场 */
-const courtX = (x: number) => Math.min(50, Math.max(0, Number(x) || 0)) * 10;
-const courtY = (y: number) => 470 - Math.min(47, Math.max(0, Number(y) || 0)) * 10;
+const courtX = (x?: number) => Math.min(50, Math.max(0, Number(x) || 0)) * 10;
+const courtY = (y?: number) => 470 - Math.min(47, Math.max(0, Number(y) || 0)) * 10;
 
-const shotTitle = (s: any) =>
+const shotTitle = (s: Shot) =>
   `${s.made ? "命中" : "未中"} · ${s.type || "投篮"}${s.clock ? " · " + s.clock : ""}${s.text ? "\n" + s.text : ""}`;
 
-const formatClock = (dt: string) => {
+const formatClock = (dt?: string) => {
   if (!dt) return "-";
   const m = dt.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
   return m ? `${m[4]}:${m[5]}` : dt;
@@ -326,10 +335,10 @@ const load = async (showLoading = true) => {
     const res = await getGameDetail({ gameId });
     if (res.code === 200) {
       const detail = res.data?.detail || {};
-      game.value = detail.game || null;
-      periods.value = detail.periods || [];
-      awayBox.value = detail.awayBox || {};
-      homeBox.value = detail.homeBox || {};
+      game.value = (detail.game || null) as ScheduleGame | null;
+      periods.value = (detail.periods || []) as PeriodScore[];
+      awayBox.value = (detail.awayBox || emptyBox()) as GameBox;
+      homeBox.value = (detail.homeBox || emptyBox()) as GameBox;
     } else {
       errorMsg.value = res.message || "加载失败";
     }
@@ -348,8 +357,12 @@ const teamLogoMap = ref<Record<string, string>>({});
 const teamIdMap = ref<Record<string, number>>({});
 const { loadTeams } = useTeams();
 const { openTeam } = usePortalDetail();
-const openTeamByKey = (key: string) => openTeam(teamIdMap.value[key]);
-const teamLogo = (key: string) => teamLogoMap.value[key] || "";
+const openTeamByKey = (key?: string) => {
+  if (!key) return;
+  const teamId = teamIdMap.value[key];
+  if (teamId !== undefined) openTeam(teamId);
+};
+const teamLogo = (key?: string) => (key ? teamLogoMap.value[key] : "") || "";
 
 const fetchTeams = async () => {
   try {
@@ -358,7 +371,7 @@ const fetchTeams = async () => {
     const ids: Record<string, number> = {};
     for (const t of list) {
       if (t.key && t.nbaDotComTeamId) {
-        map[t.key] = `https://cdn.nba.com/logos/nba/${t.nbaDotComTeamId}/global/L/logo.svg`;
+        map[t.key] = nbaTeamLogoUrl(t);
       }
       if (t.key && t.teamId) {
         ids[t.key] = t.teamId;
@@ -421,429 +434,7 @@ onMounted(() => {
 });
 </script>
 
-<style scoped>
-.clickable {
-  cursor: pointer;
-}
-
-.clickable:hover {
-  color: #fb923c;
-}
-
-.game-detail {
-  max-width: 980px;
-  margin: 0 auto;
-}
-
-/* 导航 */
-.detail-nav {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-bottom: 18px;
-}
-
-.back-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 16px;
-  border-radius: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(30, 41, 59, 0.75);
-  color: #cbd5e1;
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.back-btn:hover {
-  color: #fb923c;
-  border-color: rgba(249, 115, 22, 0.45);
-}
-
-.nav-title {
-  font-size: 17px;
-  font-weight: 700;
-  color: #f1f5f9;
-}
-
-.detail-body {
-  min-height: 320px;
-}
-
-/* 比分板 */
-.scoreboard {
-  border-radius: 16px;
-  padding: 22px 28px 26px;
-  background:
-    radial-gradient(circle at 85% 10%, rgba(249, 115, 22, 0.18), transparent 45%),
-    radial-gradient(circle at 12% 95%, rgba(37, 99, 235, 0.16), transparent 45%),
-    linear-gradient(135deg, #1e293b, #0f172a);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  margin-bottom: 18px;
-}
-
-.sb-meta {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  margin-bottom: 20px;
-  flex-wrap: wrap;
-}
-
-.sb-day {
-  font-size: 13.5px;
-  font-weight: 700;
-  color: #fb923c;
-  font-variant-numeric: tabular-nums;
-}
-
-.sb-time,
-.sb-channel {
-  font-size: 12.5px;
-  color: #94a3b8;
-}
-
-.sb-main {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 28px;
-}
-
-.sb-team {
-  flex: 1;
-  max-width: 260px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-}
-
-.sb-logo {
-  width: 64px;
-  height: 64px;
-  object-fit: contain;
-}
-
-.sb-tname {
-  font-size: 16px;
-  font-weight: 800;
-  color: #e2e8f0;
-  letter-spacing: 1px;
-}
-
-.sb-score {
-  font-size: 34px;
-  font-weight: 900;
-  color: #cbd5e1;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-}
-
-.sb-score.win {
-  color: #fb923c;
-}
-
-.sb-center {
-  display: flex;
-  align-items: center;
-  padding-top: 26px;
-}
-
-.sb-sep {
-  font-size: 16px;
-  font-weight: 700;
-  color: #475569;
-  letter-spacing: 2px;
-}
-
-/* 数据卡片 */
-.card {
-  background: rgba(30, 41, 59, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 14px;
-  padding: 16px 18px;
-  margin-bottom: 18px;
-}
-
-.card-title {
-  margin: 0 0 14px;
-  font-size: 16px;
-  font-weight: 700;
-  color: #f1f5f9;
-  padding-left: 12px;
-  position: relative;
-}
-
-.card-title::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 4px;
-  height: 15px;
-  border-radius: 2px;
-  background: linear-gradient(180deg, #fb923c, #ea580c);
-}
-
-.card-sub {
-  margin-left: 8px;
-  font-size: 12px;
-  font-weight: 400;
-  color: #64748b;
-}
-
-/* 数据表 */
-.tbl-scroll {
-  overflow-x: auto;
-}
-
-.stat-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
-}
-
-.stat-table th {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #94a3b8;
-  text-align: center;
-  padding: 6px 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  white-space: nowrap;
-}
-
-.stat-table td {
-  font-size: 13px;
-  color: #cbd5e1;
-  text-align: center;
-  padding: 8px 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-  white-space: nowrap;
-}
-
-.stat-table tbody tr:last-child td {
-  border-bottom: none;
-}
-
-.stat-table tbody tr:hover td {
-  background: rgba(249, 115, 22, 0.06);
-}
-
-.col-team,
-.col-player {
-  text-align: left !important;
-  font-weight: 700;
-  color: #e2e8f0 !important;
-}
-
-.col-total {
-  font-weight: 800;
-  color: #fb923c !important;
-}
-
-/* 每节比分表 */
-.period-table {
-  min-width: 380px;
-}
-
-/* 球员数据表 */
-.player-table {
-  min-width: 640px;
-}
-
-.player-table tr.dnp td {
-  opacity: 0.4;
-}
-
-.col-player .player-name {
-  margin-left: 2px;
-}
-
-.starter-dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #fb923c;
-  margin-right: 6px;
-  vertical-align: middle;
-}
-
-/* 球员行可点击查看详情 */
-.player-row {
-  cursor: pointer;
-}
-
-/* 球员弹窗 */
-.player-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  margin-bottom: 14px;
-}
-
-.ph-main {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.ph-name {
-  font-size: 18px;
-  font-weight: 800;
-  color: #f1f5f9;
-}
-
-.ph-team {
-  font-size: 12px;
-  color: #fb923c;
-  border: 1px solid rgba(249, 115, 22, 0.45);
-  border-radius: 10px;
-  padding: 1px 8px;
-}
-
-.ph-starter {
-  font-size: 11px;
-  font-weight: 700;
-  color: #0f172a;
-  background: #fb923c;
-  border-radius: 10px;
-  padding: 1px 8px;
-}
-
-.ph-summary {
-  display: flex;
-  gap: 16px;
-  flex-wrap: wrap;
-  font-size: 13px;
-  color: #94a3b8;
-}
-
-.ph-summary b {
-  color: #e2e8f0;
-}
-
-.ph-stats {
-  margin-bottom: 14px;
-}
-
-.shot-wrap {
-  background: rgba(15, 23, 42, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
-  padding: 12px;
-}
-
-.shot-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
-}
-
-.shot-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: #f1f5f9;
-}
-
-.shot-legend {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: #94a3b8;
-}
-
-.legend-dot {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-}
-
-.legend-dot.made {
-  background: #fb923c;
-}
-
-.legend-dot.miss {
-  border: 1.5px solid #64748b;
-}
-
-.shot-court {
-  width: 100%;
-  max-width: 520px;
-  display: block;
-  margin: 0 auto;
-}
-
-.court-bg {
-  fill: #111c2e;
-}
-
-.court-lines rect,
-.court-lines line,
-.court-lines circle,
-.court-lines path {
-  fill: none;
-  stroke: rgba(148, 163, 184, 0.45);
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
-}
-
-.court-lines .dashed {
-  stroke-dasharray: 5 5;
-}
-
-.shot-made {
-  fill: #fb923c;
-  fill-opacity: 0.9;
-  stroke: #fed7aa;
-  stroke-width: 1.5;
-}
-
-.shot-miss {
-  fill: rgba(30, 41, 59, 0.6);
-  stroke: #94a3b8;
-  stroke-width: 1.5;
-}
-
-.shot-cross {
-  stroke: #cbd5e1;
-  stroke-width: 1.5;
-  fill: none;
-}
-
-/* 响应式 */
-@media (max-width: 900px) {
-  .scoreboard {
-    padding: 18px 16px 22px;
-  }
-  .sb-main {
-    gap: 12px;
-  }
-  .sb-logo {
-    width: 48px;
-    height: 48px;
-  }
-  .sb-score {
-    font-size: 26px;
-  }
-  .card {
-    padding: 14px 12px;
-  }
-}
-</style>
+<style scoped src="./PortalGameDetail.css"></style>
 
 <style>
 /* 弹窗被 teleport 到 body，主题样式需全局生效 */
@@ -854,12 +445,12 @@ onMounted(() => {
 }
 
 .player-dialog .el-dialog__title {
-  color: #f1f5f9;
+  color: var(--portal-text);
   font-weight: 700;
 }
 
 .player-dialog .el-dialog__headerbtn .el-dialog__close {
-  color: #94a3b8;
+  color: var(--portal-text-secondary);
 }
 
 .player-dialog .el-dialog__body {

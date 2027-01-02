@@ -1,23 +1,31 @@
 package com.rivers.nba.repository;
 
 import com.rivers.nba.entity.DraftSnapshot;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-public interface DraftSnapshotRepository extends ReactiveCrudRepository<DraftSnapshot, Long> {
+public interface DraftSnapshotRepository extends R2dbcPlusRepository<DraftSnapshot> {
 
-    @Query("SELECT * FROM draft_snapshot WHERE season = :season")
-    Flux<DraftSnapshot> findBySeason(@Param("season") int season);
+    default Flux<DraftSnapshot> findBySeason(int season) {
+        return selectList(LambdaQuery.of(DraftSnapshot.class).eq(DraftSnapshot::getSeason, season));
+    }
 
-    @Query("SELECT * FROM draft_snapshot WHERE season = :season AND section <> 'athletes'")
-    Flux<DraftSnapshot> findBySeasonExcludeAthletes(@Param("season") int season);
+    default Flux<DraftSnapshot> findBySeasonExcludeAthletes(int season) {
+        return selectList(LambdaQuery.of(DraftSnapshot.class)
+                .eq(DraftSnapshot::getSeason, season)
+                .ne(DraftSnapshot::getSection, "athletes"));
+    }
 
-    @Query("SELECT * FROM draft_snapshot WHERE season = :season AND section = :section")
-    Mono<DraftSnapshot> findBySeasonAndSection(@Param("season") int season, @Param("section") String section);
+    default Mono<DraftSnapshot> findBySeasonAndSection(int season, String section) {
+        return selectFirst(LambdaQuery.of(DraftSnapshot.class)
+                .eq(DraftSnapshot::getSeason, season)
+                .eq(DraftSnapshot::getSection, section));
+    }
 
     @Query("SELECT DISTINCT season FROM draft_snapshot")
     Flux<Integer> findSeasons();

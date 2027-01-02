@@ -38,20 +38,20 @@ export interface BatchReviewRes {
 
 /** 待审核动态分页（含动态预览，操作人由网关注入） */
 export function getReviewPage(data: ReviewPageReq) {
-  return http.post(`${API_PREFIX}/page`, data).then((res: any) => res.data);
+  return http.post(`${API_PREFIX}/page`, data).then((res) => res.data);
 }
 
 /** 批量认领 */
 export function batchClaimReview(data: { taskNos: string[] }) {
-  return http.post(`${API_PREFIX}/claim`, data).then((res: any) => res.data);
+  return http.post(`${API_PREFIX}/claim`, data).then((res) => res.data);
 }
 
 /** 批量通过 */
 export function batchApproveReview(data: { taskNos: string[]; comment?: string }) {
-  return http.post(`${API_PREFIX}/approve`, data).then((res: any) => res.data);
+  return http.post(`${API_PREFIX}/approve`, data).then((res) => res.data);
 }
 
 /** 批量驳回（原因必填） */
 export function batchRejectReview(data: { taskNos: string[]; comment: string }) {
-  return http.post(`${API_PREFIX}/reject`, data).then((res: any) => res.data);
+  return http.post(`${API_PREFIX}/reject`, data).then((res) => res.data);
 }

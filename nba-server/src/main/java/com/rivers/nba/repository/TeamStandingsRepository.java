@@ -1,10 +1,11 @@
 package com.rivers.nba.repository;
 
 import com.rivers.nba.entity.TeamStanding;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -16,10 +17,13 @@ import reactor.core.publisher.Mono;
  * @author rivers
  * @since 2026-10-16
  */
-public interface TeamStandingsRepository extends ReactiveCrudRepository<TeamStanding, Long> {
+public interface TeamStandingsRepository extends R2dbcPlusRepository<TeamStanding> {
 
-    @Query("SELECT * FROM team_standings WHERE is_deleted = 0 AND season = :season ORDER BY id ASC")
-    Flux<TeamStanding> findBySeason(int season);
+    default Flux<TeamStanding> findBySeason(int season) {
+        return selectList(LambdaQuery.of(TeamStanding.class)
+                .eq(TeamStanding::getSeason, season)
+                .orderByAsc(TeamStanding::getId));
+    }
 
     /**
      * 库内最新（有数据）赛季，空表返回 0

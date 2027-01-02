@@ -1,9 +1,10 @@
 package com.rivers.nba.repository;
 
 import com.rivers.nba.entity.GameDetailEntity;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -13,11 +14,20 @@ import reactor.core.publisher.Mono;
  * @author rivers
  * @since 2026-11-06
  */
-public interface GameDetailRepository extends ReactiveCrudRepository<GameDetailEntity, Long> {
+public interface GameDetailRepository extends R2dbcPlusRepository<GameDetailEntity> {
 
-    Mono<GameDetailEntity> findByGameId(Integer gameId);
+    default Mono<GameDetailEntity> findByGameId(Integer gameId) {
+        return selectFirst(LambdaQuery.of(GameDetailEntity.class)
+                .eq(GameDetailEntity::getGameId, gameId));
+    }
 
-    Flux<GameDetailEntity> findByGameIdIn(java.util.Collection<Integer> gameIds);
+    default Flux<GameDetailEntity> findByGameIdIn(java.util.Collection<Integer> gameIds) {
+        if (gameIds == null || gameIds.isEmpty()) {
+            return Flux.empty();
+        }
+        return selectList(LambdaQuery.of(GameDetailEntity.class)
+                .in(GameDetailEntity::getGameId, gameIds));
+    }
 
     @Modifying
     @Query("""

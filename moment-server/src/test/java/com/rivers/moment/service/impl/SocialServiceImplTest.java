@@ -3,7 +3,9 @@ package com.rivers.moment.service.impl;
 import com.rivers.moment.GetMySocialReq;
 import com.rivers.moment.GetMySocialRes;
 import com.rivers.moment.LoginUser;
+import com.rivers.moment.entity.CommunityMember;
 import com.rivers.moment.entity.UserFollow;
+import com.rivers.r2dbc.plus.support.PageResult;
 import com.rivers.moment.repository.CommunityMemberRepository;
 import com.rivers.moment.repository.UserFollowRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,8 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -29,26 +30,32 @@ class SocialServiceImplTest {
 
     private UserFollowRepository userFollowRepository;
 
+    private SocialSseService socialSseService;
+
     private SocialServiceImpl service;
 
     @BeforeEach
     void setUp() {
         communityMemberRepository = mock(CommunityMemberRepository.class);
         userFollowRepository = mock(UserFollowRepository.class);
-        service = new SocialServiceImpl(communityMemberRepository, userFollowRepository);
+        socialSseService = mock(SocialSseService.class);
+        service = new SocialServiceImpl(communityMemberRepository, userFollowRepository, socialSseService);
     }
 
     @Test
     void returnsPagedListsWithTotalsAndFollowedFlags() {
-        when(communityMemberRepository.findTeamIdsByUserId("me")).thenReturn(Flux.just(1, 2));
-        when(userFollowRepository.pageFollowing("me", 2, 0L))
-                .thenReturn(Flux.just(follow("me", "a"), follow("me", "b")));
-        when(userFollowRepository.pageFollowers("me", 2, 0L))
-                .thenReturn(Flux.just(follow("a", "me"), follow("b", "me")));
-        when(userFollowRepository.countFollowing("me")).thenReturn(Mono.just(5L));
-        when(userFollowRepository.countFollowers("me")).thenReturn(Mono.just(4L));
-        when(userFollowRepository.findFollowingIdsAmong(eq("me"), anyCollection()))
-                .thenReturn(Flux.just("a"));
+        when(communityMemberRepository.selectList(any()))
+                .thenReturn(Flux.just(communityMember(1), communityMember(2)));
+        when(userFollowRepository.selectPage(any(), any(Integer.class), any(Integer.class)))
+                .thenReturn(
+                        Mono.just(new PageResult<>(
+                                java.util.List.of(follow("me", "a"), follow("me", "b")), 5L, 1, 2)),
+                        Mono.just(new PageResult<>(
+                                java.util.List.of(follow("a", "me"), follow("b", "me")), 4L, 1, 2)));
+        when(userFollowRepository.selectCount(any()))
+                .thenReturn(Mono.just(5L), Mono.just(4L));
+        when(userFollowRepository.selectList(any()))
+                .thenReturn(Flux.just(follow("me", "a")));
 
         StepVerifier.create(service.getMySocial(request(1, 2)))
                 .assertNext(result -> {
@@ -68,11 +75,11 @@ class SocialServiceImplTest {
 
     @Test
     void emptyFollowerPageSkipsFollowedLookup() {
-        when(communityMemberRepository.findTeamIdsByUserId("me")).thenReturn(Flux.empty());
-        when(userFollowRepository.pageFollowing("me", 20, 0L)).thenReturn(Flux.empty());
-        when(userFollowRepository.pageFollowers("me", 20, 0L)).thenReturn(Flux.empty());
-        when(userFollowRepository.countFollowing("me")).thenReturn(Mono.just(0L));
-        when(userFollowRepository.countFollowers("me")).thenReturn(Mono.just(0L));
+        when(communityMemberRepository.selectList(any())).thenReturn(Flux.empty());
+        when(userFollowRepository.selectPage(any(), any(Integer.class), any(Integer.class)))
+                .thenReturn(Mono.just(new PageResult<>(java.util.List.of(), 0L, 1, 20)));
+        when(userFollowRepository.selectCount(any()))
+                .thenReturn(Mono.just(0L), Mono.just(0L));
 
         StepVerifier.create(service.getMySocial(request(1, 0)))
                 .assertNext(result -> {
@@ -80,17 +87,16 @@ class SocialServiceImplTest {
                     assertEquals(0L, result.getData().getFollowersTotal());
                 })
                 .verifyComplete();
-        verify(userFollowRepository, never()).findFollowingIdsAmong(eq("me"), anyCollection());
+        verify(userFollowRepository, never()).selectList(any());
     }
 
     @Test
     void repositoryFailureReturnsBusinessFailure() {
-        when(communityMemberRepository.findTeamIdsByUserId("me")).thenReturn(Flux.empty());
-        when(userFollowRepository.pageFollowing("me", 20, 0L)).thenReturn(Flux.empty());
-        when(userFollowRepository.pageFollowers("me", 20, 0L)).thenReturn(Flux.empty());
-        when(userFollowRepository.countFollowing("me"))
-                .thenReturn(Mono.error(new IllegalStateException("db down")));
-        when(userFollowRepository.countFollowers("me")).thenReturn(Mono.just(0L));
+        when(communityMemberRepository.selectList(any())).thenReturn(Flux.empty());
+        when(userFollowRepository.selectPage(any(), any(Integer.class), any(Integer.class)))
+                .thenReturn(Mono.just(new PageResult<>(java.util.List.of(), 0L, 1, 20)));
+        when(userFollowRepository.selectCount(any()))
+                .thenReturn(Mono.error(new IllegalStateException("db down")), Mono.just(0L));
 
         StepVerifier.create(service.getMySocial(request(1, 0)))
                 .assertNext(result -> {
@@ -108,6 +114,13 @@ class SocialServiceImplTest {
                 .setFollowerPage(page)
                 .setFollowerPageSize(size)
                 .build();
+    }
+
+    private static CommunityMember communityMember(int teamId) {
+        CommunityMember member = new CommunityMember();
+        member.setTeamId(teamId);
+        member.setUserId("me");
+        return member;
     }
 
     private static UserFollow follow(String followerId, String followeeId) {

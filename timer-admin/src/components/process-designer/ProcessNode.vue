@@ -24,7 +24,7 @@
 import { computed } from "vue";
 import { Handle, Position } from "@vue-flow/core";
 import type { NodeProps } from "@vue-flow/core";
-import { nodeTypeMeta } from "@/utils/flowDsl";
+import { nodeTypeMeta } from "@/utils/approval/flowDsl";
 
 const props = defineProps<NodeProps>();
 

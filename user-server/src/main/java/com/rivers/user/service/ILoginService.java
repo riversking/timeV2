@@ -46,4 +46,9 @@ public interface ILoginService {
 
     Mono<ResultVO<Void>> confirmQrCode(ConfirmQrCodeReq confirmQrCodeReq, String requesterId);
 
+    /**
+     * 刷新页领取扫码确认后的会话（一次性读取并消费）
+     */
+    Mono<ResultVO<AutoLoginRes>> claimQrSession(ClaimQrSessionReq req);
+
 }

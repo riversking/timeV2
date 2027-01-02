@@ -1,5 +1,6 @@
 package com.rivers.im.entity;
 
+import com.rivers.r2dbc.plus.annotation.LogicalDelete;
 import lombok.Data;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.relational.core.mapping.Column;
@@ -82,5 +83,6 @@ public class TimerGroup implements Serializable {
      * 是否删除
      */
     @Column("is_deleted")
+    @LogicalDelete
     private Integer isDeleted;
 }

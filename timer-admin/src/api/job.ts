@@ -8,7 +8,7 @@ export async function getJobExecutionCounts() {
     .then((res) => res.data);
 }
 
-export async function getJobExecutionByDate(data: any) {
+export async function getJobExecutionByDate(data: unknown) {
   return http
     .post(`${API_PREFIX}/getJobExecutionByDate`, data)
     .then((res) => res.data);

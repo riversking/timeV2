@@ -3,8 +3,7 @@ package com.rivers.moment.repository;
 import com.rivers.moment.entity.CommunityMember;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
-import reactor.core.publisher.Flux;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Mono;
 
 /**
@@ -15,7 +14,7 @@ import reactor.core.publisher.Mono;
  * @author rivers
  * @since 2026-10-18
  */
-public interface CommunityMemberRepository extends ReactiveCrudRepository<CommunityMember, Long> {
+public interface CommunityMemberRepository extends R2dbcPlusRepository<CommunityMember> {
 
     /**
      * 加入社区（重复加入时恢复软删并刷新名称）
@@ -39,13 +38,4 @@ public interface CommunityMemberRepository extends ReactiveCrudRepository<Commun
             WHERE team_id = :teamId AND user_id = :userId AND is_deleted = 0
             """)
     Mono<Long> leave(int teamId, String userId);
-
-    /**
-     * 我加入的球队ID（按加入时间倒序）
-     */
-    @Query("""
-            SELECT team_id FROM moment_community_member
-            WHERE user_id = :userId AND is_deleted = 0 ORDER BY id DESC
-            """)
-    Flux<Integer> findTeamIdsByUserId(String userId);
 }

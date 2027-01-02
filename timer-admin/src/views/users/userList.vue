@@ -135,7 +135,6 @@ const fetchUsers = async () => {
       currentPage: currentPage.value,
       pageSize: pageSize.value,
     });
-    console.log("获取用户数据成功:", response);
     if (response.code === 200) {
       users.value = response.data.users || [];
       total.value = response.data.total || 0;
@@ -171,13 +170,11 @@ const roleType = (role: string) => {
 // 操作方法
 const handleAddUser = () => {
   // 跳转到添加用户页面
-  console.log("添加新用户");
   editingUser.value = null;
   showAddUserModal.value = true;
 };
 
 const handleEdit = async (row: User) => {
-  console.log("编辑用户:", row.userId);
   try {
     const res = await getUserDetail({
       userId: row.userId,
@@ -189,7 +186,6 @@ const handleEdit = async (row: User) => {
     editingUser.value = { ...res.data };
     showAddUserModal.value = true; // 显示模态框
   } catch (error) {
-    console.log("获取用户详情失败");
   }
 };
 
@@ -210,17 +206,14 @@ const handleDelete = async (row: User) => {
       return;
     }
     // 在实际项目中，这里应该调用删除API
-    console.log("删除用户:", row);
     ElMessage.success("用户删除成功");
     // 删除成功后重新加载数据
     fetchUsers();
   } catch (error) {
-    console.log("取消删除");
   }
 };
 
 const handleStatusChange = async (row: User) => {
-  console.log("状态变更:", row.isDisable);
   if (row.isDisable === "0") {
     // 在实际项目中，这里应该调用启用API
     try {
@@ -248,7 +241,6 @@ const handleStatusChange = async (row: User) => {
 };
 
 const handleSearch = () => {
-  console.log("搜索:", searchQuery.value);
   // 实现搜索功能，通常需要重新调用API
   fetchUsers();
 };
@@ -264,7 +256,7 @@ const handleCurrentChange = (page: number) => {
   fetchUsers();
 };
 // 保存用户（新增或编辑）
-const handleSaveUser = async (data: any) => {
+const handleSaveUser = async (data: { id?: number; username: string; userId: string; mail: string; phone: string; isDisable?: string }) => {
   try {
     const result = await saveUser(data);
     if (result.code !== 200) {
@@ -279,7 +271,7 @@ const handleSaveUser = async (data: any) => {
   }
 };
 
-const handleUpdateUser = async (data: any) => {
+const handleUpdateUser = async (data: { id?: number; username: string; userId: string; mail: string; phone: string; isDisable?: string }) => {
   try {
     const result = await updateUser(data);
     if (result.code !== 200) {

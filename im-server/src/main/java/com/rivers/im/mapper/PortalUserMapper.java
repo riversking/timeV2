@@ -1,16 +1,19 @@
 package com.rivers.im.mapper;
 
 import com.rivers.im.entity.PortalUser;
-import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Flux;
 
 import java.util.List;
 
-public interface PortalUserMapper extends ReactiveCrudRepository<PortalUser, Long> {
+public interface PortalUserMapper extends R2dbcPlusRepository<PortalUser> {
 
-    @Query("SELECT portal_user_id, username, avatar, nickname " +
-            "FROM portal_user " +
-            "WHERE portal_user_id IN (:userIds) AND is_deleted = 0")
-    Flux<PortalUser> selectByPortalUserIds(List<String> userIds);
+    default Flux<PortalUser> selectByPortalUserIds(List<String> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Flux.empty();
+        }
+        return selectList(LambdaQuery.of(PortalUser.class)
+                .in(PortalUser::getPortalUserId, userIds));
+    }
 }

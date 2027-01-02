@@ -16,13 +16,33 @@ const generateUUID = (): string => {
 };
 
 
+export interface WsMessage {
+  topic?: string;
+  msgId?: string;
+  payload?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface TicketResponse {
+  code?: number;
+  data?: { ticket?: string };
+}
+
 export default function useWebSocket(
   url: string,
-  ticketProvider: () => Promise<any> = createTicket,
+  ticketProvider: () => Promise<TicketResponse> = createTicket,
 ) {
-  const messages = ref<any[]>([]);
+  const messages = ref<WsMessage[]>([]);
   const isConnected = ref(false);
   const socket = ref<WebSocket | null>(null);
+  const messageHandlers = new Set<(message: WsMessage) => void>();
+
+  const onMessage = (handler: (message: WsMessage) => void) => {
+    messageHandlers.add(handler);
+    return () => {
+      messageHandlers.delete(handler);
+    };
+  };
   
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   const MAX_RETRY = 5;
@@ -53,7 +73,7 @@ export default function useWebSocket(
         return;
       }
       
-      const ticket = res.data.ticket;
+      const ticket = res.data?.ticket || "";
       const separator = url.includes("?") ? "&" : "?";
       const wsUrl = `${url}${separator}ticket=${ticket}`;
       
@@ -63,16 +83,23 @@ export default function useWebSocket(
         isConnected.value = true;
         isConnecting = false; // 成功解锁
         retryCount = 0;
-        console.log("✅ WebSocket 连接成功");
       };
       
       socket.value.onmessage = (event) => {
         try {
-          messages.value.push(JSON.parse(event.data));
-          // 长会话防止内存单调增长
+          const message = JSON.parse(event.data) as WsMessage;
+          messages.value.push(message);
+          // 长会话防止内存单调增长（分发不依赖数组长度）
           if (messages.value.length > 500) {
             messages.value.splice(0, messages.value.length - 500);
           }
+          messageHandlers.forEach((handler) => {
+            try {
+              handler(message);
+            } catch (e) {
+              console.error("WebSocket 消息处理失败:", e);
+            }
+          });
         } catch (e) {
           console.error("解析消息失败:", e);
         }
@@ -86,7 +113,6 @@ export default function useWebSocket(
         // 仅非主动关闭时重连
         if (event.code !== 1000 && retryCount < MAX_RETRY) {
           retryCount++;
-          console.log(`⏳ WebSocket 断开，${2 * retryCount}秒后尝试第 ${retryCount} 次重连...`);
           reconnectTimer = setTimeout(connect, 2000 * retryCount);
         }
       };
@@ -102,7 +128,7 @@ export default function useWebSocket(
     }
   };
 
-  const send = (topic: string, payload: any) => {
+  const send = (topic: string, payload: unknown) => {
     if (socket.value?.readyState === WebSocket.OPEN) {
       const envelope = {
         topic: topic,
@@ -132,12 +158,14 @@ export default function useWebSocket(
   // connect(); 
 
   onBeforeUnmount(() => {
-    safeClose(); 
+    safeClose();
+    messageHandlers.clear();
   });
 
   return {
     messages,
     isConnected,
+    onMessage,
     send,
     close: safeClose, 
     connect,

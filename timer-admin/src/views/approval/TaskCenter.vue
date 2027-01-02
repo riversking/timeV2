@@ -219,8 +219,10 @@ import {
 } from "@/api/approval";
 
 // ==================== 列表 ====================
+import { taskStatusText, taskStatusType, trackStatusText, trackItemType } from "@/utils/approval/approvalStatus";
+import type { ApprovalTaskRow, ApprovalTrack } from "@/types/approval/approvalTypes";
 const activeTab = ref("todo");
-const tableData = ref<any[]>([]);
+const tableData = ref<ApprovalTaskRow[]>([]);
 const loading = ref(false);
 const currentPage = ref(1);
 const pageSize = ref(10);
@@ -232,30 +234,6 @@ const estimatedTotal = computed(() => {
   return (currentPage.value - 1) * pageSize.value + tableData.value.length;
 });
 
-const taskStatusText = (status: string) => {
-  const map: Record<string, string> = {
-    PENDING: "待处理",
-    CLAIMED: "已认领",
-    WAITING: "等待中",
-    COMPLETED: "已完成",
-    TRANSFERRED: "已转交",
-    CANCELLED: "已取消",
-  };
-  return map[status] || status;
-};
-
-const taskStatusType = (status: string) => {
-  const map: Record<string, any> = {
-    PENDING: "warning",
-    CLAIMED: "primary",
-    WAITING: "info",
-    COMPLETED: "success",
-    TRANSFERRED: "info",
-    CANCELLED: "info",
-  };
-  return map[status] || "info";
-};
-
 const fetchCurrent = async () => {
   loading.value = true;
   try {
@@ -265,7 +243,7 @@ const fetchCurrent = async () => {
       pageSize: pageSize.value,
     });
     if (res.code === 200) {
-      tableData.value = res.data?.tasks || [];
+      tableData.value = (res.data?.tasks || []) as ApprovalTaskRow[];
     } else {
       tableData.value = [];
       ElMessage.warning(res.message || "查询失败");
@@ -287,7 +265,7 @@ const handleTabChange = () => {
 // ==================== 办理动作（审批/拒绝/退回） ====================
 const actionDialogVisible = ref(false);
 const actionType = ref("approve");
-const actionRow = ref<any>(null);
+const actionRow = ref<ApprovalTaskRow | null>(null);
 const actionComment = ref("");
 const submitting = ref(false);
 
@@ -310,7 +288,7 @@ const actionPlaceholder = computed(() => {
   return map[actionType.value] || "意见";
 });
 
-const openActionDialog = (row: any, type: string) => {
+const openActionDialog = (row: ApprovalTaskRow, type: string) => {
   actionRow.value = row;
   actionType.value = type;
   actionComment.value = "";
@@ -350,7 +328,7 @@ const handleActionSubmit = async () => {
 };
 
 // ==================== 认领 ====================
-const handleClaim = (row: any) => {
+const handleClaim = (row: ApprovalTaskRow) => {
   ElMessageBox.confirm(`确定认领任务 "${row.taskName}"（${row.taskNo}）吗？`, "提示", {
     confirmButtonText: "确定认领",
     cancelButtonText: "取消",
@@ -376,7 +354,7 @@ const handleClaim = (row: any) => {
 };
 
 // ==================== 取消 ====================
-const handleCancel = (row: any) => {
+const handleCancel = (row: ApprovalTaskRow) => {
   ElMessageBox.confirm(`确定取消任务 "${row.taskName}"（${row.taskNo}）吗？`, "提示", {
     confirmButtonText: "确定取消",
     cancelButtonText: "再想想",
@@ -404,11 +382,11 @@ const handleCancel = (row: any) => {
 
 // ==================== 转交 ====================
 const transferDialogVisible = ref(false);
-const transferRow = ref<any>(null);
+const transferRow = ref<ApprovalTaskRow | null>(null);
 const transferTarget = ref("");
 const transferReason = ref("");
 
-const openTransferDialog = (row: any) => {
+const openTransferDialog = (row: ApprovalTaskRow) => {
   transferRow.value = row;
   transferTarget.value = "";
   transferReason.value = "";
@@ -420,6 +398,7 @@ const handleTransferSubmit = async () => {
     ElMessage.warning("请输入目标用户 userId");
     return;
   }
+  if (!transferRow.value) return;
   submitting.value = true;
   try {
     const me = getCurrentUserInfo();
@@ -446,44 +425,16 @@ const handleTransferSubmit = async () => {
 // ==================== 跟踪 ====================
 const trackDialogVisible = ref(false);
 const trackLoading = ref(false);
-const tracks = ref<any[]>([]);
+const tracks = ref<ApprovalTrack[]>([]);
 
-const trackStatusText = (status: string) => {
-  const map: Record<string, string> = {
-    STARTED: "已发起",
-    CLAIM: "已认领",
-    PENDING: "待处理",
-    TRANSFERRED: "已转交",
-    APPROVED: "已通过",
-    REJECTED: "已拒绝",
-    RETURNED: "已退回",
-    CANCELLED: "已取消",
-  };
-  return map[status] || status;
-};
-
-const trackItemType = (status: string) => {
-  const map: Record<string, any> = {
-    STARTED: "primary",
-    CLAIM: "info",
-    PENDING: "warning",
-    TRANSFERRED: "info",
-    APPROVED: "success",
-    REJECTED: "danger",
-    RETURNED: "danger",
-    CANCELLED: "info",
-  };
-  return map[status] || "info";
-};
-
-const showTrack = async (row: any) => {
+const showTrack = async (row: ApprovalTaskRow) => {
   trackDialogVisible.value = true;
   trackLoading.value = true;
   tracks.value = [];
   try {
     const res = await trackByInstance({ instanceId: Number(row.instanceId) });
     if (res.code === 200) {
-      tracks.value = res.data?.tracks || [];
+      tracks.value = (res.data?.tracks || []) as ApprovalTrack[];
     } else {
       ElMessage.warning(res.message || "加载跟踪失败");
     }

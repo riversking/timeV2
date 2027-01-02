@@ -113,11 +113,22 @@ import {
   updatePortalUserStatus,
 } from "@/api/portalUser";
 
+interface PortalUserRow {
+  id: number;
+  username: string;
+  portalUserId: string;
+  nickname?: string;
+  phone?: string;
+  isDisable: string;
+  createTime?: string;
+  [key: string]: unknown;
+}
+
 const query = reactive({ username: "", nickname: "" });
 const currentPage = ref(1);
 const pageSize = ref(10);
 const total = ref(0);
-const users = ref<any[]>([]);
+const users = ref<PortalUserRow[]>([]);
 const loading = ref(false);
 
 const createVisible = ref(false);
@@ -137,7 +148,7 @@ const fetchList = async () => {
       ElMessage.error(res.message || "加载门户用户失败");
       return;
     }
-    users.value = res.data?.users || [];
+    users.value = (res.data?.users || []) as PortalUserRow[];
     total.value = res.data?.total || 0;
   } catch (error) {
     ElMessage.error("加载门户用户失败");
@@ -196,7 +207,7 @@ const handleCreate = async () => {
   }
 };
 
-const handleStatusChange = async (row: any) => {
+const handleStatusChange = async (row: PortalUserRow) => {
   const next = row.isDisable;
   try {
     const res = await updatePortalUserStatus({ id: row.id, isDisable: next });

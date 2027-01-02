@@ -12,8 +12,10 @@ import com.rivers.moment.UnfollowUserReq;
 import com.rivers.moment.entity.UserFollow;
 import com.rivers.moment.repository.CommunityMemberRepository;
 import com.rivers.moment.repository.UserFollowRepository;
+import com.rivers.moment.entity.CommunityMember;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import com.rivers.moment.service.ISocialService;
-import com.rivers.moment.service.SocialSseService;
+import com.rivers.moment.service.impl.SocialSseService;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
@@ -72,19 +74,31 @@ public class SocialServiceImpl implements ISocialService {
     @Override
     public Mono<ResultVO<GetMySocialRes>> getMySocial(GetMySocialReq req) {
         String userId = req.getLoginUser().getUserId();
+        int followingPage = PageUtils.page(req.getFollowingPage());
+        int followerPage = PageUtils.page(req.getFollowerPage());
         int followingSize = PageUtils.size(req.getFollowingPageSize());
         int followerSize = PageUtils.size(req.getFollowerPageSize());
-        long followingOffset = PageUtils.offset(req.getFollowingPage(), followingSize);
-        long followerOffset = PageUtils.offset(req.getFollowerPage(), followerSize);
 
-        Mono<List<Integer>> teamIds =
-                communityMemberRepository.findTeamIdsByUserId(userId).collectList();
+        Mono<List<Integer>> teamIds = communityMemberRepository
+                .selectList(LambdaQuery.of(CommunityMember.class)
+                        .eq(CommunityMember::getUserId, userId)
+                        .orderByDesc(CommunityMember::getId))
+                .map(CommunityMember::getTeamId)
+                .collectList();
         Mono<List<UserFollow>> following = userFollowRepository
-                .pageFollowing(userId, followingSize, followingOffset).collectList();
+                .selectPage(LambdaQuery.of(UserFollow.class)
+                        .eq(UserFollow::getFollowerId, userId)
+                        .orderByDesc(UserFollow::getId), followingPage, followingSize)
+                .flatMap(result -> Mono.just(result.records()));
         Mono<List<UserFollow>> followers = userFollowRepository
-                .pageFollowers(userId, followerSize, followerOffset).collectList();
-        Mono<Long> followingTotal = userFollowRepository.countFollowing(userId);
-        Mono<Long> followersTotal = userFollowRepository.countFollowers(userId);
+                .selectPage(LambdaQuery.of(UserFollow.class)
+                        .eq(UserFollow::getFolloweeId, userId)
+                        .orderByDesc(UserFollow::getId), followerPage, followerSize)
+                .flatMap(result -> Mono.just(result.records()));
+        Mono<Long> followingTotal = userFollowRepository
+                .selectCount(LambdaQuery.of(UserFollow.class).eq(UserFollow::getFollowerId, userId));
+        Mono<Long> followersTotal = userFollowRepository
+                .selectCount(LambdaQuery.of(UserFollow.class).eq(UserFollow::getFolloweeId, userId));
 
         return Mono.zip(teamIds, following, followers, followingTotal, followersTotal)
                 .flatMap(tuple -> markFollowed(userId, tuple.getT3())
@@ -115,7 +129,10 @@ public class SocialServiceImpl implements ISocialService {
         if (ids.isEmpty()) {
             return Mono.just(List.of());
         }
-        return userFollowRepository.findFollowingIdsAmong(me, ids)
+        return userFollowRepository.selectList(LambdaQuery.of(UserFollow.class)
+                        .eq(UserFollow::getFollowerId, me)
+                        .in(UserFollow::getFolloweeId, ids))
+                .map(UserFollow::getFolloweeId)
                 .collect(Collectors.toSet())
                 .map(followedIds -> followers.stream()
                         .map(item -> socialUser(item.getFollowerId(), item.getFollowerName(),

@@ -101,14 +101,29 @@ const currentPage = ref(1);
 const pageSize = ref(10);
 const total = ref(0);
 
+interface StadiumRow {
+  stadiumId: number;
+  name: string;
+  city?: string;
+  state?: string;
+  country?: string;
+  capacity?: number;
+  active?: boolean;
+  address?: string;
+  zip?: string;
+  geoLat?: number;
+  geoLong?: number;
+  [key: string]: unknown;
+}
+
 // 数据列表
-const stadiums = ref<any[]>([]);
+const stadiums = ref<StadiumRow[]>([]);
 const loading = ref(false);
 
 // 详情弹窗
 const detailVisible = ref(false);
 const detailLoading = ref(false);
-const currentStadium = ref<any>(null);
+const currentStadium = ref<StadiumRow | null>(null);
 
 // 获取球馆列表
 const fetchStadiumList = async () => {
@@ -124,7 +139,7 @@ const fetchStadiumList = async () => {
       ElMessage.error(response.message || "获取球馆列表失败");
       return;
     }
-    stadiums.value = response.data.stadiums || [];
+    stadiums.value = (response.data.stadiums || []) as StadiumRow[];
     total.value = response.data.total || 0;
   } catch (error) {
     ElMessage.error("获取球馆列表失败");
@@ -135,14 +150,14 @@ const fetchStadiumList = async () => {
 };
 
 // 查看详情（调用详情接口）
-const handleViewDetail = async (row: any) => {
+const handleViewDetail = async (row: StadiumRow) => {
   detailVisible.value = true;
   detailLoading.value = true;
   currentStadium.value = null;
   try {
     const response = await getStadiumDetail({ stadiumId: row.stadiumId });
     if (response.code === 200) {
-      currentStadium.value = response.data.stadium || null;
+      currentStadium.value = (response.data.stadium || null) as StadiumRow | null;
     } else {
       ElMessage.error(response.message || "获取球馆详情失败");
     }

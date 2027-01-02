@@ -1,9 +1,10 @@
 package com.rivers.user.repository;
 
 import com.rivers.user.entity.TimerUser;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -12,30 +13,27 @@ import java.util.Collection;
 /**
  * 用户表 Repository（R2DBC）
  */
-public interface TimerUserRepository extends ReactiveCrudRepository<TimerUser, Long> {
+public interface TimerUserRepository extends R2dbcPlusRepository<TimerUser> {
 
-    Mono<TimerUser> findByUserIdAndIsDeleted(String userId, Integer isDeleted);
+    default Mono<TimerUser> findByUserId(String userId) {
+        return selectFirst(LambdaQuery.of(TimerUser.class).eq(TimerUser::getUserId, userId));
+    }
 
-    Mono<Boolean> existsByUserIdAndIsDeleted(String userId, Integer isDeleted);
+    default Mono<Boolean> existsByUserId(String userId) {
+        return selectCount(LambdaQuery.of(TimerUser.class).eq(TimerUser::getUserId, userId))
+                .map(count -> count > 0);
+    }
 
-    Flux<TimerUser> findByUserIdInAndIsDeleted(Collection<String> userIds, Integer isDeleted);
+    default Flux<TimerUser> findByUserIds(Collection<String> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Flux.empty();
+        }
+        return selectList(LambdaQuery.of(TimerUser.class).in(TimerUser::getUserId, userIds));
+    }
 
-    Flux<TimerUser> findByUsernameContainingAndIsDeleted(String username, Integer isDeleted);
-
-    @Query("""
-            SELECT COUNT(*) FROM timer_user WHERE is_deleted = 0
-            AND (:userId = '' OR user_id LIKE CONCAT('%', :userId, '%'))
-            AND (:username = '' OR username LIKE CONCAT('%', :username, '%'))
-            """)
-    Mono<Long> countByFilter(String userId, String username);
-
-    @Query("""
-            SELECT * FROM timer_user WHERE is_deleted = 0
-            AND (:userId = '' OR user_id LIKE CONCAT('%', :userId, '%'))
-            AND (:username = '' OR username LIKE CONCAT('%', :username, '%'))
-            ORDER BY id DESC LIMIT :limit OFFSET :offset
-            """)
-    Flux<TimerUser> pageByFilter(String userId, String username, int limit, long offset);
+    default Flux<TimerUser> findByUsernameContaining(String username) {
+        return selectList(LambdaQuery.of(TimerUser.class).like(TimerUser::getUsername, username));
+    }
 
     @Modifying
     @Query("""

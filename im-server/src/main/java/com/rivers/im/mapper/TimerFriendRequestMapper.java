@@ -1,16 +1,17 @@
 package com.rivers.im.mapper;
 
 import com.rivers.im.entity.TimerFriendRequest;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.time.LocalDateTime;
 
-public interface TimerFriendRequestMapper extends ReactiveCrudRepository<TimerFriendRequest, Long> {
+public interface TimerFriendRequestMapper extends R2dbcPlusRepository<TimerFriendRequest> {
 
     /**
      * 根据 relationId 批量更新状态（一条 SQL 同时更新发送方和接收方的记录）。
@@ -26,11 +27,13 @@ public interface TimerFriendRequestMapper extends ReactiveCrudRepository<TimerFr
     /**
      * 检查是否存在待处理的请求
      */
-    @Query("SELECT EXISTS(SELECT 1 FROM timer_friend_request " +
-            "WHERE user_id = :userId AND opponent_id = :opponentId" +
-            "AND status = 1 " +
-            "AND is_deleted = 0)")
-    Mono<Integer> existsPendingBetweenUsers(String userId, String opponentId);
+    default Mono<Integer> existsPendingBetweenUsers(String userId, String opponentId) {
+        return selectCount(LambdaQuery.of(TimerFriendRequest.class)
+                        .eq(TimerFriendRequest::getUserId, userId)
+                        .eq(TimerFriendRequest::getOpponentId, opponentId)
+                        .eq(TimerFriendRequest::getStatus, 1))
+                .map(count -> count > 0 ? 1 : 0);
+    }
 
 
     @Query("""
@@ -47,12 +50,11 @@ public interface TimerFriendRequestMapper extends ReactiveCrudRepository<TimerFr
             @Param("lastId") Long lastId,
             @Param("limit") Integer limit);
 
-    @Query("SELECT id, user_id, opponent_id, direction, status, message, relation_id, update_time " +
-            "FROM timer_friend_request " +
-            "WHERE user_id = :userId AND opponent_id = :opponentId " +
-            "AND is_deleted = 0 LIMIT 1")
-    Mono<TimerFriendRequest> selectByUserIdAndOpponentId(@Param("userId") String userId,
-                                                         @Param("opponentId") String opponentId);
+    default Mono<TimerFriendRequest> selectByUserIdAndOpponentId(String userId, String opponentId) {
+        return selectFirst(LambdaQuery.of(TimerFriendRequest.class)
+                .eq(TimerFriendRequest::getUserId, userId)
+                .eq(TimerFriendRequest::getOpponentId, opponentId));
+    }
 
     /**
      * 通过 relationId 批量更新 update_time（同时更新发送方和接收方）
@@ -66,12 +68,11 @@ public interface TimerFriendRequestMapper extends ReactiveCrudRepository<TimerFr
     /**
      * 通过 relationId 和 userId 查找接收方记录
      */
-    @Query("SELECT id, user_id, opponent_id, direction, status, message, relation_id, update_time " +
-            "FROM timer_friend_request " +
-            "WHERE relation_id = :relationId AND user_id = :userId " +
-            "AND is_deleted = 0 LIMIT 1")
-    Mono<TimerFriendRequest> selectByRelationIdAndUserId(@Param("relationId") Long relationId,
-                                                         @Param("userId") String userId);
+    default Mono<TimerFriendRequest> selectByRelationIdAndUserId(Long relationId, String userId) {
+        return selectFirst(LambdaQuery.of(TimerFriendRequest.class)
+                .eq(TimerFriendRequest::getRelationId, relationId)
+                .eq(TimerFriendRequest::getUserId, userId));
+    }
 
     /**
      * 幂等写入好友请求记录：(user_id, opponent_id) 唯一约束 + upsert。

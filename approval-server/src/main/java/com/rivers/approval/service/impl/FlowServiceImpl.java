@@ -15,12 +15,15 @@ import com.rivers.proto.StartProcessRes;
 import com.rivers.proto.TerminateInstanceReq;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.reactive.TransactionalOperator;
 import reactor.core.publisher.Mono;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.Arrays;
 import java.util.UUID;
 
 /**
@@ -39,6 +42,12 @@ public class FlowServiceImpl implements IFlowService {
     private final FlowTaskDoneRepository taskDoneRepo;
     private final FlowEventBus eventBus;
     private final TransactionalOperator txOperator;
+
+    /**
+     * 允许终止任意流程的管理员用户 ID（逗号分隔）；发起人始终可终止自己的流程。
+     */
+    @Value("${approval.instance.managers:}")
+    private String instanceManagers;
 
     /**
      * 发起流程。
@@ -117,6 +126,9 @@ public class FlowServiceImpl implements IFlowService {
         }
         return instanceRepo.findById(req.getInstanceId())
                 .flatMap(instance -> {
+                    if (!operator.equals(instance.getInitiator()) && !isInstanceManager(operator)) {
+                        return Mono.just(ResultVO.<Void>fail(403, "无权终止该流程"));
+                    }
                     if (!"RUNNING".equals(instance.getStatus())) {
                         return Mono.just(ResultVO.<Void>fail("只能终止运行中的流程"));
                     }
@@ -139,5 +151,12 @@ public class FlowServiceImpl implements IFlowService {
                 .switchIfEmpty(Mono.just(ResultVO.fail(
                         "流程实例不存在: " + req.getInstanceId())))
                 .as(txOperator::transactional);
+    }
+
+    private boolean isInstanceManager(String userId) {
+        return Arrays.stream(StringUtils.defaultString(instanceManagers).split(","))
+                .map(String::trim)
+                .filter(item -> !item.isEmpty())
+                .anyMatch(userId::equals);
     }
 }

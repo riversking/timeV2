@@ -23,11 +23,16 @@
               :key="t.teamId"
               class="team-row"
               :class="{ active: selectedTeamId === t.teamId }"
+              role="button"
+              tabindex="0"
               @click="selectTeam(t)"
+              @keydown.enter.prevent="selectTeam(t)"
+              @keydown.space.prevent="selectTeam(t)"
             >
               <img
                 v-if="teamLogo(t)"
                 :src="teamLogo(t)"
+                :alt="`${t.name} 队标`"
                 class="team-logo"
                 loading="lazy"
                 @error="onImgError"
@@ -42,11 +47,16 @@
               :key="t.teamId"
               class="team-row"
               :class="{ active: selectedTeamId === t.teamId }"
+              role="button"
+              tabindex="0"
               @click="selectTeam(t)"
+              @keydown.enter.prevent="selectTeam(t)"
+              @keydown.space.prevent="selectTeam(t)"
             >
               <img
                 v-if="teamLogo(t)"
                 :src="teamLogo(t)"
+                :alt="`${t.name} 队标`"
                 class="team-logo"
                 loading="lazy"
                 @error="onImgError"
@@ -75,12 +85,17 @@
               v-for="p in players"
               :key="p.playerId"
               class="player-row"
+              role="button"
+              tabindex="0"
               @click="handleCardClick(p)"
+              @keydown.enter.prevent="handleCardClick(p)"
+              @keydown.space.prevent="handleCardClick(p)"
             >
               <div class="row-photo">
                 <img
                   v-if="p.photoUrl"
                   :src="p.photoUrl"
+                  :alt="`${p.firstName || ''} ${p.lastName || ''} 头像`"
                   class="row-photo-img"
                   loading="lazy"
                   @error="onImgError"
@@ -123,13 +138,16 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
+import { nbaTeamLogoUrl } from "@/utils/portal/cdn";
 import { useRoute } from "vue-router";
 import { ElMessage } from "element-plus";
 import { Lock } from "@element-plus/icons-vue";
 import { getPlayerPage } from "@/api/portal";
-import { usePortalDetail } from "@/composables/usePortalDetail";
+import { usePortalDetail } from "@/composables/portal/usePortalDetail";
 import PortalPlayerDialog from "@/components/portal/PortalPlayerDialog.vue";
-import { useTeams } from "@/composables/useTeams";
+import { useTeams } from "@/composables/portal/useTeams";
+import type { SportsTeam } from "@/types/portal/portalSports";
+import type { PortalPlayer } from "@/types/portal/portalEntities";
 
 const route = useRoute();
 const { playerVisible: detailVisible, activePlayerId, openPlayer } = usePortalDetail();
@@ -141,7 +159,7 @@ const selectedTeamId = ref<number | null>(null);
 const currentPage = ref(1);
 const pageSize = ref(12);
 const total = ref(0);
-const players = ref<any[]>([]);
+const players = ref<PortalPlayer[]>([]);
 const loading = ref(false);
 
 // 左侧球队面板高度跟随右侧球员列表
@@ -168,13 +186,13 @@ watch(
 
 onBeforeUnmount(() => listResizeObserver?.disconnect());
 
-const byName = (a: any, b: any) => String(a.name || "").localeCompare(String(b.name || ""));
+const byName = (a: SportsTeam, b: SportsTeam) => String(a.name || "").localeCompare(String(b.name || ""));
 const eastTeams = computed(() => teams.value.filter((t) => t.conference === "Eastern").sort(byName));
 const westTeams = computed(() => teams.value.filter((t) => t.conference === "Western").sort(byName));
 const selectedTeam = computed(() => teams.value.find((t) => t.teamId === selectedTeamId.value) || null);
 
-const teamLogo = (t: any) =>
-  t.nbaDotComTeamId ? `https://cdn.nba.com/logos/nba/${t.nbaDotComTeamId}/global/L/logo.svg` : "";
+const teamLogo = (t: SportsTeam) =>
+  t.nbaDotComTeamId ? nbaTeamLogoUrl(t) : "";
 
 const fetchTeams = async () => {
   teamsLoading.value = true;
@@ -205,7 +223,7 @@ const fetchPlayerList = async () => {
       ElMessage.error(res.message || "获取球员列表失败");
       return;
     }
-    players.value = res.data?.players || [];
+    players.value = (res.data?.players || []) as PortalPlayer[];
     total.value = res.data?.total || 0;
   } catch (error) {
     ElMessage.error("获取球员列表失败");
@@ -215,7 +233,7 @@ const fetchPlayerList = async () => {
   }
 };
 
-const selectTeam = (t: any) => {
+const selectTeam = (t: SportsTeam) => {
   if (selectedTeamId.value === t.teamId) {
     return;
   }
@@ -225,8 +243,8 @@ const selectTeam = (t: any) => {
 };
 
 /** 卡片点击：统一走详情门控（未登录先提示登录） */
-const handleCardClick = (p: any) => {
-  openPlayer(p.playerId);
+const handleCardClick = (p: PortalPlayer) => {
+  openPlayer(p.playerId ?? p.id);
 };
 
 const handleSizeChange = (val: number) => {
@@ -255,314 +273,12 @@ onMounted(async () => {
 });
 </script>
 
+<style scoped src="./PortalPlayers.css"></style>
+
 <style scoped>
-.page-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  margin-bottom: 24px;
-  gap: 20px;
-  flex-wrap: wrap;
-}
-
-.page-title {
-  margin: 0 0 6px;
-  font-size: 26px;
-  font-weight: 800;
-  color: #f1f5f9;
-}
-
-.page-sub {
-  margin: 0;
-  font-size: 13px;
-  color: #94a3b8;
-}
-
-/* 左右布局：左栏固定窄宽，高度与右侧球员列表一致 */
-.players-layout {
-  display: grid;
-  grid-template-columns: 330px minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
-}
-
-/* 左侧球队面板：东西部合并为一张列表卡片 */
-.team-panel {
-  display: flex;
-  flex-direction: column;
-  height: var(--team-panel-height, auto);
-  background: rgba(30, 41, 59, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 14px;
-  overflow: hidden;
-}
-
-.conference-columns {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-}
-
-.conf-col {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.conf-col + .conf-col {
-  border-left: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-/* 与右侧球员列表标题行等高 */
-.conf-title {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  height: 36px;
-  padding: 0 16px;
-  background: rgba(255, 255, 255, 0.04);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 12px;
-  font-weight: 600;
-  color: #94a3b8;
-  letter-spacing: 0.5px;
-}
-
-/* 球队列表行，15 行均分撑满整列高度 */
-.team-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  flex: 1;
-  min-height: 34px;
-  padding: 0 16px;
-  border: none;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  background: transparent;
-  color: #cbd5e1;
-  font-size: 13.5px;
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease;
-}
-
-.team-row:last-child {
-  border-bottom: none;
-}
-
-.team-row:hover {
-  background: rgba(249, 115, 22, 0.08);
-  color: #f1f5f9;
-}
-
-.team-row.active {
-  background: rgba(249, 115, 22, 0.14);
-  color: #fb923c;
-  font-weight: 700;
-}
-
-.team-logo {
-  width: 20px;
-  height: 20px;
-  object-fit: contain;
-  flex-shrink: 0;
-}
-
-.team-name {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* 右侧球员区域 */
-.players-main {
-  flex: 1;
-  min-width: 0;
-}
-
-/* 球员列表 */
-.list-wrap {
-  min-height: 200px;
-}
-
-.player-list {
-  background: rgba(30, 41, 59, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 14px;
-  overflow: hidden;
-}
-
-/* 列表解释行（列名） */
-.list-head {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  height: 36px;
-  padding: 0 16px;
-  background: rgba(255, 255, 255, 0.04);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 12px;
-  color: #94a3b8;
-  letter-spacing: 0.5px;
-}
-
-.head-photo {
-  width: 44px;
-  flex-shrink: 0;
-}
-
-.head-name {
-  flex: 1;
-  min-width: 0;
-}
-
-.head-meta {
-  display: grid;
-  grid-template-columns: 48px 44px 58px;
-  gap: 12px;
-  flex-shrink: 0;
-}
-
-.head-action {
-  width: 78px;
-  flex-shrink: 0;
-  text-align: right;
-}
-
-.player-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 9px 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  cursor: pointer;
-  transition: background 0.18s ease;
-}
-
-.player-row:last-child {
-  border-bottom: none;
-}
-
-.player-row:hover {
-  background: rgba(249, 115, 22, 0.08);
-}
-
-.row-photo {
-  width: 44px;
-  height: 44px;
-  flex-shrink: 0;
-  border-radius: 12px;
-  overflow: hidden;
-  background: linear-gradient(135deg, #334155, #1e293b);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.row-photo-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.row-photo-fallback {
-  font-size: 16px;
-  font-weight: 800;
-  color: #64748b;
-}
-
-.row-name {
-  flex: 1;
-  min-width: 0;
-  font-size: 14.5px;
-  font-weight: 600;
-  color: #f1f5f9;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.row-meta {
-  display: grid;
-  grid-template-columns: 48px 44px 58px;
-  gap: 12px;
-  flex-shrink: 0;
-  font-size: 12.5px;
-  color: #94a3b8;
-}
-
-.row-jersey {
-  color: #fb923c;
-  font-weight: 700;
-}
-
-.row-hint {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-  width: 78px;
-  flex-shrink: 0;
-  font-size: 12px;
-  color: #64748b;
-}
-
-.player-row:hover .row-hint {
-  color: #fb923c;
-}
-
-/* 分页（深色适配） */
-.pagination {
-  display: flex;
-  justify-content: center;
-  margin-top: 22px;
-}
-
-.pagination :deep(.el-pagination) {
-  --el-pagination-text-color: #cbd5e1;
-  --el-pagination-button-color: #cbd5e1;
-  --el-pagination-hover-color: #fb923c;
-  --el-pagination-bg-color: transparent;
-  --el-pagination-button-bg-color: rgba(255, 255, 255, 0.06);
-  --el-pagination-button-disabled-bg-color: transparent;
-  --el-pagination-button-disabled-color: #475569;
-}
-
-.pagination :deep(.el-input__wrapper) {
-  background-color: rgba(255, 255, 255, 0.06);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12) inset;
-}
-
-.pagination :deep(.el-input__inner) {
-  color: #cbd5e1;
-}
-
-/* 详情弹窗 */
-/* 响应式 */
-@media (max-width: 900px) {
-  .players-layout {
-    grid-template-columns: 1fr;
-    align-items: stretch;
-  }
-  .team-panel {
-    width: 100%;
-    height: auto;
-    min-height: 0;
-    max-height: none;
-  }
-}
-
-@media (max-width: 600px) {
-  .row-hint,
-  .head-action {
-    display: none;
-  }
-  .row-meta,
-  .head-meta {
-    gap: 8px;
-  }
+.team-row:focus-visible,
+.player-row:focus-visible {
+  outline: 2px solid var(--portal-brand);
+  outline-offset: 2px;
 }
 </style>

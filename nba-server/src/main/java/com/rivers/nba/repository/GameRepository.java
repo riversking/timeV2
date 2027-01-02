@@ -1,12 +1,14 @@
 package com.rivers.nba.repository;
 
 import com.rivers.nba.entity.Game;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
@@ -17,26 +19,7 @@ import java.time.LocalDateTime;
  * @author rivers
  * @since 2026-10-02
  */
-public interface GameRepository extends ReactiveCrudRepository<Game, Long> {
-
-    @Query("""
-            SELECT * FROM game WHERE is_deleted = 0
-            AND (:teamId = 0 OR away_team_id = :teamId OR home_team_id = :teamId)
-            AND (:season = 0 OR season = :season)
-            AND (:date = '' OR (day >= DATE_SUB(STR_TO_DATE(:date, '%Y-%m-%d'), INTERVAL 1 DAY)
-                AND day < STR_TO_DATE(:date, '%Y-%m-%d')))
-            ORDER BY day ASC, id ASC LIMIT :limit OFFSET :offset
-            """)
-    Flux<Game> pageByFilter(int teamId, int season, String date, int limit, long offset);
-
-    @Query("""
-            SELECT COUNT(*) FROM game WHERE is_deleted = 0
-            AND (:teamId = 0 OR away_team_id = :teamId OR home_team_id = :teamId)
-            AND (:season = 0 OR season = :season)
-            AND (:date = '' OR (day >= DATE_SUB(STR_TO_DATE(:date, '%Y-%m-%d'), INTERVAL 1 DAY)
-                AND day < STR_TO_DATE(:date, '%Y-%m-%d')))
-            """)
-    Mono<Long> countByFilter(int teamId, int season, String date);
+public interface GameRepository extends R2dbcPlusRepository<Game> {
 
     /**
      * 赛程时间线向前查询：游标为空时取中国观赛日不早于锚点日的比赛，否则取 (比赛日, id) 行游标之后的比赛；
@@ -93,35 +76,49 @@ public interface GameRepository extends ReactiveCrudRepository<Game, Long> {
     /**
      * 某个美东比赛日的全部比赛
      */
-    @Query("SELECT * FROM game WHERE is_deleted = 0 AND day >= :day AND day < DATE_ADD(:day, INTERVAL 1 DAY) ORDER BY date_time ASC, id ASC")
-    Flux<Game> findByDay(java.time.LocalDateTime day);
+    default Flux<Game> findByDay(LocalDateTime day) {
+        return selectList(LambdaQuery.of(Game.class)
+                .ge(Game::getDay, day)
+                .lt(Game::getDay, day.plusDays(1))
+                .orderByAsc(Game::getDateTime)
+                .orderByAsc(Game::getId));
+    }
 
-    @Query("SELECT * FROM game WHERE is_deleted = 0 AND game_id = :gameId LIMIT 1")
-    Mono<Game> findByGameId(int gameId);
+    default Mono<Game> findByGameId(int gameId) {
+        return selectFirst(LambdaQuery.of(Game.class).eq(Game::getGameId, gameId));
+    }
 
-    Flux<Game> findByGameIdIn(java.util.Collection<Integer> gameIds);
+    default Flux<Game> findByGameIdIn(java.util.Collection<Integer> gameIds) {
+        if (gameIds == null || gameIds.isEmpty()) {
+            return Flux.empty();
+        }
+        return selectList(LambdaQuery.of(Game.class).in(Game::getGameId, gameIds));
+    }
 
     /**
      * 指定美东比赛日的未结束比赛（比分监控专用：监控按美国东部日期拉取数据源，date 为美东比赛日）
      */
-    @Query("""
-            SELECT * FROM game WHERE is_deleted = 0 AND is_closed = 0
-            AND day >= STR_TO_DATE(:date, '%Y-%m-%d')
-            AND day < DATE_ADD(STR_TO_DATE(:date, '%Y-%m-%d'), INTERVAL 1 DAY)
-            ORDER BY day ASC, id ASC
-            """)
-    Flux<Game> findActiveByDay(String date);
+    default Flux<Game> findActiveByDay(String date) {
+        LocalDateTime start = LocalDate.parse(date).atStartOfDay();
+        return selectList(LambdaQuery.of(Game.class)
+                .eq(Game::getIsClosed, false)
+                .ge(Game::getDay, start)
+                .lt(Game::getDay, start.plusDays(1))
+                .orderByAsc(Game::getDay)
+                .orderByAsc(Game::getId));
+    }
 
     /**
      * 指定美东比赛日的全部比赛（详情同步按日批量入库）
      */
-    @Query("""
-            SELECT * FROM game WHERE is_deleted = 0
-            AND day >= STR_TO_DATE(:date, '%Y-%m-%d')
-            AND day < DATE_ADD(STR_TO_DATE(:date, '%Y-%m-%d'), INTERVAL 1 DAY)
-            ORDER BY day ASC, id ASC
-            """)
-    Flux<Game> findByDay(String date);
+    default Flux<Game> findByDay(String date) {
+        LocalDateTime start = LocalDate.parse(date).atStartOfDay();
+        return selectList(LambdaQuery.of(Game.class)
+                .ge(Game::getDay, start)
+                .lt(Game::getDay, start.plusDays(1))
+                .orderByAsc(Game::getDay)
+                .orderByAsc(Game::getId));
+    }
 
     /**
      * 更新比分类字段（比分参数用包装类型：未开赛比赛数据源无比分，传 null 写库保留 NULL，

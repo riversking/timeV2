@@ -124,12 +124,7 @@ public class RemoteRuleEngineFacade implements RuleEngineFacade {
         if (map == null || map.isEmpty()) {
             return "";
         }
-        try {
-            return objectMapper.writeValueAsString(map);
-        } catch (Exception e) {
-            log.warn("[RemoteRuleEngine] 变量序列化失败，按空变量传递", e);
-            return "";
-        }
+        return objectMapper.writeValueAsString(map);
     }
 
     /** JSON 字符串 → Map（空/解析失败按空映射处理） */
@@ -137,12 +132,7 @@ public class RemoteRuleEngineFacade implements RuleEngineFacade {
         if (json == null || json.isBlank()) {
             return Map.of();
         }
-        try {
-            return objectMapper.readValue(json, new TypeReference<Map<String, Object>>() {
-            });
-        } catch (Exception e) {
-            log.warn("[RemoteRuleEngine] 输出变量解析失败，按空映射处理", e);
-            return Map.of();
-        }
+        return objectMapper.readValue(json, new TypeReference<Map<String, Object>>() {
+        });
     }
 }

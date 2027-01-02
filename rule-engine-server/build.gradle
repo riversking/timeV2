@@ -1,7 +1,7 @@
 plugins {
     id 'java'
-    id 'org.springframework.boot' version '4.2.0'
-    id 'io.spring.dependency-management' version '1.1.7'
+    alias(libs.plugins.spring.boot)
+    alias(libs.plugins.spring.dependency.management)
 }
 
 group = 'com.rivers'
@@ -22,18 +22,14 @@ repositories {
     maven { url 'https://oss.sonatype.org/content/repositories/snapshots/' }
 }
 
-ext {
-    set('springCloudVersion', "2026.0.0")
-}
-
 dependencies {
-    implementation ('io.github.riversking:rivers-core:1.0.48')
-    implementation 'org.springframework.boot:spring-boot-starter-actuator'
-    implementation 'org.springframework.boot:spring-boot-starter-webflux'
+    implementation libs.rivers.core
+    implementation libs.spring.boot.starter.actuator
+    implementation libs.spring.boot.starter.webflux
     implementation files('../protos/ruleengineservice_protos.jar')
     implementation files('../protos/userservice_protos.jar')
-    compileOnly 'org.projectlombok:lombok'
-    annotationProcessor 'org.projectlombok:lombok'
+    compileOnly libs.lombok
+    annotationProcessor libs.lombok
 }
 
 configurations {
@@ -49,7 +45,7 @@ tasks.named('jar') {
 
 dependencyManagement {
     imports {
-        mavenBom "org.springframework.cloud:spring-cloud-dependencies:${springCloudVersion}"
+        mavenBom "org.springframework.cloud:spring-cloud-dependencies:${libs.versions.springCloud.get()}"
     }
 }
 

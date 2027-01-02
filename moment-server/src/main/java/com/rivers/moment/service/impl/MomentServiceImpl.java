@@ -8,6 +8,7 @@ import com.rivers.moment.entity.Moment;
 import com.rivers.moment.entity.MomentComment;
 import com.rivers.moment.entity.MomentImage;
 import com.rivers.moment.entity.MomentLike;
+import com.rivers.moment.entity.MomentShare;
 import com.rivers.moment.event.MomentDomainEvent;
 import com.rivers.moment.event.MomentEventPublisher;
 import com.rivers.moment.repository.MomentCommentRepository;
@@ -23,6 +24,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.reactive.TransactionalOperator;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.time.LocalDateTime;
@@ -32,6 +34,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
 import static com.rivers.core.util.ValueUtils.defaultLong;
@@ -59,6 +62,12 @@ public class MomentServiceImpl implements IMomentService {
     private static final String STATUS_PENDING_REVIEW = "PENDING_REVIEW";
     private static final String STATUS_PUBLISHED = "PUBLISHED";
 
+    private static final Pattern SAFE_HTTPS_IMAGE = Pattern.compile(
+            "^https://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::\\d{1,5})?(?:/[^\\s\\\\]*)?$",
+            Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern SAFE_RELATIVE_IMAGE = Pattern.compile("^/(?!/)[^\\s\\\\]*$");
+
     private final MomentRepository momentRepository;
     private final MomentImageRepository momentImageRepository;
     private final MomentLikeRepository momentLikeRepository;
@@ -84,6 +93,9 @@ public class MomentServiceImpl implements IMomentService {
         }
         if (images.size() > MAX_IMAGE_COUNT) {
             return Mono.just(ResultVO.fail("最多上传 " + MAX_IMAGE_COUNT + " 张图片"));
+        }
+        if (images.stream().anyMatch(url -> !isSafeImageUrl(url))) {
+            return Mono.just(ResultVO.fail("图片地址仅支持 https 链接"));
         }
         if (teamId < 0) {
             return Mono.just(ResultVO.fail("球队社区ID不正确"));
@@ -152,15 +164,19 @@ public class MomentServiceImpl implements IMomentService {
         String userId = req.getLoginUser().getUserId();
         String userName = StringUtils.trimToEmpty(req.getLoginUser().getUsername());
         return momentRepository.findById(momentId)
-                .filter(moment -> Integer.valueOf(0).equals(moment.getIsDeleted()))
+                .filter(MomentServiceImpl::isPublishedMoment)
                 .flatMap(_ -> {
                     Mono<Boolean> action = momentLikeRepository.toggle(momentId, userId, userName)
                             .then(momentRepository.refreshLikeCount(momentId))
-                            .then(momentLikeRepository.findByMomentIdAndUserId(momentId, userId))
-                            .map(like -> Integer.valueOf(0).equals(like.getIsDeleted()));
+                            .then(momentLikeRepository.selectOne(LambdaQuery.of(MomentLike.class)
+                                    .eq(MomentLike::getMomentId, momentId)
+                                    .eq(MomentLike::getUserId, userId))
+                                    .map(_ -> true)
+                                    .defaultIfEmpty(false));
                     return txOperator.transactional(action)
                             .flatMap(liked -> momentLikeRepository
-                                    .countByMomentIdAndIsDeleted(momentId, 0)
+                                    .selectCount(LambdaQuery.of(MomentLike.class)
+                                            .eq(MomentLike::getMomentId, momentId))
                                     .map(count -> ResultVO.ok(ToggleLikeRes.newBuilder()
                                             .setLiked(liked)
                                             .setLikeCount(Math.toIntExact(count))
@@ -181,21 +197,27 @@ public class MomentServiceImpl implements IMomentService {
         }
         int currentPage = Math.max(req.getCurrentPage(), 1);
         int pageSize = resolvePageSize(req.getPageSize());
-        Mono<PageResult<MomentComment>> parentsPage =
-                momentCommentRepository.selectPage(buildTopLevelCommentQuery(momentId), currentPage, pageSize);
-        Mono<Long> totalMono = momentCommentRepository.selectCount(
-                LambdaQuery.of(MomentComment.class).eq(MomentComment::getMomentId, momentId));
-        return parentsPage.zipWith(totalMono)
-                .flatMap(pair -> {
-                    PageResult<MomentComment> parents = pair.getT1();
-                    return momentCommentRepository.findAllRepliesByMomentId(momentId)
-                            .collectMultimap(MomentComment::getParentId)
-                            .map(repliesByParent -> ResultVO.ok(GetCommentPageRes.newBuilder()
-                                    .setTotal(pair.getT2())
-                                    .setTopLevelTotal(parents.total())
-                                    .addAllComments(toCommentInfos(parents.records(), repliesByParent))
-                                    .build()));
+        return momentRepository.findById(momentId)
+                .filter(MomentServiceImpl::isPublishedMoment)
+                .flatMap(_ -> {
+                    Mono<PageResult<MomentComment>> parentsPage =
+                            momentCommentRepository.selectPage(buildTopLevelCommentQuery(momentId),
+                                    currentPage, pageSize);
+                    Mono<Long> totalMono = momentCommentRepository.selectCount(
+                            LambdaQuery.of(MomentComment.class).eq(MomentComment::getMomentId, momentId));
+                    return parentsPage.zipWith(totalMono)
+                            .flatMap(pair -> {
+                                PageResult<MomentComment> parents = pair.getT1();
+                                return momentCommentRepository.findAllRepliesByMomentId(momentId)
+                                        .collectMultimap(MomentComment::getParentId)
+                                        .map(repliesByParent -> ResultVO.ok(GetCommentPageRes.newBuilder()
+                                                .setTotal(pair.getT2())
+                                                .setTopLevelTotal(parents.total())
+                                                .addAllComments(toCommentInfos(parents.records(), repliesByParent))
+                                                .build()));
+                            });
                 })
+                .switchIfEmpty(Mono.just(ResultVO.<GetCommentPageRes>fail("动态不存在")))
                 .onErrorResume(e -> {
                     log.error("获取评论列表失败: momentId={}, {}", momentId, e.getMessage());
                     return Mono.just(ResultVO.fail("获取评论列表失败"));
@@ -221,7 +243,7 @@ public class MomentServiceImpl implements IMomentService {
         }
         LoginUser loginUser = req.getLoginUser();
         return momentRepository.findById(momentId)
-                .filter(moment -> Integer.valueOf(0).equals(moment.getIsDeleted()))
+                .filter(MomentServiceImpl::isPublishedMoment)
                 .flatMap(ignored -> {
                     if (parentId == 0) {
                         return saveComment(new CommentCommand(momentId, content, loginUser, 0L, "", ""));
@@ -299,12 +321,13 @@ public class MomentServiceImpl implements IMomentService {
                 .filter(moment -> STATUS_PUBLISHED.equals(moment.getStatus())
                         || Objects.equals(moment.getUserId(), viewerId))
                 .flatMap(moment -> {
-                    Mono<List<String>> imagesMono = momentImageRepository
-                            .findByMomentIdInOrderBySortAscIdAsc(List.of(momentId))
-                            .map(MomentImage::getUrl)
-                            .collectList();
+                    Mono<List<String>> imagesMono = imagesOfMomentIds(List.of(momentId));
                     Mono<List<SocialUser>> shareUsersMono = momentShareRepository
-                            .findShareUsers(momentId, MAX_SHARE_USERS)
+                            .selectPage(LambdaQuery.of(MomentShare.class)
+                                    .eq(MomentShare::getMomentId, momentId)
+                                    .orderByDesc(MomentShare::getUpdateTime)
+                                    .orderByDesc(MomentShare::getId), 1, MAX_SHARE_USERS)
+                            .flatMapMany(result -> Flux.fromIterable(result.records()))
                             .map(share -> ProtoBeanMapper.copy(share, SocialUser.newBuilder()).build())
                             .collectList();
                     return Mono.zip(imagesMono, shareUsersMono,
@@ -331,11 +354,12 @@ public class MomentServiceImpl implements IMomentService {
         String userId = loginUser.getUserId();
         String userName = StringUtils.trimToEmpty(loginUser.getUsername());
         return momentRepository.findById(momentId)
-                .filter(moment -> Integer.valueOf(0).equals(moment.getIsDeleted()))
+                .filter(MomentServiceImpl::isPublishedMoment)
                 .flatMap(moment -> txOperator.transactional(
                                 momentShareRepository.upsert(momentId, userId, userName)
                                         .then(momentRepository.refreshShareCount(momentId)))
-                        .then(momentShareRepository.countByMomentIdAndIsDeleted(momentId, 0))
+                        .then(momentShareRepository.selectCount(LambdaQuery.of(MomentShare.class)
+                                .eq(MomentShare::getMomentId, momentId)))
                         .map(count -> ResultVO.ok(ShareMomentRes.newBuilder()
                                 .setShareCount(Math.toIntExact(count))
                                 .build())))
@@ -344,6 +368,16 @@ public class MomentServiceImpl implements IMomentService {
                     log.error("分享动态失败: momentId={}, {}", momentId, e.getMessage());
                     return Mono.just(ResultVO.fail("分享动态失败"));
                 });
+    }
+
+    private static boolean isPublishedMoment(Moment moment) {
+        return Integer.valueOf(0).equals(moment.getIsDeleted())
+                && STATUS_PUBLISHED.equals(moment.getStatus());
+    }
+
+    private static boolean isSafeImageUrl(String url) {
+        return SAFE_HTTPS_IMAGE.matcher(url).matches()
+                || SAFE_RELATIVE_IMAGE.matcher(url).matches();
     }
 
     private static Moment buildMoment(String content, int teamId, LoginUser loginUser) {
@@ -408,7 +442,10 @@ public class MomentServiceImpl implements IMomentService {
                 .filter(Objects::nonNull)
                 .toList();
         Mono<Map<Long, List<String>>> imagesMono = momentImageRepository
-                .findByMomentIdInOrderBySortAscIdAsc(momentIds)
+                .selectList(LambdaQuery.of(MomentImage.class)
+                        .in(MomentImage::getMomentId, momentIds)
+                        .orderByAsc(MomentImage::getSort)
+                        .orderByAsc(MomentImage::getId))
                 .collect(Collectors.groupingBy(MomentImage::getMomentId,
                         Collectors.mapping(MomentImage::getUrl, Collectors.toList())));
         Mono<Set<Long>> likedMono = likedMomentIds(viewerId, momentIds);
@@ -422,6 +459,15 @@ public class MomentServiceImpl implements IMomentService {
                         .build());
     }
 
+    private Mono<List<String>> imagesOfMomentIds(List<Long> momentIds) {
+        return momentImageRepository.selectList(LambdaQuery.of(MomentImage.class)
+                        .in(MomentImage::getMomentId, momentIds)
+                        .orderByAsc(MomentImage::getSort)
+                        .orderByAsc(MomentImage::getId))
+                .map(MomentImage::getUrl)
+                .collectList();
+    }
+
     private static List<String> imageUrls(Map<Long, List<String>> imagesByMoment, Long momentId) {
         return imagesByMoment.getOrDefault(momentId, List.of());
     }
@@ -430,7 +476,9 @@ public class MomentServiceImpl implements IMomentService {
         if (StringUtils.isBlank(viewerId)) {
             return Mono.just(Set.of());
         }
-        return momentLikeRepository.findByMomentIdInAndUserIdAndIsDeleted(momentIds, viewerId, 0)
+        return momentLikeRepository.selectList(LambdaQuery.of(MomentLike.class)
+                        .in(MomentLike::getMomentId, momentIds)
+                        .eq(MomentLike::getUserId, viewerId))
                 .map(MomentLike::getMomentId)
                 .collect(Collectors.toSet());
     }

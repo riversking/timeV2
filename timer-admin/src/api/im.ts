@@ -8,31 +8,31 @@ export async function createTicket() {
     .then((res) => res.data);
 }
 
-export async function getFriendRequestPage(data?: any) {
+export async function getFriendRequestPage(data?: unknown) {
   return http
     .post(`${API_PREFIX}/friend/getFriendRequestPage`, data || {})
     .then((res) => res.data);
 }
 
-export async function getFriendPage(data?: any) {
+export async function getFriendPage(data?: unknown) {
   return http
     .post(`${API_PREFIX}/friend/getFriendList`, data || {})
     .then((res) => res.data);
 }
 
-export async function getMyGroups(data?: any) {
+export async function getMyGroups(data?: unknown) {
   return http
     .post(`${API_PREFIX}/group/getMyGroups`, data || {})
     .then((res) => res.data);
 }
 
-export async function getGroupMembers(data?: any) {
+export async function getGroupMembers(data?: unknown) {
   return http
     .post(`${API_PREFIX}/group/getGroupMembers`, data || {})
     .then((res) => res.data);
 }
 
-export async function getGroupInfo(data?: any) {
+export async function getGroupInfo(data?: unknown) {
   return http
     .post(`${API_PREFIX}/group/getGroupInfo`, data || {})
     .then((res) => res.data);

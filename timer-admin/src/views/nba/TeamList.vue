@@ -122,14 +122,35 @@ const currentPage = ref(1);
 const pageSize = ref(10);
 const total = ref(0);
 
+interface TeamRow {
+  teamId: number;
+  name: string;
+  key?: string;
+  city?: string;
+  conference?: string;
+  division?: string;
+  headCoach?: string;
+  active?: boolean;
+  leagueId?: number | string;
+  stadiumId?: number | string;
+  primaryColor?: string;
+  secondaryColor?: string;
+  tertiaryColor?: string;
+  quaternaryColor?: string;
+  nbaDotComTeamId?: number;
+  globalTeamId?: number;
+  wikipediaLogoUrl?: string;
+  [key: string]: unknown;
+}
+
 // 数据列表
-const teams = ref<any[]>([]);
+const teams = ref<TeamRow[]>([]);
 const loading = ref(false);
 
 // 详情弹窗
 const detailVisible = ref(false);
 const detailLoading = ref(false);
-const currentTeam = ref<any>(null);
+const currentTeam = ref<TeamRow | null>(null);
 
 // 获取球队列表
 const fetchTeamList = async () => {
@@ -145,7 +166,7 @@ const fetchTeamList = async () => {
       ElMessage.error(response.message || "获取球队列表失败");
       return;
     }
-    teams.value = response.data.teams || [];
+    teams.value = (response.data.teams || []) as TeamRow[];
     total.value = response.data.total || 0;
   } catch (error) {
     ElMessage.error("获取球队列表失败");
@@ -156,14 +177,14 @@ const fetchTeamList = async () => {
 };
 
 // 查看详情（调用详情接口）
-const handleViewDetail = async (row: any) => {
+const handleViewDetail = async (row: TeamRow) => {
   detailVisible.value = true;
   detailLoading.value = true;
   currentTeam.value = null;
   try {
     const response = await getTeamDetail({ teamId: row.teamId });
     if (response.code === 200) {
-      currentTeam.value = response.data.team || null;
+      currentTeam.value = (response.data.team || null) as TeamRow | null;
     } else {
       ElMessage.error(response.message || "获取球队详情失败");
     }

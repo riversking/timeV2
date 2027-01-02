@@ -1,84 +1,71 @@
 package com.rivers.approval.repository;
 
 import com.rivers.approval.entity.FlowNodeInstance;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import org.springframework.stereotype.Repository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 @Repository
-public interface FlowNodeInstanceRepository extends ReactiveCrudRepository<FlowNodeInstance, Long> {
+public interface FlowNodeInstanceRepository extends R2dbcPlusRepository<FlowNodeInstance> {
 
     /**
      * 查询某实例下所有节点实例（按开始时间排序）
      */
-    @Query("""
-            SELECT * FROM flow_node_instance
-            WHERE instance_id = :instanceId
-              AND is_deleted = 0
-            ORDER BY start_time ASC
-            """)
-    Flux<FlowNodeInstance> findByInstanceId(Long instanceId);
+    default Flux<FlowNodeInstance> findByInstanceId(Long instanceId) {
+        return selectList(LambdaQuery.of(FlowNodeInstance.class)
+                .eq(FlowNodeInstance::getInstanceId, instanceId)
+                .orderByAsc(FlowNodeInstance::getStartTime));
+    }
 
     /**
      * 查询某实例下指定状态的节点实例
      */
-    @Query("""
-            SELECT * FROM flow_node_instance
-            WHERE instance_id = :instanceId
-              AND status = :status
-              AND is_deleted = 0
-            """)
-    Flux<FlowNodeInstance> findByInstanceIdAndStatus(Long instanceId, String status);
+    default Flux<FlowNodeInstance> findByInstanceIdAndStatus(Long instanceId, String status) {
+        return selectList(LambdaQuery.of(FlowNodeInstance.class)
+                .eq(FlowNodeInstance::getInstanceId, instanceId)
+                .eq(FlowNodeInstance::getStatus, status));
+    }
 
     /**
      * 查询某实例下指定节点ID的节点实例（同节点可能因退回产生多条，取最新）
      */
-    @Query("""
-            SELECT * FROM flow_node_instance
-            WHERE instance_id = :instanceId
-              AND node_id = :nodeId
-              AND is_deleted = 0
-            ORDER BY create_time DESC
-            LIMIT 1
-            """)
-    Mono<FlowNodeInstance> findLatestByInstanceIdAndNodeId(Long instanceId, String nodeId);
+    default Mono<FlowNodeInstance> findLatestByInstanceIdAndNodeId(Long instanceId, String nodeId) {
+        return selectFirst(LambdaQuery.of(FlowNodeInstance.class)
+                .eq(FlowNodeInstance::getInstanceId, instanceId)
+                .eq(FlowNodeInstance::getNodeId, nodeId)
+                .orderByDesc(FlowNodeInstance::getCreateTime));
+    }
 
     /**
      * 查询某实例下当前活跃的节点实例（状态为 ACTIVE 或 PENDING）
      */
-    @Query("""
-            SELECT * FROM flow_node_instance
-            WHERE instance_id = :instanceId
-              AND status IN ('ACTIVE', 'PENDING')
-              AND is_deleted = 0
-            """)
-    Flux<FlowNodeInstance> findActiveByInstanceId(Long instanceId);
+    default Flux<FlowNodeInstance> findActiveByInstanceId(Long instanceId) {
+        return selectList(LambdaQuery.of(FlowNodeInstance.class)
+                .eq(FlowNodeInstance::getInstanceId, instanceId)
+                .in(FlowNodeInstance::getStatus, java.util.List.of("ACTIVE", "PENDING")));
+    }
 
     /**
      * 查询并行网关 Fork 产生的子分支节点
      */
-    @Query("""
-            SELECT * FROM flow_node_instance
-            WHERE parent_node_instance_id = :parentNodeInstanceId
-              AND is_deleted = 0
-            """)
-    Flux<FlowNodeInstance> findByParentNodeInstanceId(Long parentNodeInstanceId);
+    default Flux<FlowNodeInstance> findByParentNodeInstanceId(Long parentNodeInstanceId) {
+        return selectList(LambdaQuery.of(FlowNodeInstance.class)
+                .eq(FlowNodeInstance::getParentNodeInstanceId, parentNodeInstanceId));
+    }
 
 
-    @Query("""
-            SELECT * FROM flow_node_instance
-            WHERE instance_id = :instanceId
-              AND node_id = :nodeId
-              AND status = 'ACTIVE'
-              AND is_deleted = 0
-            ORDER BY create_time ASC
-            LIMIT 1
-            """)
-    Mono<FlowNodeInstance> findActiveByInstanceIdAndNodeId(Long instanceId, String nodeId);
+    default Mono<FlowNodeInstance> findActiveByInstanceIdAndNodeId(Long instanceId, String nodeId) {
+        return selectFirst(LambdaQuery.of(FlowNodeInstance.class)
+                .eq(FlowNodeInstance::getInstanceId, instanceId)
+                .eq(FlowNodeInstance::getNodeId, nodeId)
+                .eq(FlowNodeInstance::getStatus, "ACTIVE")
+                .orderByAsc(FlowNodeInstance::getCreateTime));
+    }
 
     /**
      * 更新节点状态
@@ -118,11 +105,10 @@ public interface FlowNodeInstanceRepository extends ReactiveCrudRepository<FlowN
     /**
      * 查询 Join 节点当前计数信息（判断是否所有分支已到达）
      */
-    @Query("""
-            SELECT join_count, fork_count FROM flow_node_instance
-            WHERE id = :id AND is_deleted = 0
-            """)
-    Mono<FlowNodeInstance> findJoinCountById(@Param("id") Long id);
+    default Mono<FlowNodeInstance> findJoinCountById(Long id) {
+        return selectFirst(LambdaQuery.of(FlowNodeInstance.class)
+                .eq(FlowNodeInstance::getId, id));
+    }
 
 
 }

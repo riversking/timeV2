@@ -8,6 +8,7 @@ import com.rivers.approval.event.FlowEventMetadata;
 import com.rivers.approval.event.TaskCompletedEvent;
 import com.rivers.approval.repository.FlowTaskDoneRepository;
 import com.rivers.approval.repository.FlowTaskRepository;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import com.rivers.approval.repository.FlowTrackRepository;
 import com.rivers.approval.service.ITaskService;
 import com.rivers.core.util.PageUtils;
@@ -77,40 +78,56 @@ public class TaskServiceImpl implements ITaskService {
 
     @Override
     public Mono<ResultVO<TaskListRes>> listTodo(ListTaskReq req) {
+        int currentPage = PageUtils.page(req.getCurrentPage());
         var pageSize = PageUtils.size(req.getPageSize());
-        var offset = PageUtils.offset(req.getCurrentPage(), pageSize);
         var loginUser = req.getLoginUser();
         var userId = loginUser.getUserId();
-        return taskRepo.findTodoByUserWithPage(userId, offset, pageSize)
-                .map(this::toTaskRes)
-                .collectList()
-                .map(list -> ResultVO.ok(
-                        TaskListRes.newBuilder()
-                                .addAllTasks(list)
-                                .build()));
+        LambdaQuery<FlowTask> query = LambdaQuery.of(FlowTask.class)
+                .eq(FlowTask::getAssignee, userId)
+                .and(nested -> nested.eq(FlowTask::getStatus, CLAIMED)
+                        .or(pending -> pending.eq(FlowTask::getStatus, PENDING)
+                                .ne(FlowTask::getTaskMode, "CLAIM")))
+                .orderByDesc(FlowTask::getPriority)
+                .orderByDesc(FlowTask::getCreateTime);
+        return taskRepo.selectPage(query, currentPage, pageSize)
+                .map(result -> ResultVO.ok(TaskListRes.newBuilder()
+                        .addAllTasks(result.records().stream()
+                                .map(this::toTaskRes)
+                                .toList())
+                        .build()));
     }
 
     @Override
     public Mono<ResultVO<TaskListRes>> listClaimable(ListTaskReq req) {
+        int currentPage = PageUtils.page(req.getCurrentPage());
         var pageSize = PageUtils.size(req.getPageSize());
-        var offset = PageUtils.offset(req.getCurrentPage(), pageSize);
         var loginUser = req.getLoginUser();
         var userId = loginUser.getUserId();
-        return taskRepo.findClaimableByUserWithPage(userId, offset, pageSize)
-                .map(this::toTaskRes)
-                .collectList()
-                .map(list -> ResultVO.ok(
-                        TaskListRes.newBuilder()
-                                .addAllTasks(list)
-                                .build()));
+        LambdaQuery<FlowTask> query = LambdaQuery.of(FlowTask.class)
+                .eq(FlowTask::getAssignee, userId)
+                .eq(FlowTask::getStatus, PENDING)
+                .eq(FlowTask::getTaskMode, "CLAIM")
+                .orderByDesc(FlowTask::getPriority)
+                .orderByDesc(FlowTask::getCreateTime);
+        return taskRepo.selectPage(query, currentPage, pageSize)
+                .map(result -> ResultVO.ok(TaskListRes.newBuilder()
+                        .addAllTasks(result.records().stream()
+                                .map(this::toTaskRes)
+                                .toList())
+                        .build()));
     }
 
     @Override
-    public Mono<ResultVO<FlowTaskRes>> getByTaskNo(TaskNoReq req) {
+    public Mono<ResultVO<FlowTaskRes>> getByTaskNo(TaskNoReq req, String requesterId) {
+        String userId = requesterId == null ? "" : requesterId.trim();
+        if (userId.isEmpty()) {
+            return Mono.just(ResultVO.fail(401, "缺少登录身份"));
+        }
         return taskRepo.findByTaskNo(req.getTaskNo())
-                .map(this::toTaskRes)
-                .map(ResultVO::ok)
-                .defaultIfEmpty(ResultVO.fail(NO_TASK + ": " + req.getTaskNo()));
+                .flatMap(task -> Objects.equals(userId, task.getAssignee())
+                        ? Mono.just(ResultVO.ok(toTaskRes(task)))
+                        : Mono.just(ResultVO.<FlowTaskRes>fail(403, "无权查看该任务")))
+                .switchIfEmpty(Mono.just(ResultVO.fail(NO_TASK + ": " + req.getTaskNo())));
     }
 
     // ==================== 操作 ====================
@@ -340,6 +357,9 @@ public class TaskServiceImpl implements ITaskService {
         }
         Mono<ResultVO<Void>> cancelled = taskRepo.findByTaskNo(req.getTaskNo())
                 .flatMap(task -> {
+                    if (!Objects.equals(operator, task.getAssignee())) {
+                        return Mono.just(ResultVO.<Void>fail(403, "只有任务责任人可以取消任务"));
+                    }
                     if (!PENDING.equals(task.getStatus()) && !CLAIMED.equals(task.getStatus())) {
                         return Mono.just(ResultVO.<Void>fail("任务状态不允许取消: " + task.getStatus()));
                     }

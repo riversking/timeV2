@@ -1,9 +1,10 @@
 package com.rivers.nba.repository;
 
 import com.rivers.nba.entity.TimerStadium;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -15,7 +16,7 @@ import reactor.core.publisher.Mono;
  * @author rivers
  * @since 2026-10-02
  */
-public interface StadiumRepository extends ReactiveCrudRepository<TimerStadium, Long> {
+public interface StadiumRepository extends R2dbcPlusRepository<TimerStadium> {
 
     /**
      * 分页查询（过滤逻辑删除，按球馆名称模糊匹配）
@@ -32,8 +33,10 @@ public interface StadiumRepository extends ReactiveCrudRepository<TimerStadium, 
     /**
      * 按球馆ID查询单条（过滤逻辑删除）
      */
-    @Query("SELECT * FROM stadium WHERE stadium_id = :stadiumId AND is_deleted = 0 LIMIT 1")
-    Mono<TimerStadium> findByStadiumId(int stadiumId);
+    default Mono<TimerStadium> findByStadiumId(int stadiumId) {
+        return selectFirst(LambdaQuery.of(TimerStadium.class)
+                .eq(TimerStadium::getStadiumId, stadiumId));
+    }
 
     /**
      * 逻辑删除全表（is_deleted 置 1）

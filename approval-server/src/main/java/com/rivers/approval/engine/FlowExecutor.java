@@ -9,6 +9,7 @@ import com.rivers.approval.model.NodeContext;
 import com.rivers.approval.model.NodeDef;
 import com.rivers.approval.model.ProcessDefinition;
 import com.rivers.approval.repository.*;
+import com.rivers.approval.support.FlowDslSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
@@ -92,7 +93,7 @@ public class FlowExecutor {
         }
         return defRepo.findById(event.definitionId())
                 .flatMap(def -> {
-                    var definition = parseDefinition(def.getDefinitionJson());
+                    var definition = FlowDslSupport.parseDefinition(objectMapper, def.getDefinitionJson());
                     var startNode = definition.nodes().stream()
                             .filter(n -> START.equals(n.type()))
                             .findFirst()
@@ -113,7 +114,7 @@ public class FlowExecutor {
                 .flatMap(sc -> loadInstanceById(event.instanceId())
                         .flatMap(instance -> {
                             var ctx = buildContext(instance, sc.definition(), sc.nodeInstance(),
-                                    parseVariables(instance.getVariables()));
+                                    FlowDslSupport.parseVariables(objectMapper, instance.getVariables()));
                             return handlerRegistry.get(START).handle(ctx);
                         }))
                 .then();
@@ -133,15 +134,15 @@ public class FlowExecutor {
         return loadInstanceById(event.instanceId())
                 .flatMap(instance -> defRepo.findById(instance.getDefinitionId())
                         .flatMap(def -> {
-                            var definition = parseDefinition(def.getDefinitionJson());
-                            var effectiveEdges = getEdgeDefs(event, definition);
+                            var definition = FlowDslSupport.parseDefinition(objectMapper, def.getDefinitionJson());
+                            var effectiveEdges = FlowDslSupport.getEdgeDefs(event, definition);
                             if (effectiveEdges.isEmpty()) {
                                 log.warn("[FlowExecutor] 节点 {} 无出边 instanceId={}",
                                         event.nodeId(), event.instanceId());
                                 return Mono.empty();
                             }
-                            var mergedVars = mergeVariables(
-                                    parseVariables(instance.getVariables()),
+                            var mergedVars = FlowDslSupport.mergeVariables(
+                                    FlowDslSupport.parseVariables(objectMapper, instance.getVariables()),
                                     event.outputVariables() != null
                                             ? event.outputVariables() : Map.of());
                             // 输出变量合并结果落库，避免重启/重载后审批上下文丢失
@@ -149,23 +150,13 @@ public class FlowExecutor {
                                     && !event.outputVariables().isEmpty();
                             var persistVars = hasOutput
                                     ? instanceRepo.updateVariables(
-                                    instance.getId(), toJson(mergedVars), SYSTEM).then()
+                                    instance.getId(), FlowDslSupport.toJson(objectMapper, mergedVars), SYSTEM).then()
                                     : Mono.<Void>empty();
                             return persistVars
                                     .then(performAdvance(
                                             new AdvanceContext(instance, definition, event.operatorId(), mergedVars),
                                             effectiveEdges, event.nodeId()));
                         }));
-    }
-
-    private static @NonNull List<EdgeDef> getEdgeDefs(NodeCompletedEvent event, ProcessDefinition definition) {
-        var allEdges = definition.edgesFrom(event.nodeId());
-        // 排他网关：只走 targetNodeId 指定的边
-        return event.targetNodeId() != null
-                ? allEdges.stream()
-                .filter(e -> e.target().equals(event.targetNodeId()))
-                .toList()
-                : allEdges;
     }
 
     private record AdvanceContext(FlowInstance instance, ProcessDefinition definition,
@@ -218,7 +209,7 @@ public class FlowExecutor {
         }
         return defRepo.findById(instance.getDefinitionId())
                 .flatMap(def -> {
-                    var definition = parseDefinition(def.getDefinitionJson());
+                    var definition = FlowDslSupport.parseDefinition(objectMapper, def.getDefinitionJson());
                     return nodeRepo.findById(event.nodeInstanceId())
                             .switchIfEmpty(Mono.error(new IllegalStateException(
                                     "节点实例不存在: " + event.nodeInstanceId())))
@@ -227,8 +218,8 @@ public class FlowExecutor {
                                         .map(NodeDef::config)
                                         .orElse(Map.of());
                                 var outputVars = buildOutputVars(event, config);
-                                var mergedVars = mergeVariables(
-                                        parseVariables(instance.getVariables()), outputVars);
+                                var mergedVars = FlowDslSupport.mergeVariables(
+                                        FlowDslSupport.parseVariables(objectMapper, instance.getVariables()), outputVars);
                                 var operator = event.completedBy() != null
                                         ? event.completedBy() : SYSTEM;
                                 return markNodeCompleted(new NodeCompletion(instance, nodeInstance,
@@ -265,7 +256,7 @@ public class FlowExecutor {
         return nodeRepo.updateNodeStatus(
                         nodeInstance.getId(),
                         "COMPLETED",
-                        toJson(completion.outputVars()),
+                        FlowDslSupport.toJson(objectMapper, completion.outputVars()),
                         LocalDateTime.now(ZoneId.systemDefault()),
                         completion.operator())
                 .flatMap(rows -> {
@@ -275,7 +266,7 @@ public class FlowExecutor {
                         return Mono.<FlowNodeInstance>empty();
                     }
                     return instanceRepo.updateVariables(
-                                    completion.instance().getId(), toJson(completion.mergedVars()),
+                                    completion.instance().getId(), FlowDslSupport.toJson(objectMapper, completion.mergedVars()),
                                     completion.operator())
                             .thenReturn(nodeInstance);
                 });
@@ -302,8 +293,8 @@ public class FlowExecutor {
     private Mono<Void> finalizeCompletion(CompletionContext ctx, TaskCompletedEvent event) {
         log.info("[FlowExecutor] 节点实例已标记完成 nodeInstanceId={}",
                 ctx.nodeInstance().getId());
-        if (isFinalNegative(event.result())) {
-            if (isReworkReturn(ctx.nodeConfig(), event)) {
+        if (FlowDslSupport.isFinalNegative(event.result())) {
+            if (FlowDslSupport.isReworkReturn(ctx.nodeConfig(), event)) {
                 log.info("[FlowExecutor] 退回重审模式，节点完成并继续流转 instanceId={}, nodeId={}",
                         ctx.instance().getId(), ctx.nodeInstance().getNodeId());
                 publishNodeCompleted(ctx, event);
@@ -313,16 +304,6 @@ public class FlowExecutor {
         }
         publishNodeCompleted(ctx, event);
         return Mono.empty();
-    }
-
-    /**
-     * 退回重审模式判定：节点 config.returnMode=REWORK 且本次结果为 RETURNED。
-     * REJECTED 始终终止实例（一票否决不参与重审）。
-     */
-    private boolean isReworkReturn(Map<String, Object> config, TaskCompletedEvent event) {
-        return "RETURNED".equals(event.result())
-                && "REWORK".equalsIgnoreCase(String.valueOf(
-                        config.getOrDefault("returnMode", "TERMINATE")));
     }
 
     /**
@@ -365,7 +346,7 @@ public class FlowExecutor {
      */
     private Map<String, Object> buildOutputVars(TaskCompletedEvent event,
                                                 Map<String, Object> config) {
-        var out = new LinkedHashMap<String, Object>(getOutPut(event));
+        var out = new LinkedHashMap<String, Object>(FlowDslSupport.getOutPut(event));
         var resultVar = config.get("resultVar");
         if (resultVar instanceof String name && !name.isBlank() && event.result() != null) {
             out.put(name, event.result());
@@ -396,20 +377,6 @@ public class FlowExecutor {
                 null));
     }
 
-    /**
-     * 拒绝 / 退回为终态结果：流程不再推进，实例直接 COMPLETED。
-     */
-    private static boolean isFinalNegative(String result) {
-        return "REJECTED".equals(result) || "RETURNED".equals(result);
-    }
-
-    private static @NonNull Map<String, Object> getOutPut(TaskCompletedEvent event) {
-        return Map.of(
-                "approvalResult", event.result() != null ? event.result() : "",
-                "approvalComment", event.comment() != null ? event.comment() : "",
-                "approvedBy", event.completedBy() != null ? event.completedBy() : "");
-    }
-
     // ==================== 节点创建 + Handler 分发 ====================
 
     /**
@@ -425,10 +392,10 @@ public class FlowExecutor {
         var targetNode = definition.nodeById(edge.target()).orElseThrow(
                 () -> new IllegalStateException("边指向的节点不存在: " + edge.target()));
         // Join 网关：所有分支复用同一个节点实例（Fork 时已由 ParallelGatewayHandler 预创建）
-        if (isJoinGateway(definition, targetNode)) {
+        if (FlowDslSupport.isJoinGateway(definition, targetNode)) {
             return nodeRepo.findActiveByInstanceIdAndNodeId(instance.getId(), targetNode.id())
                     .switchIfEmpty(createJoinInstance(instance, targetNode,
-                            incomingCount(definition, targetNode.id())))
+                            FlowDslSupport.incomingCount(definition, targetNode.id())))
                     .flatMap(ni -> dispatchToHandler(instance, definition, ni, variables));
         }
         // 幂等：同一节点已有活跃实例（事件重复投递/失败重试）时复用，避免重复待办
@@ -443,7 +410,7 @@ public class FlowExecutor {
                             .nodeName(targetNode.name())
                             .nodeType(targetNode.type())
                             .status(ACTIVE)
-                            .inputVariables(toJson(variables))
+                            .inputVariables(FlowDslSupport.toJson(objectMapper, variables))
                             .startTime(LocalDateTime.now(ZoneId.systemDefault()))
                             .createUser(operatorId != null ? operatorId : SYSTEM)
                             .updateUser(operatorId != null ? operatorId : SYSTEM)
@@ -491,16 +458,6 @@ public class FlowExecutor {
                         saved.getId(), joinNode.id(), forkCount));
     }
 
-    private boolean isJoinGateway(ProcessDefinition definition, NodeDef node) {
-        return PARALLEL_GATEWAY.equals(node.type())
-                && incomingCount(definition, node.id()) >= 2;
-    }
-
-    private int incomingCount(ProcessDefinition definition, String nodeId) {
-        return (int) definition.edges().stream()
-                .filter(e -> e.target().equals(nodeId)).count();
-    }
-
     // ==================== current_node_ids 刷新（乐观锁 CAS） ====================
 
     /**
@@ -520,7 +477,7 @@ public class FlowExecutor {
                                         int attempt) {
         return loadInstanceById(instanceId)
                 .flatMap(latest -> {
-                    var currentIds = parseStringList(latest.getCurrentNodeIds());
+                    var currentIds = FlowDslSupport.parseStringList(objectMapper, latest.getCurrentNodeIds());
                     currentIds.remove(completedNodeId);
                     newEdges.forEach(e -> {
                         if (!currentIds.contains(e.target())) {
@@ -528,7 +485,7 @@ public class FlowExecutor {
                         }
                     });
                     return instanceRepo.updateCurrentNodeIdsCas(
-                                    instanceId, toJson(currentIds),
+                                    instanceId, FlowDslSupport.toJson(objectMapper, currentIds),
                                     latest.getVersion(), SYSTEM)
                             .flatMap(rows -> {
                                 if (rows > 0) {
@@ -565,49 +522,7 @@ public class FlowExecutor {
                 historyRepo);
     }
 
-    // ==================== JSON / Variables 解析 ====================
-
-    private ProcessDefinition parseDefinition(String json) {
-        return objectMapper.readValue(json, ProcessDefinition.class);
-    }
-
-    private Map<String, Object> parseVariables(String json) {
-        if (json == null || json.isBlank() || "null".equalsIgnoreCase(json)) {
-            return new LinkedHashMap<>();
-        }
-        try {
-            return objectMapper.readValue(json,
-                    new TypeReference<LinkedHashMap<String, Object>>() {
-                    });
-        } catch (MismatchedInputException _) {
-            // 存量数据双重编码兼容：外层是 JSON 字符串，内层才是对象
-            String inner = objectMapper.readValue(json, String.class);
-            if (inner == null || inner.isBlank() || "null".equalsIgnoreCase(inner)) {
-                return new LinkedHashMap<>();
-            }
-            return objectMapper.readValue(inner,
-                    new TypeReference<LinkedHashMap<String, Object>>() {
-                    });
-        }
-    }
-
-    private Map<String, Object> mergeVariables(Map<String, Object> base,
-                                               Map<String, Object> overrides) {
-        if (overrides.isEmpty()) {
-            return base;
-        }
-        var merged = new LinkedHashMap<>(base);
-        merged.putAll(overrides);
-        return merged;
-    }
-
-    private List<String> parseStringList(String json) {
-        if (json == null || json.isBlank()) {
-            return new ArrayList<>();
-        }
-        return objectMapper.readValue(json, new TypeReference<>() {
-        });
-    }
+    // ==================== 实例加载 ====================
 
     private Mono<FlowInstance> loadInstanceById(Long instanceId) {
         return instanceRepo.findById(instanceId)
@@ -615,10 +530,4 @@ public class FlowExecutor {
                         new IllegalStateException("流程实例不存在: " + instanceId)));
     }
 
-    private String toJson(Object obj) {
-        if (obj == null) {
-            return "";
-        }
-        return objectMapper.writeValueAsString(obj);
-    }
 }

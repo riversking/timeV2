@@ -3,6 +3,8 @@ package com.rivers.ai.service;
 import com.rivers.ai.SkillRes;
 import com.rivers.ai.entity.AiSkillPref;
 import com.rivers.ai.repository.AiSkillPrefRepository;
+import com.rivers.ai.support.SkillCatalog;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import com.rivers.core.vo.ResultVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -81,7 +83,8 @@ public class SkillService {
     }
 
     private Mono<Map<String, Boolean>> prefsOf(String userId) {
-        return prefRepository.findByUserId(userId)
+        return prefRepository.selectList(LambdaQuery.of(AiSkillPref.class)
+                        .eq(AiSkillPref::getUserId, userId))
                 .collectList()
                 .map(list -> {
                     Map<String, Boolean> prefs = new HashMap<>();

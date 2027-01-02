@@ -17,7 +17,17 @@
         flex-shrink: 0;
       "
     >
-      <div style="display: flex; align-items: center; flex: 1">
+      <div style="display: flex; align-items: center; flex: 1; min-width: 0">
+        <button
+          v-if="isMobile"
+          type="button"
+          class="menu-toggle"
+          aria-label="打开菜单"
+          :aria-expanded="mobileMenuOpen"
+          @click="mobileMenuOpen = !mobileMenuOpen"
+        >
+          ☰
+        </button>
         <el-icon style="font-size: 24px; margin-right: 15px; color: #4cc9f0">
         </el-icon>
         <span style="
@@ -54,7 +64,7 @@
           <span style="cursor: pointer; display: flex; align-items: center">
             <el-avatar
               :size="32"
-              src="https://cube.elemecdn.com/0/88/03d0d0c4d8ab6e68bf7534a7c8164.png"
+              src="/avatar-default.svg"
             />
             <span style="margin-left: 8px; color: #e2e8f0">{{ username }}</span>
           </span>
@@ -92,8 +102,15 @@
 
     <el-container style="flex: 1; min-height: 0">
       <!-- 侧边菜单 - 深蓝色科技感主题 -->
+      <div
+        v-if="isMobile && mobileMenuOpen"
+        class="admin-aside-mask"
+        @click="mobileMenuOpen = false"
+      ></div>
       <el-aside
         width="200px"
+        class="admin-aside"
+        :class="{ 'mobile-open': mobileMenuOpen }"
         style="
           border-right: 1px solid #2d3748;
           display: flex;
@@ -163,6 +180,7 @@
 
         <!-- 可滚动的内容区域 -->
         <el-main
+          class="admin-main"
           style="
             background: #ffffff;
             color: #333333;
@@ -202,7 +220,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, watch } from "vue";
+import { ref, onMounted, onBeforeUnmount, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { useUserStore } from "@/store/user";
 import { Search } from "@element-plus/icons-vue";
@@ -221,6 +239,13 @@ const username = ref("");
 // 默认展开所有菜单
 const defaultOpeneds = ref<string[]>([]);
 const showChangePasswordModal = ref(false); // Add ref for modal visibility
+const isMobile = ref(window.innerWidth < 768);
+const mobileMenuOpen = ref(false);
+
+const onResize = () => {
+  isMobile.value = window.innerWidth < 768;
+  if (!isMobile.value) mobileMenuOpen.value = false;
+};
 
 // 生成面包屑
 const generateBreadcrumbs = (path: string) => {
@@ -281,6 +306,7 @@ const generateBreadcrumbs = (path: string) => {
 watch(
   () => route.path,
   (newPath) => {
+    mobileMenuOpen.value = false;
     generateBreadcrumbs(newPath);
   },
   { immediate: true },
@@ -298,8 +324,13 @@ onMounted(() => {
       }
     }, 100);
   }
-  console.log(userStore.menuList);
   fetchCurrenntUser();
+  window.addEventListener("resize", onResize);
+  onResize();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("resize", onResize);
 });
 
 const showUserCenter = () => {
@@ -312,13 +343,9 @@ const logout = () => {
 const fetchCurrenntUser = async () => {
   try {
     const res = await getCurrentUser();
-    console.log("current", res);
     username.value = res.data.username;
-    if (res.data) {
-      localStorage.setItem("user", JSON.stringify(res.data));
-    }
-  } catch (error) {
-    console.error(error);
+  } catch {
+    username.value = "";
   }
 };
 
@@ -326,26 +353,6 @@ const searchQuery = ref("");
 </script>
 
 <style>
-/* 修复：全局重置 body 样式 - 关键修复 */
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-  padding: 0;
-  height: 100vh;
-  overflow: hidden;
-  font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-}
-
-#app {
-  min-height: 100vh;
-  height: 100%;
-}
 
 /* 深蓝色科技感主题样式 */
 .el-header {
@@ -474,5 +481,62 @@ span.timer-admin-text {
   margin-right: 12px;
   line-height: 36px;
   height: 36px;
+}
+</style>
+
+<style>
+.menu-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-right: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+@media (max-width: 767px) {
+  .menu-toggle {
+    display: inline-flex;
+  }
+
+  .admin-aside {
+    position: fixed !important;
+    top: 60px;
+    bottom: 0;
+    left: 0;
+    z-index: 1100;
+    height: auto !important;
+    background: linear-gradient(135deg, #0f172a, #1e293b);
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+  }
+
+  .admin-aside.mobile-open {
+    transform: translateX(0);
+  }
+
+  .admin-aside-mask {
+    position: fixed;
+    inset: 60px 0 0;
+    z-index: 1050;
+    background: rgba(2, 6, 23, 0.55);
+  }
+
+  .admin-main {
+    padding: 12px !important;
+    overflow-x: auto;
+  }
+
+  .admin-main .el-table {
+    min-width: 720px;
+  }
 }
 </style>

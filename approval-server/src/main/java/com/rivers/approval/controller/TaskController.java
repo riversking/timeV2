@@ -5,6 +5,7 @@ import com.rivers.core.vo.ResultVO;
 import com.rivers.proto.*;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
@@ -40,8 +41,10 @@ public class TaskController {
     }
 
     @PostMapping("getByTaskNo")
-    public Mono<ResultVO<FlowTaskRes>> getByTaskNo(@RequestBody TaskNoReq taskNoReq) {
-        return taskService.getByTaskNo(taskNoReq);
+    public Mono<ResultVO<FlowTaskRes>> getByTaskNo(
+            @RequestBody TaskNoReq taskNoReq,
+            @RequestHeader(value = "X-User-Id", required = false) String userId) {
+        return taskService.getByTaskNo(taskNoReq, userId);
     }
 
     @PostMapping("claim")

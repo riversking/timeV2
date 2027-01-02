@@ -81,7 +81,16 @@
             <span class="news-count">{{ news.length }} 条</span>
           </div>
           <div v-if="news.length" class="news-grid">
-            <article v-for="item in news" :key="item.id" class="news-card" @click="openNews(item)">
+            <article
+              v-for="item in news"
+              :key="item.id"
+              class="news-card"
+              role="button"
+              tabindex="0"
+              @click="openNews(item)"
+              @keydown.enter.prevent="openNews(item)"
+              @keydown.space.prevent="openNews(item)"
+            >
               <div class="news-img-box">
                 <img v-if="item.image" :src="item.image" class="news-img" loading="lazy" alt="" @error="onImgError" />
                 <div v-else class="news-img-placeholder">🏀</div>
@@ -103,6 +112,7 @@
           <span class="season-label">选秀届次</span>
           <el-select
             v-model="selectedSeason"
+            aria-label="选秀届次"
             size="small"
             class="season-select"
             placeholder="选择届次"
@@ -112,7 +122,7 @@
               v-for="item in seasons"
               :key="item.season"
               :label="`${item.season} 届`"
-              :value="item.season"
+              :value="item.season ?? 0"
             />
           </el-select>
           <span v-if="selectedSeason" class="season-hint">{{ selectedSeason }} 届选秀</span>
@@ -135,7 +145,15 @@
             class="round-card"
             :class="{ expanded: expandedOverall === pick.overall }"
           >
-            <div class="round-item" :class="{ clickable: !!pick.athleteId }" @click="togglePick(pick)">
+            <div
+              class="round-item"
+              :class="{ clickable: !!pick.athleteId }"
+              :role="pick.athleteId ? 'button' : undefined"
+              :tabindex="pick.athleteId ? 0 : undefined"
+              @click="togglePick(pick)"
+              @keydown.enter.prevent="togglePick(pick)"
+              @keydown.space.prevent="togglePick(pick)"
+            >
               <span class="pick-no">{{ pick.overall }}</span>
               <img v-if="pick.teamLogo" :src="pick.teamLogo" class="pick-logo" alt="" @error="onImgError" />
               <div class="round-main">
@@ -201,11 +219,11 @@
                       </p>
                       <div v-if="section.links?.length" class="section-links">
                         <a
-                          v-for="link in section.links"
+                          v-for="link in section.links.filter((item) => safeHttpUrl(item.url))"
                           :key="link.url"
-                          :href="link.url"
+                          :href="safeHttpUrl(link.url)"
                           target="_blank"
-                          rel="noopener"
+                          rel="noopener noreferrer"
                           class="section-link"
                         >
                           {{ link.text }} →
@@ -244,7 +262,16 @@
       <!-- Teams -->
       <section v-else class="tab-panel">
         <div v-if="teams.length" class="team-grid">
-          <div v-for="team in teams" :key="team.id" class="team-card" @click="openTeam(team)">
+          <div
+            v-for="team in teams"
+            :key="team.id"
+            class="team-card"
+            role="button"
+            tabindex="0"
+            @click="openTeam(team)"
+            @keydown.enter.prevent="openTeam(team)"
+            @keydown.space.prevent="openTeam(team)"
+          >
             <img v-if="team.logo" :src="team.logo" class="team-logo" loading="lazy" alt="" @error="onImgError" />
             <div class="team-main">
               <span class="team-name">{{ team.name }}</span>
@@ -268,21 +295,10 @@ import { computed, onMounted, reactive, ref } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { getDraftAthlete, getDraftPage, getDraftSeasons } from "@/api/portal";
-import NewsDetailDialog from "@/components/NewsDetailDialog.vue";
-
-interface DraftPick {
-  overall: number;
-  round: number;
-  traded: boolean;
-  tradeNote: string;
-  status: string;
-  teamId: string;
-  teamAbbr: string;
-  teamName: string;
-  teamLogo: string;
-  athleteId: string;
-  athleteName: string;
-}
+import NewsDetailDialog from "@/components/portal/NewsDetailDialog.vue";
+import { safeHttpUrl } from "@/utils/url";
+import type { DraftAthleteDetail, DraftMetadata, DraftNews, DraftPageData, DraftPick, DraftPreviewSource, DraftProspect, DraftRound, DraftSeasonItem, DraftTeam, MockPick } from "@/types/portal/portalEntities";
+import type { NewsItem } from "@/types/portal/portalEntities";
 
 const router = useRouter();
 
@@ -294,23 +310,23 @@ const tabs = [
 ];
 
 const loading = ref(false);
-const page = ref<any>(null);
+const page = ref<DraftPageData | null>(null);
 const activeTab = ref("draftcast");
 const activeRound = ref(1);
-const seasons = ref<any[]>([]);
+const seasons = ref<DraftSeasonItem[]>([]);
 const selectedSeason = ref<number | null>(null);
 const newsVisible = ref(false);
-const currentNews = ref<any>(null);
+const currentNews = ref<NewsItem | null>(null);
 
-const meta = computed(() => page.value?.meta || {});
-const rounds = computed<any[]>(() => page.value?.rounds?.rounds || []);
-const teams = computed<any[]>(() => page.value?.teams?.teams || []);
-const prospects = computed<any[]>(() => page.value?.prospects?.prospects || []);
-const news = computed<any[]>(() => page.value?.news?.news || []);
+const meta = computed<DraftMetadata>(() => page.value?.meta || {});
+const rounds = computed<DraftRound[]>(() => page.value?.rounds?.rounds || []);
+const teams = computed<DraftTeam[]>(() => page.value?.teams?.teams || []);
+const prospects = computed<DraftProspect[]>(() => page.value?.prospects?.prospects || []);
+const news = computed<DraftNews[]>(() => page.value?.news?.news || []);
 
-const previewSource = computed(() => page.value?.preview?.source || null);
+const previewSource = computed<DraftPreviewSource | null>(() => page.value?.preview?.source || null);
 
-const mockPicks = computed<any[]>(() => page.value?.preview?.picks || []);
+const mockPicks = computed<MockPick[]>(() => page.value?.preview?.picks || []);
 
 
 const activePicks = computed<DraftPick[]>(() => {
@@ -320,7 +336,7 @@ const activePicks = computed<DraftPick[]>(() => {
 
 const expandedOverall = ref<number | null>(null);
 const loadingKey = ref<string | null>(null);
-const athleteCache = reactive<Record<string, any>>({});
+const athleteCache = reactive<Record<string, DraftAthleteDetail>>({});
 const errorMap = reactive<Record<string, string>>({});
 
 const activePick = computed<DraftPick | null>(
@@ -329,7 +345,7 @@ const activePick = computed<DraftPick | null>(
 const activeKey = computed(() =>
   activePick.value?.athleteId ? `${selectedSeason.value}-${activePick.value.athleteId}` : "",
 );
-const activeDetail = computed<any>(() => (activeKey.value ? athleteCache[activeKey.value] || null : null));
+const activeDetail = computed<DraftAthleteDetail | null>(() => (activeKey.value ? athleteCache[activeKey.value] || null : null));
 const detailLoading = computed(() => !!activeKey.value && loadingKey.value === activeKey.value);
 const detailError = computed(() => (activeKey.value ? errorMap[activeKey.value] || "" : ""));
 
@@ -350,7 +366,7 @@ const togglePick = async (pick: DraftPick) => {
       return;
     }
     delete errorMap[key];
-    athleteCache[key] = res.data;
+    athleteCache[key] = res.data as DraftAthleteDetail;
   } catch (error) {
     console.error("加载球员资料失败:", error);
     errorMap[key] = "加载球员资料失败";
@@ -367,14 +383,14 @@ const draftDate = computed(() => {
   return date.toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric" });
 });
 
-const roundLabel = (round: any) =>
+const roundLabel = (round: DraftRound) =>
   Number(round.number) === 1 ? "第 1 轮" : Number(round.number) === 2 ? "第 2 轮" : `第 ${round.number} 轮`;
 
 const loadSeasons = async () => {
   try {
     const res = await getDraftSeasons();
     if (res.code === 200) {
-      seasons.value = res.data?.seasons || [];
+      seasons.value = (res.data?.seasons || []) as DraftSeasonItem[];
     }
   } catch (error) {
     console.error("加载选秀届次失败:", error);
@@ -390,7 +406,7 @@ const load = async (season?: number) => {
       ElMessage.error(res.message || "加载选秀数据失败");
       return;
     }
-    page.value = res.data || null;
+    page.value = (res.data || null) as DraftPageData | null;
     if (res.data?.season) {
       selectedSeason.value = Number(res.data.season);
     }
@@ -405,14 +421,15 @@ const load = async (season?: number) => {
   }
 };
 
-const formatNewsTime = (raw: string) => {
+const formatNewsTime = (raw?: string) => {
+  if (!raw) return "";
   if (!raw) return "";
   const date = new Date(raw);
   if (Number.isNaN(date.getTime())) return raw;
   return date.toLocaleString("zh-CN", { hour12: false });
 };
 
-const openNews = (item: any) => {
+const openNews = (item: DraftNews) => {
   currentNews.value = {
     id: item.id,
     title: item.title,
@@ -424,7 +441,7 @@ const openNews = (item: any) => {
   newsVisible.value = true;
 };
 
-const openTeam = (team: any) => {
+const openTeam = (team: DraftTeam) => {
   const teamId = Number(team?.id);
   if (Number.isFinite(teamId) && teamId > 0) {
     router.push({ name: "PortalTeamDetail", params: { teamId: String(teamId) } });
@@ -450,678 +467,12 @@ onMounted(async () => {
 });
 </script>
 
-<style scoped>
-.portal-draft {
-  color: #e2e8f0;
-}
-
-.page-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  margin-bottom: 22px;
-  gap: 20px;
-  flex-wrap: wrap;
-}
-
-.page-title {
-  margin: 0 0 6px;
-  font-size: 26px;
-  font-weight: 800;
-  color: #f1f5f9;
-}
-
-.page-sub {
-  margin: 0;
-  font-size: 13px;
-  color: #94a3b8;
-}
-
-.page-sub .updated {
-  margin-left: 10px;
-  color: #64748b;
-}
-
-.main-tabs {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.filter-btn {
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(30, 41, 59, 0.6);
-  color: #cbd5e1;
-  border-radius: 999px;
-  padding: 7px 16px;
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.filter-btn.small {
-  padding: 5px 13px;
-  font-size: 12px;
-}
-
-.filter-btn:hover {
-  border-color: rgba(251, 146, 60, 0.5);
-  color: #fdba74;
-}
-
-.filter-btn.active {
-  background: linear-gradient(135deg, #fb923c, #f97316);
-  border-color: transparent;
-  color: #0f172a;
-  font-weight: 700;
-}
-
-.draft-body {
-  min-height: 320px;
-}
-
-.info-cards {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 18px;
-}
-
-.info-card {
-  background: rgba(30, 41, 59, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.info-label {
-  font-size: 12px;
-  color: #94a3b8;
-}
-
-.info-card b {
-  font-size: 15px;
-  color: #f8fafc;
-}
-
-.panel-block {
-  background: rgba(30, 41, 59, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 14px;
-  padding: 16px;
-}
-
-.block-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: #f1f5f9;
-  margin-bottom: 12px;
-}
-
-.pick-no {
-  width: 30px;
-  flex-shrink: 0;
-  font-weight: 800;
-  color: #fb923c;
-  font-size: 14px;
-}
-
-.pick-logo {
-  width: 24px;
-  height: 24px;
-  object-fit: contain;
-}
-
-.round-player.undecided {
-  color: #64748b;
-}
-
-.pick-tag {
-  font-size: 11px;
-  color: #fbbf24;
-  border: 1px solid rgba(251, 191, 36, 0.4);
-  border-radius: 999px;
-  padding: 1px 8px;
-  flex-shrink: 0;
-}
-
-.trade-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.trade-arrows {
-  font-size: 12px;
-  line-height: 1;
-}
-
-.season-switch {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.season-label {
-  font-size: 13px;
-  color: #94a3b8;
-}
-
-.season-select {
-  width: 130px;
-}
-
-.season-hint {
-  font-size: 12px;
-  color: #64748b;
-}
-
-.round-switch {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 14px;
-}
-
-.round-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 8px;
-  align-items: start;
-}
-
-.round-card {
-  border-radius: 10px;
-  background: rgba(30, 41, 59, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  overflow: hidden;
-  transition: border-color 0.15s;
-}
-
-.round-card.expanded {
-  border-color: rgba(251, 146, 60, 0.5);
-}
-
-.round-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-}
-
-.round-item.clickable {
-  cursor: pointer;
-}
-
-.round-item.clickable:hover {
-  background: rgba(251, 146, 60, 0.06);
-}
-
-.round-main {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.pick-arrow {
-  font-size: 12px;
-  color: #64748b;
-  flex-shrink: 0;
-  transition: transform 0.2s, color 0.2s;
-}
-
-.pick-arrow.open {
-  transform: rotate(180deg);
-  color: #fb923c;
-}
-
-.pick-detail {
-  padding: 0 14px 14px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.detail-tip {
-  padding: 14px 0;
-  font-size: 12px;
-  color: #94a3b8;
-}
-
-.detail-tip.error {
-  color: #f87171;
-}
-
-.detail-head {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 0;
-}
-
-.detail-headshot {
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  object-fit: cover;
-  object-position: top center;
-  background: rgba(15, 23, 42, 0.8);
-  border: 1px solid rgba(251, 146, 60, 0.35);
-  flex-shrink: 0;
-}
-
-.detail-bio {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-}
-
-.detail-name {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 16px;
-  font-weight: 800;
-  color: #f8fafc;
-}
-
-.detail-pos {
-  font-size: 11px;
-  font-weight: 700;
-  color: #fdba74;
-  border: 1px solid rgba(251, 146, 60, 0.4);
-  border-radius: 999px;
-  padding: 1px 8px;
-}
-
-.detail-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  font-size: 12px;
-  color: #94a3b8;
-}
-
-.detail-meta span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.detail-college-logo {
-  width: 16px;
-  height: 16px;
-  object-fit: contain;
-}
-
-.detail-ranks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.rank-chip {
-  font-size: 11px;
-  color: #fbbf24;
-  background: rgba(251, 191, 36, 0.1);
-  border: 1px solid rgba(251, 191, 36, 0.3);
-  border-radius: 999px;
-  padding: 1px 8px;
-}
-
-.detail-sections {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.detail-section {
-  background: rgba(15, 23, 42, 0.5);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  border-radius: 10px;
-  padding: 10px 12px;
-}
-
-.section-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: #fdba74;
-  margin-bottom: 6px;
-}
-
-.section-para {
-  margin: 0 0 6px;
-  font-size: 12px;
-  line-height: 1.7;
-  color: #cbd5e1;
-}
-
-.section-para:last-child {
-  margin-bottom: 0;
-}
-
-.para-label {
-  color: #f8fafc;
-}
-
-.section-links {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 6px;
-}
-
-.section-link {
-  font-size: 12px;
-  color: #38bdf8;
-  text-decoration: none;
-}
-
-.section-link:hover {
-  text-decoration: underline;
-}
-
-.round-team {
-  font-size: 13px;
-  font-weight: 700;
-  color: #e2e8f0;
-}
-
-.round-player {
-  font-size: 12px;
-  color: #cbd5e1;
-}
-
-.mock-block,
-.news-block {
-  margin-top: 16px;
-}
-
-.mock-source {
-  font-size: 12px;
-  color: #fb923c;
-  text-decoration: none;
-}
-
-.mock-source:hover {
-  text-decoration: underline;
-}
-
-.mock-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.mock-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: rgba(30, 41, 59, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.mock-team {
-  width: 44px;
-  flex-shrink: 0;
-  font-size: 12px;
-  font-weight: 700;
-  color: #cbd5e1;
-}
-
-.mock-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.mock-player {
-  font-size: 13px;
-  font-weight: 700;
-  color: #f8fafc;
-}
-
-.mock-meta {
-  font-size: 11px;
-  color: #94a3b8;
-}
-
-.mock-blurb {
-  font-size: 11px;
-  color: #64748b;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.news-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
-}
-
-.news-count {
-  font-size: 12px;
-  color: #64748b;
-}
-
-.news-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-}
-
-.news-card {
-  background: rgba(30, 41, 59, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 14px;
-  overflow: hidden;
-  cursor: pointer;
-  transition: transform 0.15s, border-color 0.15s;
-}
-
-.news-card:hover {
-  transform: translateY(-3px);
-  border-color: rgba(251, 146, 60, 0.45);
-}
-
-.news-img-box {
-  height: 140px;
-  background: rgba(15, 23, 42, 0.8);
-}
-
-.news-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.news-img-placeholder {
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 34px;
-}
-
-.news-body {
-  padding: 12px 14px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.news-title {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.45;
-  color: #f1f5f9;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.news-desc {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: #94a3b8;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.news-time {
-  font-size: 11px;
-  color: #64748b;
-}
-
-.prospect-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.prospect-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: rgba(30, 41, 59, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.prospect-rank {
-  width: 26px;
-  font-weight: 800;
-  color: #fb923c;
-}
-
-.prospect-avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 800;
-  color: #fed7aa;
-  background: radial-gradient(circle at 32% 28%, #7c2d12, #0f172a 76%);
-  border: 1px solid rgba(251, 146, 60, 0.35);
-}
-
-.prospect-main {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.prospect-name {
-  font-size: 14px;
-  font-weight: 700;
-  color: #f8fafc;
-}
-
-.prospect-meta {
-  font-size: 12px;
-  color: #94a3b8;
-}
-
-.team-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.team-card {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: rgba(30, 41, 59, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  cursor: pointer;
-  transition: border-color 0.15s, transform 0.15s;
-}
-
-.team-card:hover {
-  border-color: rgba(251, 146, 60, 0.45);
-  transform: translateY(-2px);
-}
-
-.team-logo {
-  width: 34px;
-  height: 34px;
-  object-fit: contain;
-}
-
-.team-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.team-name {
-  font-size: 13px;
-  font-weight: 700;
-  color: #e2e8f0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.team-meta {
-  font-size: 11px;
-  color: #94a3b8;
-}
-
-.team-picks {
-  font-size: 11px;
-  color: #fb923c;
-  border: 1px solid rgba(251, 146, 60, 0.35);
-  border-radius: 999px;
-  padding: 1px 8px;
-  flex-shrink: 0;
-}
-
-@media (max-width: 900px) {
-  .info-cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .news-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .round-grid,
-  .prospect-grid {
-    grid-template-columns: 1fr;
-  }
-  .team-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 600px) {
-  .news-grid,
-  .team-grid {
-    grid-template-columns: 1fr;
-  }
+<style scoped src="./PortalDraft.css"></style>
+<style>
+.news-card:focus-visible,
+.round-item.clickable:focus-visible,
+.team-card:focus-visible {
+  outline: 2px solid var(--portal-brand);
+  outline-offset: 2px;
 }
 </style>

@@ -1,9 +1,10 @@
 package com.rivers.user.repository;
 
 import com.rivers.user.entity.PortalUserEntity;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -13,28 +14,23 @@ import reactor.core.publisher.Mono;
  * @author xx
  * @since 2026-11-06
  */
-public interface PortalUserRepository extends ReactiveCrudRepository<PortalUserEntity, Long> {
+public interface PortalUserRepository extends R2dbcPlusRepository<PortalUserEntity> {
 
-    Mono<PortalUserEntity> findByUsernameAndIsDeleted(String username, Integer isDeleted);
+    default Mono<PortalUserEntity> findByUsername(String username) {
+        return selectFirst(LambdaQuery.of(PortalUserEntity.class)
+                .eq(PortalUserEntity::getUsername, username));
+    }
 
-    Mono<PortalUserEntity> findByPortalUserIdAndIsDeleted(String portalUserId, Integer isDeleted);
+    default Mono<PortalUserEntity> findByPortalUserId(String portalUserId) {
+        return selectFirst(LambdaQuery.of(PortalUserEntity.class)
+                .eq(PortalUserEntity::getPortalUserId, portalUserId));
+    }
 
-    Mono<Boolean> existsByUsernameAndIsDeleted(String username, Integer isDeleted);
-
-    @Query("""
-            SELECT COUNT(*) FROM portal_user WHERE is_deleted = 0
-            AND (:username = '' OR username LIKE CONCAT('%', :username, '%'))
-            AND (:nickname = '' OR nickname LIKE CONCAT('%', :nickname, '%'))
-            """)
-    Mono<Long> countByFilter(String username, String nickname);
-
-    @Query("""
-            SELECT * FROM portal_user WHERE is_deleted = 0
-            AND (:username = '' OR username LIKE CONCAT('%', :username, '%'))
-            AND (:nickname = '' OR nickname LIKE CONCAT('%', :nickname, '%'))
-            ORDER BY id DESC LIMIT :limit OFFSET :offset
-            """)
-    Flux<PortalUserEntity> pageByFilter(String username, String nickname, int limit, long offset);
+    default Mono<Boolean> existsByUsername(String username) {
+        return selectCount(LambdaQuery.of(PortalUserEntity.class)
+                .eq(PortalUserEntity::getUsername, username))
+                .map(count -> count > 0);
+    }
 
     @Modifying
     @Query("""
@@ -57,23 +53,4 @@ public interface PortalUserRepository extends ReactiveCrudRepository<PortalUserE
             """)
     Mono<Long> updatePassword(String portalUserId, String salt, String password);
 
-    /**
-     * 发现用户：仅正常状态、未删除、排除自己，支持用户名/昵称关键字
-     */
-    @Query("""
-            SELECT COUNT(*) FROM portal_user WHERE is_deleted = 0 AND is_disable = '0'
-            AND portal_user_id <> :excludeUserId
-            AND (:keyword = '' OR username LIKE CONCAT('%', :keyword, '%')
-                 OR nickname LIKE CONCAT('%', :keyword, '%'))
-            """)
-    Mono<Long> countDiscover(String excludeUserId, String keyword);
-
-    @Query("""
-            SELECT * FROM portal_user WHERE is_deleted = 0 AND is_disable = '0'
-            AND portal_user_id <> :excludeUserId
-            AND (:keyword = '' OR username LIKE CONCAT('%', :keyword, '%')
-                 OR nickname LIKE CONCAT('%', :keyword, '%'))
-            ORDER BY id DESC LIMIT :limit OFFSET :offset
-            """)
-    Flux<PortalUserEntity> pageDiscover(String excludeUserId, String keyword, int limit, long offset);
 }

@@ -60,7 +60,7 @@ public class DicServiceImpl implements IDicService {
         }
         String dicKey = saveDicReq.getDicKey();
         String currentUserId = saveDicReq.getLoginUser().getUserId();
-        return timerDicRepository.existsByDicKeyAndIsDeleted(dicKey, NOT_DELETED)
+        return timerDicRepository.existsByDicKey(dicKey)
                 .flatMap(exists -> {
                     if (Boolean.TRUE.equals(exists)) {
                         return Mono.just(ResultVO.<Void>fail("字典已存在"));
@@ -96,7 +96,7 @@ public class DicServiceImpl implements IDicService {
         long id = updateDicReq.getId();
         String dicKey = updateDicReq.getDicKey();
         String currentUserId = updateDicReq.getLoginUser().getUserId();
-        return timerDicRepository.findByDicKeyAndIsDeleted(dicKey, NOT_DELETED)
+        return timerDicRepository.findByDicKey(dicKey)
                 .flatMap(existing -> {
                     if (!existing.getId().equals(id)) {
                         return Mono.just(ResultVO.<Void>fail("字典已存在"));
@@ -142,7 +142,7 @@ public class DicServiceImpl implements IDicService {
      */
     private Mono<List<DicTreeVO>> loadDicFlatList() {
         long startTime = System.currentTimeMillis();
-        return timerDicRepository.findAllByIsDeletedOrderBySortAsc(NOT_DELETED)
+        return timerDicRepository.findAllActiveOrderBySort()
                 .map(this::toDicTreeVO)
                 .collectList()
                 .doOnNext(list -> log.info("查询字典树耗时: {} ms",
@@ -165,9 +165,9 @@ public class DicServiceImpl implements IDicService {
         if (StringUtils.isBlank(dicKey)) {
             return Mono.just(ResultVO.fail(DIC_KEY_EMPTY));
         }
-        return timerDicRepository.findByDicKeyAndIsDeleted(dicKey, NOT_DELETED)
+        return timerDicRepository.findByDicKey(dicKey)
                 .flatMap(parent -> timerDicRepository
-                        .findByParentIdAndIsDeletedOrderBySortAsc(parent.getId(), NOT_DELETED)
+                        .findByParentIdOrderBySort(parent.getId())
                         .map(this::toProtoDic)
                         .collectList()
                         .map(dicList -> ResultVO.ok(DicDataRes.newBuilder()
@@ -190,7 +190,7 @@ public class DicServiceImpl implements IDicService {
         if (StringUtils.isBlank(dicKey)) {
             return Mono.just(ResultVO.fail(DIC_KEY_EMPTY));
         }
-        return timerDicRepository.findByDicKeyAndIsDeleted(dicKey, NOT_DELETED)
+        return timerDicRepository.findByDicKey(dicKey)
                 .map(dic -> ResultVO.ok(ProtoBeanMapper.copy(dic, DicDataDetailRes.newBuilder(),
                         ProtoCopyOptions.DATE_TIME).build()))
                 .switchIfEmpty(Mono.just(ResultVO.<DicDataDetailRes>fail("字典不存在")))
@@ -206,7 +206,7 @@ public class DicServiceImpl implements IDicService {
         if (StringUtils.isBlank(dicKey)) {
             return Mono.just(ResultVO.fail(DIC_KEY_EMPTY));
         }
-        return timerDicRepository.findByDicKeyAndIsDeleted(dicKey, NOT_DELETED)
+        return timerDicRepository.findByDicKey(dicKey)
                 .flatMap(dic -> timerDicRepository.softDeleteById(dic.getId()))
                 .doOnNext(rows -> dicTreeCache.synchronous().invalidateAll())
                 .thenReturn(ResultVO.<Void>ok())

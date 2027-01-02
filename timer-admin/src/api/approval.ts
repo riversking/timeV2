@@ -1,4 +1,5 @@
 import http from "@/services/http";
+import { useUserStore } from "@/store/user";
 
 const API_PREFIX = "/api/approval-server";
 
@@ -228,16 +229,8 @@ export async function trackByInstance(data: { instanceId: number }) {
 
 // ==================== 通用工具 ====================
 
-/** 从本地缓存的当前用户信息中取 userId / username（Header 下拉登录时写入） */
+/** 从 Pinia 当前用户信息中取 userId / username（由路由守卫/登录接口写入） */
 export function getCurrentUserInfo(): { userId: string; username: string } {
-  try {
-    const raw = localStorage.getItem("user");
-    if (raw) {
-      const u = JSON.parse(raw);
-      return { userId: u.userId || "", username: u.username || "" };
-    }
-  } catch {
-    // ignore
-  }
-  return { userId: "", username: "" };
+  const info = useUserStore().userInfo;
+  return { userId: info?.userId || "", username: info?.username || "" };
 }

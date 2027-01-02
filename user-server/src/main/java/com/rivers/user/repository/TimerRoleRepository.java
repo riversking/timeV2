@@ -1,35 +1,26 @@
 package com.rivers.user.repository;
 
 import com.rivers.user.entity.TimerRole;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
  * 角色表 Repository（R2DBC）
  */
-public interface TimerRoleRepository extends ReactiveCrudRepository<TimerRole, Long> {
+public interface TimerRoleRepository extends R2dbcPlusRepository<TimerRole> {
 
-    Mono<TimerRole> findByRoleCodeAndIsDeleted(String roleCode, Integer isDeleted);
+    default Mono<TimerRole> findByRoleCode(String roleCode) {
+        return selectFirst(LambdaQuery.of(TimerRole.class).eq(TimerRole::getRoleCode, roleCode));
+    }
 
-    Mono<Boolean> existsByRoleCodeAndIsDeleted(String roleCode, Integer isDeleted);
-
-    @Query("""
-            SELECT COUNT(*) FROM timer_role WHERE is_deleted = 0
-            AND (:roleCode = '' OR role_code LIKE CONCAT('%', :roleCode, '%'))
-            AND (:roleName = '' OR role_name LIKE CONCAT('%', :roleName, '%'))
-            """)
-    Mono<Long> countByFilter(String roleCode, String roleName);
-
-    @Query("""
-            SELECT * FROM timer_role WHERE is_deleted = 0
-            AND (:roleCode = '' OR role_code LIKE CONCAT('%', :roleCode, '%'))
-            AND (:roleName = '' OR role_name LIKE CONCAT('%', :roleName, '%'))
-            ORDER BY id DESC LIMIT :limit OFFSET :offset
-            """)
-    Flux<TimerRole> pageByFilter(String roleCode, String roleName, int limit, long offset);
+    default Mono<Boolean> existsByRoleCode(String roleCode) {
+        return selectCount(LambdaQuery.of(TimerRole.class).eq(TimerRole::getRoleCode, roleCode))
+                .map(count -> count > 0);
+    }
 
     @Modifying
     @Query("""

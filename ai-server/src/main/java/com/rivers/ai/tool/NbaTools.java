@@ -2,6 +2,7 @@ package com.rivers.ai.tool;
 
 import com.rivers.ai.client.MomentServerClient;
 import com.rivers.ai.client.NbaServerClient;
+import com.rivers.ai.support.NbaToolCharts;
 import com.rivers.core.proto.ProtobufModule;
 import com.rivers.core.util.JsonUtils;
 import com.rivers.core.vo.ResultVO;
@@ -56,15 +57,6 @@ public class NbaTools {
 
     private static final java.time.ZoneId SHANGHAI = java.time.ZoneId.of("Asia/Shanghai");
 
-    private static final Map<String, String> STAT_LABELS = Map.of(
-            POINTS, "场均得分",
-            REBOUNDS, "场均篮板",
-            ASSISTS, "场均助攻",
-            STEALS, "场均抢断",
-            BLOCKS, "场均盖帽",
-            "threePointers", "三分命中",
-            "fieldGoalPercentage", "命中率");
-
     /** 把 proto 响应序列化成 JSON 文本供工具结果与解析使用（与 nba-server 返回格式一致） */
     private static final ObjectMapper PROTO_MAPPER = JsonMapper.builder()
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
@@ -101,7 +93,7 @@ public class NbaTools {
             ToolContext toolContext) {
         JsonNode root = callTree("getTeamStandings", client.getTeamStandings(
                 GetTeamStandingsReq.newBuilder().setSeason(season).build()));
-        attachStandingsChart(toolContext, root);
+        NbaToolCharts.attachStandingsChart(toolContext, root);
         return limit(root.toString());
     }
 
@@ -113,7 +105,7 @@ public class NbaTools {
             ToolContext toolContext) {
         JsonNode root = callTree("getPlayerStatLeaders", client.getPlayerStatLeaders(
                 GetPlayerStatLeadersReq.newBuilder().setSeason(season).setStatType(statType).setLimit(limit).build()));
-        attachLeadersChart(toolContext, root);
+        NbaToolCharts.attachLeadersChart(toolContext, root);
         return limit(root.toString());
     }
 
@@ -141,7 +133,7 @@ public class NbaTools {
             ToolContext toolContext) {
         JsonNode root = callTree("getPlayerSeasonStats", client.getPlayerSeasonStats(
                 GetPlayerSeasonStatsReq.newBuilder().setPlayerId(playerId).build()));
-        attachPlayerSeasonChart(toolContext, root);
+        NbaToolCharts.attachPlayerSeasonChart(toolContext, root);
         return limit(root.toString());
     }
 
@@ -185,7 +177,7 @@ public class NbaTools {
         if (seasonA == null || seasonB == null) {
             return "{\"error\":\"部分球员的赛季数据暂未查询到\"}";
         }
-        attachCompareChart(toolContext, seasonA, seasonB);
+        NbaToolCharts.attachCompareChart(toolContext, seasonA, seasonB);
         return limit("{\"playerA\":" + seasonA.toString() + ",\"playerB\":" + seasonB.toString() + "}");
     }
 
@@ -207,7 +199,7 @@ public class NbaTools {
         if (lines == null || !lines.isArray() || lines.isEmpty()) {
             return "{\"error\":\"暂未查询到该球队的赛季数据\"}";
         }
-        attachTeamChart(toolContext, teamNode, data);
+        NbaToolCharts.attachTeamChart(toolContext, teamNode, data);
         ObjectNode out = JsonUtils.newObject();
         out.put(TEAM, JsonUtils.text(data, TEAM, JsonUtils.text(teamNode, KEY, "")));
         out.put(TEAM_NAME, JsonUtils.text(teamNode, NAME, ""));
@@ -440,37 +432,6 @@ public class NbaTools {
         return ambiguous;
     }
 
-    /** 对比图表：数据来自工具查询结果，流式结束后由后端以 chart 事件下发 */
-    private void attachCompareChart(ToolContext toolContext, JsonNode seasonA, JsonNode seasonB) {
-        if (toolContext == null || toolContext.getContext() == null || toolContext.getContext().isEmpty()) {
-            return;
-        }
-        String nameA = JsonUtils.text(seasonA, NAME, "球员A");
-        String nameB = JsonUtils.text(seasonB, NAME, "球员B");
-        ObjectNode chart = JsonUtils.newObject();
-        chart.put(TYPE, CHART_TYPE_BAR);
-        chart.put(TITLE, nameA + " vs " + nameB);
-        ArrayNode categories = chart.putArray(CATEGORIES);
-        List.of("得分", "篮板", "助攻", "抢断", "盖帽", "三分").forEach(categories::add);
-        ArrayNode series = chart.putArray(SERIES);
-        series.add(chartSeries(nameA, seasonA));
-        series.add(chartSeries(nameB, seasonB));
-        attachChart(toolContext, chart);
-    }
-
-    private ObjectNode chartSeries(String name, JsonNode season) {
-        ObjectNode series = JsonUtils.newObject();
-        series.put(NAME, name);
-        ArrayNode data = series.putArray(DATA);
-        data.add(one(season.path(POINTS).asDouble()));
-        data.add(one(season.path(REBOUNDS).asDouble()));
-        data.add(one(season.path(ASSISTS).asDouble()));
-        data.add(one(season.path(STEALS).asDouble()));
-        data.add(one(season.path(BLOCKS).asDouble()));
-        data.add(one(season.path("threePointersMade").asDouble()));
-        return series;
-    }
-
     private ObjectNode compactGame(JsonNode game) {
         ObjectNode item = JsonUtils.newObject();
         item.put("gameId", game.path("gameId").asLong());
@@ -484,152 +445,6 @@ public class NbaTools {
         item.put("isClosed", game.path("isClosed").asBoolean(false));
         item.put("isLive", game.path("isLive").asBoolean(false));
         return item;
-    }
-
-    private void attachChart(ToolContext context, ObjectNode chart) {
-        if (context == null || context.getContext() == null) {
-            return;
-        }
-        Object sink = context.getContext().get("chartSink");
-        if (sink instanceof List<?> raw) {
-            @SuppressWarnings("unchecked")
-            List<String> charts = (List<String>) raw;
-            charts.add(chart.toString());
-        }
-    }
-
-    private ObjectNode chartSeriesNode(String name, List<Double> values) {
-        ObjectNode series = JsonUtils.newObject();
-        series.put(NAME, name);
-        ArrayNode data = series.putArray(DATA);
-        values.forEach(data::add);
-        return series;
-    }
-
-    /** 球队赛季数据：前 6 项有联盟均值的指标，对比联盟平均 */
-    private void attachTeamChart(ToolContext context, JsonNode teamNode, JsonNode data) {
-        JsonNode lines = data.path("lines");
-        if (!lines.isArray()) {
-            return;
-        }
-        List<JsonNode> picks = new ArrayList<>();
-        for (JsonNode line : lines) {
-            if (picks.size() >= 6) {
-                break;
-            }
-            if (line.path(LEAGUE_AVG).asDouble() > 0) {
-                picks.add(line);
-            }
-        }
-        if (picks.size() < 2) {
-            return;
-        }
-        ObjectNode chart = JsonUtils.newObject();
-        chart.put(TYPE, CHART_TYPE_BAR);
-        chart.put(TITLE, JsonUtils.text(teamNode, NAME, "球队") + " 赛季数据 vs 联盟平均");
-        ArrayNode categories = chart.putArray(CATEGORIES);
-        List<Double> teamValues = new ArrayList<>();
-        List<Double> avgValues = new ArrayList<>();
-        for (JsonNode line : picks) {
-            categories.add(JsonUtils.text(line, LABEL, ""));
-            teamValues.add(one(line.path(VALUE).asDouble()));
-            avgValues.add(one(line.path(LEAGUE_AVG).asDouble()));
-        }
-        ArrayNode series = chart.putArray(SERIES);
-        series.add(chartSeriesNode(JsonUtils.text(teamNode, KEY, "球队"), teamValues));
-        series.add(chartSeriesNode("联盟平均", avgValues));
-        attachChart(context, chart);
-    }
-
-    /** 球员赛季数据：最近赛季的联盟对比指标（本球员 vs 联盟平均） */
-    private void attachPlayerSeasonChart(ToolContext context, JsonNode root) {
-        JsonNode seasons = root.path(DATA).path("seasons");
-        if (!seasons.isArray() || seasons.isEmpty()) {
-            return;
-        }
-        JsonNode compare = seasons.get(0).path("leagueCompare");
-        if (!compare.isArray() || compare.isEmpty()) {
-            return;
-        }
-        ObjectNode chart = JsonUtils.newObject();
-        chart.put(TYPE, CHART_TYPE_BAR);
-        chart.put(TITLE, "本赛季场均数据 vs 联盟平均");
-        ArrayNode categories = chart.putArray(CATEGORIES);
-        List<Double> playerValues = new ArrayList<>();
-        List<Double> avgValues = new ArrayList<>();
-        int count = 0;
-        for (JsonNode item : compare) {
-            if (count++ >= 6) {
-                break;
-            }
-            categories.add(JsonUtils.text(item, LABEL, ""));
-            playerValues.add(one(item.path("playerValue").asDouble()));
-            avgValues.add(one(item.path(LEAGUE_AVG).asDouble()));
-        }
-        ArrayNode series = chart.putArray(SERIES);
-        series.add(chartSeriesNode("本球员", playerValues));
-        series.add(chartSeriesNode("联盟平均", avgValues));
-        attachChart(context, chart);
-    }
-
-    /** 球员数据榜：前 N 名柱状图（姓氏做标签避免拥挤） */
-    private void attachLeadersChart(ToolContext context, JsonNode root) {
-        JsonNode data = root.path(DATA);
-        JsonNode leaders = data.path(LEADERS);
-        if (!leaders.isArray() || leaders.isEmpty()) {
-            return;
-        }
-        String statType = JsonUtils.text(data, "statType", "");
-        String label = STAT_LABELS.getOrDefault(statType, "数据");
-        ObjectNode chart = JsonUtils.newObject();
-        chart.put(TYPE, CHART_TYPE_BAR);
-        chart.put(TITLE, data.path(SEASON).asInt() + " 赛季" + label + "榜");
-        ArrayNode categories = chart.putArray(CATEGORIES);
-        List<Double> values = new ArrayList<>();
-        int count = 0;
-        for (JsonNode player : leaders) {
-            if (count++ >= 8) {
-                break;
-            }
-            categories.add(shortName(JsonUtils.text(player, NAME, "")));
-            values.add(one(player.path(VALUE).asDouble()));
-        }
-        ArrayNode series = chart.putArray(SERIES);
-        series.add(chartSeriesNode(label, values));
-        attachChart(context, chart);
-    }
-
-    /** 球队排名：按胜率取前 10 的胜场柱状图 */
-    private void attachStandingsChart(ToolContext context, JsonNode root) {
-        JsonNode standings = root.path(DATA).path("standings");
-        if (!standings.isArray() || standings.isEmpty()) {
-            return;
-        }
-        List<JsonNode> teams = new ArrayList<>();
-        standings.forEach(teams::add);
-        teams.sort(Comparator.comparingDouble((JsonNode team) -> team.path("winPct").asDouble()).reversed());
-        ObjectNode chart = JsonUtils.newObject();
-        chart.put(TYPE, CHART_TYPE_BAR);
-        chart.put(TITLE, "球队胜场 Top10");
-        ArrayNode categories = chart.putArray(CATEGORIES);
-        List<Double> values = new ArrayList<>();
-        int count = 0;
-        for (JsonNode team : teams) {
-            if (count++ >= 10) {
-                break;
-            }
-            categories.add(JsonUtils.text(team, KEY, ""));
-            values.add((double) team.path("wins").asInt());
-        }
-        ArrayNode series = chart.putArray(SERIES);
-        series.add(chartSeriesNode("胜场", values));
-        attachChart(context, chart);
-    }
-
-    private String shortName(String name) {
-        String trimmed = name == null ? "" : name.trim();
-        int index = trimmed.lastIndexOf(' ');
-        return index > 0 ? trimmed.substring(index + 1) : trimmed;
     }
 
     private ObjectNode teamBase(JsonNode teamNode) {

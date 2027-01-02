@@ -13,11 +13,12 @@ import com.rivers.user.entity.TimerUserRole;
 import com.rivers.user.repository.PortalUserRepository;
 import com.rivers.user.repository.TimerMenuRepository;
 import com.rivers.user.repository.TimerRoleMenuRepository;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import com.rivers.user.repository.TimerUserRepository;
 import com.rivers.user.repository.TimerUserRoleRepository;
 import com.rivers.user.service.IUserService;
-import com.rivers.user.util.PasswordGenerator;
-import com.rivers.user.util.PasswordHasher;
+import com.rivers.user.utils.PasswordGenerator;
+import com.rivers.user.utils.PasswordHasher;
 import com.rivers.user.vo.MenuTreeVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,6 +26,7 @@ import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.stereotype.Service;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
@@ -68,12 +70,12 @@ public class UserServiceImpl implements IUserService {
         }
         String userId = saveUserReq.getUserId();
         String currentUserId = saveUserReq.getLoginUser().getUserId();
-        return timerUserRepository.existsByUserIdAndIsDeleted(userId, NOT_DELETED)
+        return timerUserRepository.existsByUserId(userId)
                 .flatMap(exists -> {
                     if (Boolean.TRUE.equals(exists)) {
                         return Mono.just(ResultVO.<Void>fail("用户ID已存在"));
                     }
-                    return portalUserRepository.existsByUsernameAndIsDeleted(userId, NOT_DELETED)
+                    return portalUserRepository.existsByUsername(userId)
                             .flatMap(portalExists -> Boolean.TRUE.equals(portalExists)
                                     ? Mono.just(ResultVO.<Void>fail("该登录名已被门户用户使用，后台账号不可与其同名"))
                                     : createAdminUser(saveUserReq, userId, currentUserId));
@@ -122,7 +124,7 @@ public class UserServiceImpl implements IUserService {
         long id = updateUserReq.getId();
         String userId = updateUserReq.getUserId();
         String currentUserId = updateUserReq.getLoginUser().getUserId();
-        return timerUserRepository.findByUserIdAndIsDeleted(userId, NOT_DELETED)
+        return timerUserRepository.findByUserId(userId)
                 .flatMap(existing -> {
                     if (!existing.getId().equals(id)) {
                         return Mono.just(ResultVO.<Void>fail("用户ID已存在"));
@@ -148,19 +150,18 @@ public class UserServiceImpl implements IUserService {
         int pageSize = Math.clamp(userPageReq.getPageSize(), 1, 100);
         String userId = StringUtils.defaultString(userPageReq.getUserId());
         String username = StringUtils.defaultString(userPageReq.getUsername());
-        long offset = (long) (currentPage - 1) * pageSize;
-        return timerUserRepository.countByFilter(userId, username)
-                .flatMap(total -> {
-                    if (total == 0) {
-                        return Mono.just(ResultVO.ok(UserPageRes.newBuilder().build()));
+        LambdaQuery<TimerUser> query = LambdaQuery.of(TimerUser.class)
+                .likeIfPresent(TimerUser::getUserId, userId)
+                .likeIfPresent(TimerUser::getUsername, username)
+                .orderByDesc(TimerUser::getId);
+        return timerUserRepository.selectPage(query, currentPage, pageSize)
+                .map(result -> {
+                    if (result.total() == 0) {
+                        return ResultVO.ok(UserPageRes.newBuilder().build());
                     }
-                    return timerUserRepository.pageByFilter(userId, username, pageSize, offset)
-                            .map(this::toProtoUser)
-                            .collectList()
-                            .map(users -> ResultVO.ok(UserPageRes.newBuilder()
-                                    .setTotal(total)
-                                    .addAllUsers(users)
-                                    .build()));
+                    UserPageRes.Builder builder = UserPageRes.newBuilder().setTotal(result.total());
+                    result.records().stream().map(this::toProtoUser).forEach(builder::addUsers);
+                    return ResultVO.ok(builder.build());
                 })
                 .onErrorResume(Exception.class, e -> {
                     log.error("查询用户分页失败", e);
@@ -173,7 +174,7 @@ public class UserServiceImpl implements IUserService {
         if (StringUtils.isBlank(userReq.getUserId())) {
             return Mono.just(ResultVO.fail(USER_EMPTY));
         }
-        return timerUserRepository.findByUserIdAndIsDeleted(userReq.getUserId(), NOT_DELETED)
+        return timerUserRepository.findByUserId(userReq.getUserId())
                 .map(user -> ResultVO.ok(
                         ProtoBeanMapper.copy(user, UserDetailRes.newBuilder()).build()))
                 .switchIfEmpty(Mono.just(ResultVO.<UserDetailRes>fail(USER_NOT_FOUND_MSG)))
@@ -206,14 +207,14 @@ public class UserServiceImpl implements IUserService {
             return Mono.just(ResultVO.fail("当前用户未登录"));
         }
         String userId = loginUser.getUserId();
-        return timerUserRoleRepository.findByUserIdAndIsDeleted(userId, NOT_DELETED)
+        return timerUserRoleRepository.findByUserId(userId)
                 .map(TimerUserRole::getRoleCode)
                 .collectList()
                 .flatMap(roleCodes -> {
                     if (CollectionUtils.isEmpty(roleCodes)) {
                         return Mono.just(ResultVO.<List<MenuTreeVO>>fail("获取菜单失败"));
                     }
-                    return timerRoleMenuRepository.findByRoleCodeInAndIsDeleted(roleCodes, NOT_DELETED)
+                    return timerRoleMenuRepository.findByRoleCodeIn(roleCodes)
                             .map(TimerRoleMenu::getMenuCode)
                             .distinct()
                             .collectList()
@@ -221,7 +222,7 @@ public class UserServiceImpl implements IUserService {
                                 if (CollectionUtils.isEmpty(menuCodes)) {
                                     return Mono.just(ResultVO.<List<MenuTreeVO>>fail("获取菜单失败"));
                                 }
-                                return timerMenuRepository.findByMenuCodeInAndIsDeleted(menuCodes, NOT_DELETED)
+                                return timerMenuRepository.findByMenuCodeIn(menuCodes)
                                         .map(this::toMenuTreeVO)
                                         .collectList()
                                         .flatMap(menus -> {
@@ -243,7 +244,7 @@ public class UserServiceImpl implements IUserService {
     @Override
     public Mono<ResultVO<UserDetailRes>> getCurrentUser(CommonReq commonReq) {
         String userId = commonReq.getLoginUser().getUserId();
-        return timerUserRepository.findByUserIdAndIsDeleted(userId, NOT_DELETED)
+        return timerUserRepository.findByUserId(userId)
                 .map(user -> ResultVO.ok(
                         ProtoBeanMapper.copy(user, UserDetailRes.newBuilder()).build()))
                 .defaultIfEmpty(ResultVO.ok(UserDetailRes.newBuilder().build()))
@@ -316,7 +317,7 @@ public class UserServiceImpl implements IUserService {
         if (StringUtils.isEmpty(oldPassword)) {
             return Mono.just(ResultVO.fail("旧密码不能为空"));
         }
-        return timerUserRepository.findByUserIdAndIsDeleted(userId, NOT_DELETED)
+        return timerUserRepository.findByUserId(userId)
                 .flatMap(user -> Mono.fromCallable(() ->
                                 PasswordHasher.verifySelfContained(oldPassword, user.getPassword()))
                         .subscribeOn(Schedulers.boundedElastic())
@@ -345,17 +346,20 @@ public class UserServiceImpl implements IUserService {
         int pageSize = Math.clamp(userPageReq.getPageSize(), 1, 100);
         String userId = StringUtils.defaultString(userPageReq.getUserId());
         String username = StringUtils.defaultString(userPageReq.getUsername());
-        long offset = (long) (currentPage - 1) * pageSize;
-        return timerUserRepository.countByFilter(userId, username)
-                .flatMap(total -> {
-                    if (total == 0) {
+        LambdaQuery<TimerUser> query = LambdaQuery.of(TimerUser.class)
+                .likeIfPresent(TimerUser::getUserId, userId)
+                .likeIfPresent(TimerUser::getUsername, username)
+                .orderByDesc(TimerUser::getId);
+        return timerUserRepository.selectPage(query, currentPage, pageSize)
+                .flatMap(result -> {
+                    if (result.total() == 0) {
                         return Mono.just(ResultVO.ok(UserPageRes.newBuilder().build()));
                     }
-                    return timerUserRepository.pageByFilter(userId, username, pageSize, offset)
+                    return Flux.fromIterable(result.records())
                             .concatMap(this::toProtoUserWithOnline)
                             .collectList()
                             .map(users -> ResultVO.ok(UserPageRes.newBuilder()
-                                    .setTotal(total)
+                                    .setTotal(result.total())
                                     .addAllUsers(users)
                                     .build()));
                 })

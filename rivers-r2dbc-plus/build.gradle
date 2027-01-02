@@ -20,11 +20,10 @@ repositories {
 }
 
 dependencies {
-    api platform('org.springframework.boot:spring-boot-dependencies:4.1.1')
-    api 'org.springframework.boot:spring-boot-starter-data-r2dbc'
-
-    testImplementation 'org.springframework.boot:spring-boot-starter-test'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    api platform(libs.spring.boot.dependencies)
+    api libs.spring.boot.starter.data.r2dbc
+    testImplementation libs.spring.boot.starter.test
+    testRuntimeOnly libs.junit.platform.launcher
 }
 
 [compileJava, compileTestJava]*.options*.encoding = 'UTF-8'

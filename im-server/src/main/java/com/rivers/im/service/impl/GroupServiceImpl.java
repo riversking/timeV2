@@ -9,8 +9,9 @@ import com.rivers.im.entity.TimerGroupMember;
 import com.rivers.im.mapper.TimerGroupMapper;
 import com.rivers.im.mapper.TimerGroupMemberMapper;
 import com.rivers.im.service.IGroupService;
-import com.rivers.im.support.UserProfile;
+import com.rivers.im.record.UserProfile;
 import com.rivers.im.support.UserProfileDirectory;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import com.rivers.proto.*;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
@@ -76,11 +77,11 @@ public class GroupServiceImpl implements IGroupService {
         if (requesterId == null || requesterId.isBlank()) {
             return Mono.just(ResultVO.fail("缺少登录身份"));
         }
+        int currentPage = PageUtils.page(groupMembersReq.getCurrentPage());
         int pageSize = PageUtils.size(groupMembersReq.getPageSize());
-        long offset = PageUtils.offset(groupMembersReq.getCurrentPage(), pageSize);
         // 仅群成员可查看成员列表，防止枚举任意群成员
         return timerGroupMemberMapper.selectByGroupIdAndUserId(groupId, requesterId)
-                .flatMap(member -> loadGroupMembers(groupId, pageSize, offset))
+                .flatMap(member -> loadGroupMembers(groupId, currentPage, pageSize))
                 .switchIfEmpty(Mono.defer(() -> Mono.just(ResultVO.fail("无权查看该群成员"))))
                 .onErrorResume(e -> {
                     log.error("❌ [Group] 获取群成员失败: groupId={}, requester={}", groupId, requesterId, e);
@@ -88,15 +89,15 @@ public class GroupServiceImpl implements IGroupService {
                 });
     }
 
-    private Mono<ResultVO<GroupMembersRes>> loadGroupMembers(long groupId, int pageSize,
-                                                             long offset) {
-        return Mono.zip(
-                        timerGroupMemberMapper.selectByGroupIdPage(groupId, pageSize, offset)
-                                .collectList(),
-                        timerGroupMemberMapper.countByGroupId(groupId))
-                .flatMap(tuple -> {
-                    List<TimerGroupMember> members = tuple.getT1();
-                    long total = tuple.getT2();
+    private Mono<ResultVO<GroupMembersRes>> loadGroupMembers(long groupId, int currentPage,
+                                                             int pageSize) {
+        return timerGroupMemberMapper.selectPage(LambdaQuery.of(TimerGroupMember.class)
+                        .eq(TimerGroupMember::getGroupId, groupId)
+                        .orderByDesc(TimerGroupMember::getRole)
+                        .orderByAsc(TimerGroupMember::getJoinedAt), currentPage, pageSize)
+                .flatMap(page -> {
+                    List<TimerGroupMember> members = page.records();
+                    long total = page.total();
                     if (CollectionUtils.isEmpty(members)) {
                         return Mono.just(ResultVO.ok(GroupMembersRes.newBuilder()
                                 .setTotal(total)

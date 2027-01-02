@@ -1,5 +1,7 @@
 package com.rivers.ruleengine.engine;
 
+import com.rivers.ruleengine.exception.RuleRouteException;
+
 import com.rivers.ruleengine.model.GatewayRule;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;

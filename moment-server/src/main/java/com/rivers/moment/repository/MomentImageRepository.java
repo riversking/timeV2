@@ -3,11 +3,8 @@ package com.rivers.moment.repository;
 import com.rivers.moment.entity.MomentImage;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
-import reactor.core.publisher.Flux;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Mono;
-
-import java.util.Collection;
 
 /**
  * <p>
@@ -17,12 +14,7 @@ import java.util.Collection;
  * @author rivers
  * @since 2026-10-17
  */
-public interface MomentImageRepository extends ReactiveCrudRepository<MomentImage, Long> {
-
-    /**
-     * 批量查询动态图片，按动态分组顺序与图片展示顺序返回
-     */
-    Flux<MomentImage> findByMomentIdInOrderBySortAscIdAsc(Collection<Long> momentIds);
+public interface MomentImageRepository extends R2dbcPlusRepository<MomentImage> {
 
     /**
      * 随动态软删除：返回受影响行数

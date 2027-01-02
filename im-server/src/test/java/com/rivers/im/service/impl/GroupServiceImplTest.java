@@ -3,10 +3,13 @@ package com.rivers.im.service.impl;
 import com.rivers.im.entity.TimerGroupMember;
 import com.rivers.im.entity.TimerUser;
 import com.rivers.im.mapper.TimerGroupMapper;
+import com.rivers.im.mapper.PortalUserMapper;
 import com.rivers.im.mapper.TimerGroupMemberMapper;
 import com.rivers.im.mapper.TimerUserMapper;
+import com.rivers.im.support.UserProfileDirectory;
 import com.rivers.proto.GroupMembersReq;
 import com.rivers.proto.GroupMembersRes;
+import com.rivers.r2dbc.plus.support.PageResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
@@ -17,7 +20,9 @@ import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -28,24 +33,29 @@ class GroupServiceImplTest {
 
     private TimerUserMapper userMapper;
 
+    private PortalUserMapper portalUserMapper;
+
     private GroupServiceImpl service;
 
     @BeforeEach
     void setUp() {
         memberMapper = mock(TimerGroupMemberMapper.class);
         userMapper = mock(TimerUserMapper.class);
-        service = new GroupServiceImpl(mock(TimerGroupMapper.class), memberMapper, userMapper);
+        portalUserMapper = mock(PortalUserMapper.class);
+        service = new GroupServiceImpl(mock(TimerGroupMapper.class), memberMapper,
+                new UserProfileDirectory(userMapper, portalUserMapper));
     }
 
     @Test
     void returnsPagedMembersWithTotalAndClampedSize() {
         when(memberMapper.selectByGroupIdAndUserId(9L, "u1"))
                 .thenReturn(Mono.just(member("u1", 3)));
-        when(memberMapper.selectByGroupIdPage(9L, 100, 100L))
-                .thenReturn(Flux.just(member("u2", 1), member("u3", 2)));
-        when(memberMapper.countByGroupId(9L)).thenReturn(Mono.just(42L));
+        when(memberMapper.selectPage(any(), eq(2), eq(100)))
+                .thenReturn(Mono.just(new PageResult<>(
+                        java.util.List.of(member("u2", 1), member("u3", 2)), 42L, 2, 100)));
         when(userMapper.selectByUserIds(anyList()))
                 .thenReturn(Flux.just(user("u2", "Bob"), user("u3", "Cara")));
+        when(portalUserMapper.selectByPortalUserIds(anyList())).thenReturn(Flux.empty());
 
         StepVerifier.create(service.getGroupMembers(request(2, 500), "u1"))
                 .assertNext(result -> {
@@ -63,8 +73,8 @@ class GroupServiceImplTest {
     void emptyPageStillReturnsTotal() {
         when(memberMapper.selectByGroupIdAndUserId(9L, "u1"))
                 .thenReturn(Mono.just(member("u1", 3)));
-        when(memberMapper.selectByGroupIdPage(9L, 20, 0L)).thenReturn(Flux.empty());
-        when(memberMapper.countByGroupId(9L)).thenReturn(Mono.just(7L));
+        when(memberMapper.selectPage(any(), eq(1), eq(20)))
+                .thenReturn(Mono.just(new PageResult<>(java.util.List.of(), 7L, 1, 20)));
 
         StepVerifier.create(service.getGroupMembers(request(1, 0), "u1"))
                 .assertNext(result -> {

@@ -1,1 +1,9 @@
 rootProject.name = 'user-server'
+
+dependencyResolutionManagement {
+    versionCatalogs {
+        libs {
+            from(files('../gradle/libs.versions.toml'))
+        }
+    }
+}

@@ -6,8 +6,8 @@ import com.rivers.nba.entity.Game;
 import com.rivers.nba.entity.GameDetailEntity;
 import com.rivers.nba.repository.GameDetailRepository;
 import com.rivers.nba.repository.GameRepository;
-import com.rivers.nba.service.GameDetailCodec;
-import com.rivers.nba.service.ScorePushService;
+import com.rivers.nba.utils.GameDetailCodec;
+import com.rivers.nba.service.impl.ScorePushServiceImpl;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.apache.commons.lang3.StringUtils;
@@ -57,10 +57,10 @@ public class GameDetailSyncJob {
 
     private final EspnScoreboardClient espnScoreboardClient;
 
-    private final ScorePushService scorePushService;
+    private final ScorePushServiceImpl scorePushService;
 
     public GameDetailSyncJob(GameRepository gameRepository, GameDetailRepository gameDetailRepository,
-                             EspnScoreboardClient espnScoreboardClient, ScorePushService scorePushService) {
+                             EspnScoreboardClient espnScoreboardClient, ScorePushServiceImpl scorePushService) {
         this.gameRepository = gameRepository;
         this.gameDetailRepository = gameDetailRepository;
         this.espnScoreboardClient = espnScoreboardClient;

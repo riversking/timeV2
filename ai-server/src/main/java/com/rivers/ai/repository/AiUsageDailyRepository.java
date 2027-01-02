@@ -1,30 +1,35 @@
 package com.rivers.ai.repository;
 
-import com.rivers.ai.entity.AiUsageDailyEntity;
-import org.springframework.data.r2dbc.repository.Modifying;
-import org.springframework.data.repository.query.Param;
-import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.stereotype.Repository;
 import reactor.core.publisher.Mono;
 
 import java.time.LocalDate;
 
 /**
- * 使用实体占位类型，仅执行聚合写入。
+ * AI 每日用量聚合写入（联合主键，仅执行 upsert）。
  */
 @Repository
-public interface AiUsageDailyRepository extends ReactiveCrudRepository<AiUsageDailyEntity, String> {
+@RequiredArgsConstructor
+public class AiUsageDailyRepository {
 
-    @Modifying
-    @Query("""
+    private static final String UPSERT_SQL = """
             INSERT INTO ai_usage_daily(user_id, stat_date, requests, tokens_in, tokens_out)
             VALUES (:userId, :statDate, 1, :tokensIn, :tokensOut)
             ON DUPLICATE KEY UPDATE requests = requests + 1,
                 tokens_in = tokens_in + :tokensIn, tokens_out = tokens_out + :tokensOut
-            """)
-    Mono<Long> upsert(@Param("userId") String userId,
-                      @Param("statDate") LocalDate statDate,
-                      @Param("tokensIn") int tokensIn,
-                      @Param("tokensOut") int tokensOut);
+            """;
+
+    private final DatabaseClient databaseClient;
+
+    public Mono<Long> upsert(String userId, LocalDate statDate, int tokensIn, int tokensOut) {
+        return databaseClient.sql(UPSERT_SQL)
+                .bind("userId", userId)
+                .bind("statDate", statDate)
+                .bind("tokensIn", tokensIn)
+                .bind("tokensOut", tokensOut)
+                .fetch()
+                .rowsUpdated();
+    }
 }

@@ -36,11 +36,7 @@ public class TaskLogSaveService {
 
     @Async("taskLogExecutor")
     public void saveAsync(TaskExecuteLog entity) {
-        try {
-            taskExecuteLogMapper.insert(entity);
-        } catch (Exception e) {
-            log.error("Failed to save task execution log for task: {}", entity.getTaskName(), e);
-        }
+        taskExecuteLogMapper.insert(entity);
     }
 
     /**

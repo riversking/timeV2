@@ -1,57 +1,36 @@
 package com.rivers.approval.repository;
 
 import com.rivers.approval.entity.FlowInstance;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import org.springframework.stereotype.Repository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 @Repository
-public interface FlowInstanceRepository extends ReactiveCrudRepository<FlowInstance, Long> {
+public interface FlowInstanceRepository extends R2dbcPlusRepository<FlowInstance> {
 
     /**
      * 根据实例编号查询（未删除）
      */
-    @Query("SELECT * FROM flow_instance WHERE instance_no = :instanceNo AND is_deleted = 0")
-    Mono<FlowInstance> findByInstanceNo(String instanceNo);
+    default Mono<FlowInstance> findByInstanceNo(String instanceNo) {
+        return selectFirst(LambdaQuery.of(FlowInstance.class)
+                .eq(FlowInstance::getInstanceNo, instanceNo));
+    }
 
-    /**
-     * 查询某人发起的流程实例（分页，按发起时间倒序）
-     */
-    @Query("""
-            SELECT * FROM flow_instance
-            WHERE initiator = :initiator
-              AND is_deleted = 0
-            ORDER BY create_time DESC
-            LIMIT :size OFFSET :offset
-            """)
-    Flux<FlowInstance> findByInitiatorWithPage(String initiator, long offset, int size);
 
-    /**
-     * 按状态查询流程实例（分页）
-     */
-    @Query("""
-            SELECT * FROM flow_instance
-            WHERE status = :status
-              AND is_deleted = 0
-            ORDER BY create_time DESC
-            LIMIT :size OFFSET :offset
-            """)
-    Flux<FlowInstance> findByStatusWithPage(String status, long offset, int size);
 
     /**
      * 根据关联业务主键查询运行中的实例
      */
-    @Query("""
-            SELECT * FROM flow_instance
-            WHERE business_key = :businessKey
-              AND status = 'RUNNING'
-              AND is_deleted = 0
-            """)
-    Flux<FlowInstance> findRunningByBusinessKey(String businessKey);
+    default Flux<FlowInstance> findRunningByBusinessKey(String businessKey) {
+        return selectList(LambdaQuery.of(FlowInstance.class)
+                .eq(FlowInstance::getBusinessKey, businessKey)
+                .eq(FlowInstance::getStatus, "RUNNING"));
+    }
 
     /**
      * 更新实例状态（用于终止/完成操作）

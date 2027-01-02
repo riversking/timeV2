@@ -52,13 +52,8 @@ public class BatchFactory {
     @PostConstruct
     public void initDynamicJobs() {
         log.info("Initializing dynamic batch jobs...");
-        try {
-            loadDynamicJobs();
-            log.info("Successfully loaded {} dynamic batch jobs", dynamicJobs.size());
-        } catch (Exception e) {
-            log.error("Failed to initialize dynamic batch jobs", e);
-            throw new IllegalStateException("Batch job initialization failed", e);
-        }
+        loadDynamicJobs();
+        log.info("Successfully loaded {} dynamic batch jobs", dynamicJobs.size());
     }
 
     /**

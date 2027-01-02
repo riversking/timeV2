@@ -1,5 +1,7 @@
 package com.rivers.ai.service;
 
+import com.rivers.ai.support.RateLimiter;
+
 import com.rivers.ai.ChatReq;
 import com.rivers.ai.ConversationPageRes;
 import com.rivers.ai.ConversationReq;
@@ -13,11 +15,11 @@ import com.rivers.ai.entity.AiMessage;
 import com.rivers.ai.repository.AiConversationRepository;
 import com.rivers.ai.repository.AiMessageRepository;
 import com.rivers.ai.repository.AiUsageDailyRepository;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
+import com.rivers.r2dbc.plus.support.PageResult;
 import com.rivers.ai.tool.NbaTools;
 import com.rivers.core.util.JsonUtils;
 import com.rivers.core.vo.ResultVO;
-import jakarta.annotation.PostConstruct;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -50,7 +52,6 @@ import com.rivers.core.proto.ProtoCopyOptions;
 
 @Service
 @Slf4j
-@RequiredArgsConstructor
 public class AiChatService {
 
     private static final int HISTORY_LIMIT = 10;
@@ -75,15 +76,28 @@ public class AiChatService {
 
     private final SkillService skillService;
 
-    private List<ToolCallback> allToolCallbacks;
+    private final List<ToolCallback> allToolCallbacks;
 
-    private Set<String> toolNames;
+    private final Set<String> toolNames;
 
-    @Value("${spring.ai.openai.chat.options.model:qwen-flash}")
-    private String modelName;
+    private final String modelName;
 
-    @PostConstruct
-    void initToolCallbacks() {
+    public AiChatService(AiConversationRepository conversationRepository,
+                         AiMessageRepository messageRepository,
+                         AiUsageDailyRepository usageRepository,
+                         RateLimiter rateLimiter,
+                         ChatClient.Builder chatClientBuilder,
+                         NbaTools nbaTools,
+                         SkillService skillService,
+                         @Value("${spring.ai.openai.chat.options.model:qwen-flash}") String modelName) {
+        this.conversationRepository = conversationRepository;
+        this.messageRepository = messageRepository;
+        this.usageRepository = usageRepository;
+        this.rateLimiter = rateLimiter;
+        this.chatClientBuilder = chatClientBuilder;
+        this.nbaTools = nbaTools;
+        this.skillService = skillService;
+        this.modelName = modelName;
         this.allToolCallbacks = List.of(MethodToolCallbackProvider.builder()
                 .toolObjects(nbaTools)
                 .build()
@@ -116,15 +130,19 @@ public class AiChatService {
     public Mono<ResultVO<ConversationPageRes>> pageConversations(String userId, PageReq req) {
         int page = normalizePage(req == null ? 0 : req.getCurrentPage());
         int size = normalizeSize(req == null ? 0 : req.getPageSize());
-        long offset = (long) (page - 1) * size;
-        return conversationRepository.countOwned(userId)
-                .flatMap(total -> conversationRepository.pageOwned(userId, size, offset)
-                        .map(this::toVO)
-                        .collectList()
-                        .map(list -> ResultVO.ok(ConversationPageRes.newBuilder()
-                                .setTotal(total)
-                                .addAllList(list)
-                                .build())));
+        LambdaQuery<AiConversation> query = LambdaQuery.of(AiConversation.class)
+                .eq(AiConversation::getUserId, userId)
+                .orderByDesc(AiConversation::getUpdateTime)
+                .orderByDesc(AiConversation::getId);
+        return conversationRepository.selectPage(query, page, size)
+                .map(this::toConversationPage);
+    }
+
+    private ResultVO<ConversationPageRes> toConversationPage(PageResult<AiConversation> result) {
+        ConversationPageRes.Builder builder = ConversationPageRes.newBuilder()
+                .setTotal(result.total());
+        result.records().stream().map(this::toVO).forEach(builder::addList);
+        return ResultVO.ok(builder.build());
     }
 
     public Mono<ResultVO<MessagePageRes>> pageMessages(String userId, MessagesReq req) {
@@ -133,17 +151,14 @@ public class AiChatService {
         }
         int page = normalizePage(req.getCurrentPage());
         int size = normalizeSize(req.getPageSize());
-        long offset = (long) (page - 1) * size;
-        return conversationRepository.findOwned(req.getConversationId(), userId)
+        return conversationRepository.selectOne(ownedConversationQuery(req.getConversationId(), userId))
                 .switchIfEmpty(Mono.error(new ConversationNotFoundException()))
-                .flatMap(conversation -> messageRepository.count(conversation.getId())
-                        .flatMap(total -> messageRepository.page(conversation.getId(), size, offset)
-                                .map(this::toVO)
-                                .collectList()
-                                .map(list -> ResultVO.ok(MessagePageRes.newBuilder()
-                                        .setTotal(total)
-                                        .addAllList(list)
-                                        .build()))))
+                .flatMap(conversation -> messageRepository.selectPage(
+                                LambdaQuery.of(AiMessage.class)
+                                        .eq(AiMessage::getConversationId, conversation.getId())
+                                        .orderByAsc(AiMessage::getId),
+                                page, size))
+                .map(this::toMessagePage)
                 .onErrorResume(ConversationNotFoundException.class,
                         e -> Mono.just(ResultVO.fail("会话不存在")));
     }
@@ -158,9 +173,22 @@ public class AiChatService {
                         : ResultVO.<Void>fail("会话不存在"));
     }
 
+    private ResultVO<MessagePageRes> toMessagePage(PageResult<AiMessage> result) {
+        MessagePageRes.Builder builder = MessagePageRes.newBuilder()
+                .setTotal(result.total());
+        result.records().stream().map(this::toVO).forEach(builder::addList);
+        return ResultVO.ok(builder.build());
+    }
+
+    private LambdaQuery<AiConversation> ownedConversationQuery(long id, String userId) {
+        return LambdaQuery.of(AiConversation.class)
+                .eq(AiConversation::getId, id)
+                .eq(AiConversation::getUserId, userId);
+    }
+
     private Mono<AiConversation> resolveConversation(String userId, ChatReq req) {
         if (req.hasConversationId() && req.getConversationId() > 0) {
-            return conversationRepository.findOwned(req.getConversationId(), userId)
+            return conversationRepository.selectOne(ownedConversationQuery(req.getConversationId(), userId))
                     .switchIfEmpty(Mono.error(new ConversationNotFoundException()));
         }
         AiConversation conversation = new AiConversation();
@@ -181,7 +209,14 @@ public class AiChatService {
         AtomicReference<Usage> usageRef = new AtomicReference<>();
         AiMessage userMessage = newMessage(new NewMessageSpec(conversation.getId(), "user", question, 0, 0, 1));
         return messageRepository.save(userMessage)
-                .flatMapMany(savedUser -> messageRepository.findRecent(conversation.getId(), HISTORY_LIMIT)
+                .flatMapMany(savedUser -> messageRepository.selectPage(
+                                LambdaQuery.of(AiMessage.class)
+                                        .eq(AiMessage::getConversationId, conversation.getId())
+                                        .eq(AiMessage::getStatus, 1)
+                                        .in(AiMessage::getRole, List.of("user", "assistant"))
+                                        .orderByDesc(AiMessage::getId),
+                                1, HISTORY_LIMIT)
+                        .flatMapMany(result -> Flux.fromIterable(result.records()))
                         .collectList()
                         .flatMapMany(history -> skillService.enabledToolNames(userId)
                                 .flatMapMany(enabledTools -> {

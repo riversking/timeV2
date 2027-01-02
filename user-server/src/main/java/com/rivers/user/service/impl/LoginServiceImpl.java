@@ -7,21 +7,21 @@ import com.rivers.core.entity.LoginUser;
 import com.rivers.core.entity.SessionInfo;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.proto.*;
-import com.rivers.user.config.QrCodeWebSocketHandler;
+import com.rivers.user.handler.QrCodeWebSocketHandler;
 import com.rivers.user.entity.PortalUserEntity;
 import com.rivers.user.entity.TimerUser;
 import com.rivers.user.repository.PortalUserRepository;
 import com.rivers.user.repository.TimerUserRepository;
 import com.rivers.user.service.ILoginService;
-import com.rivers.user.util.ImageCaptcha;
-import com.rivers.user.util.PasswordHasher;
-import com.rivers.user.util.PortalAccountValidator;
-import com.rivers.user.util.SliderCaptcha;
+import com.rivers.user.service.impl.PortalCaptchaService;
+import com.rivers.user.utils.PasswordHasher;
+import com.rivers.user.utils.PortalAccountValidator;
 import com.rivers.user.vo.SliderCaptchaVO;
 import com.rivers.user.vo.SliderVerifyReq;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.math.NumberUtils;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -53,20 +53,13 @@ public class LoginServiceImpl implements ILoginService {
     private static final String PORTAL_LOGIN_IP_FAIL_PREFIX = "portal:login:fail:ip:";
     private static final String REGISTER_IP_PREFIX = "portal:register:ip:";
     private static final String REGISTER_NAME_PREFIX = "portal:register:name:";
-    private static final String CAPTCHA_PREFIX = "portal:captcha:";
-    private static final String CAPTCHA_IP_PREFIX = "portal:captcha:ip:";
-    private static final String SLIDER_PREFIX = "portal:slider:";
-    private static final String SLIDER_TICKET_PREFIX = "portal:slider:ticket:";
-    private static final Duration SLIDER_TTL = Duration.ofMinutes(2);
-    private static final long SLIDER_MIN_DURATION_MS = 250L;
     private static final long REGISTER_IP_LIMIT = 5L;
     private static final long REGISTER_NAME_LIMIT = 3L;
-    private static final long CAPTCHA_IP_LIMIT = 30L;
     private static final Duration REGISTER_WINDOW = Duration.ofHours(1);
-    private static final Duration CAPTCHA_TTL = Duration.ofMinutes(2);
     private static final String QR_STATUS_PREFIX = "qr:status:";
     private static final String QR_USER_PREFIX = "qr:user:";
     private static final String QR_SESSION_PREFIX = "qr:session:";
+    private static final String SESSION_ID = "sessionId";
     private static final String BASIC_AUTH_PREFIX = "Basic ";
     private static final long QR_CODE_EXPIRE_SECONDS = 300L;
     private static final long FAIL_LIMIT = 5L;
@@ -87,6 +80,7 @@ public class LoginServiceImpl implements ILoginService {
     private final PortalUserRepository portalUserRepository;
     private final QrCodeWebSocketHandler qrCodeWebSocketHandler;
     private final ReactiveStringRedisTemplate reactiveRedisTemplate;
+    private final PortalCaptchaService portalCaptchaService;
     private final ObjectMapper objectMapper;
 
     // ═══════════════════════════════════════════════════════════════
@@ -116,7 +110,7 @@ public class LoginServiceImpl implements ILoginService {
      */
     @Override
     public Mono<ResultVO<AutoLoginRes>> portalLogin(LoginReq req, String clientIp, String captchaTicket) {
-        return consumeSliderTicket(captchaTicket, clientIp)
+        return portalCaptchaService.consumeSliderTicket(captchaTicket, clientIp)
                 .flatMap(passed -> Boolean.TRUE.equals(passed)
                         ? doPortalLogin(req, clientIp)
                         : Mono.just(ResultVO.<AutoLoginRes>fail("请先完成滑块验证")));
@@ -135,7 +129,7 @@ public class LoginServiceImpl implements ILoginService {
                     if (Boolean.TRUE.equals(blocked)) {
                         return Mono.just(ResultVO.<AutoLoginRes>fail(TOO_MANY_REQUESTS));
                     }
-                    return portalUserRepository.findByUsernameAndIsDeleted(username, NOT_DELETED)
+                    return portalUserRepository.findByUsername(username)
                             .flatMap(user -> {
                                 if ("1".equals(user.getIsDisable())) {
                                     return Mono.just(ResultVO.<AutoLoginRes>fail(ACCOUNT_DISABLED));
@@ -206,15 +200,15 @@ public class LoginServiceImpl implements ILoginService {
         String username = StringUtils.trimToEmpty(req.getUsername());
         String password = req.getPassword();
         String ip = StringUtils.defaultIfBlank(clientIp, "unknown");
-        return checkLimit(REGISTER_IP_PREFIX + ip, REGISTER_IP_LIMIT, REGISTER_WINDOW)
+        return portalCaptchaService.checkLimit(REGISTER_IP_PREFIX + ip, REGISTER_IP_LIMIT, REGISTER_WINDOW)
                 .flatMap(ipAllowed -> Boolean.TRUE.equals(ipAllowed)
-                        ? checkLimit(REGISTER_NAME_PREFIX + username, REGISTER_NAME_LIMIT, REGISTER_WINDOW)
+                        ? portalCaptchaService.checkLimit(REGISTER_NAME_PREFIX + username, REGISTER_NAME_LIMIT, REGISTER_WINDOW)
                         : Mono.just(false))
                 .flatMap(allowed -> {
                     if (!Boolean.TRUE.equals(allowed)) {
                         return Mono.just(ResultVO.<AutoLoginRes>fail("注册过于频繁，请稍后再试"));
                     }
-                    return verifyCaptcha(req.getCaptchaId(), req.getCaptchaCode())
+                    return portalCaptchaService.verifyCaptcha(req.getCaptchaId(), req.getCaptchaCode())
                             .flatMap(captchaOk -> {
                                 if (!Boolean.TRUE.equals(captchaOk)) {
                                     return Mono.just(ResultVO.<AutoLoginRes>fail("验证码错误或已过期"));
@@ -233,133 +227,28 @@ public class LoginServiceImpl implements ILoginService {
         if (invalid != null) {
             return Mono.just(ResultVO.<AutoLoginRes>fail(invalid));
         }
-        return timerUserRepository.existsByUserIdAndIsDeleted(username, NOT_DELETED)
+        return timerUserRepository.existsByUserId(username)
                 .flatMap(adminExists -> Boolean.TRUE.equals(adminExists)
                         ? Mono.just(ResultVO.<AutoLoginRes>fail("该用户名已被后台账号使用，请更换"))
-                        : portalUserRepository.existsByUsernameAndIsDeleted(username, NOT_DELETED)
+                        : portalUserRepository.existsByUsername(username)
                                 .flatMap(exists -> Boolean.TRUE.equals(exists)
                                         ? Mono.just(ResultVO.<AutoLoginRes>fail("用户名已存在"))
                                         : createPortalUser(username, password)));
     }
 
-    /**
-     * 图片验证码：每 IP 每小时限 30 次，码存 Redis 2 分钟
-     */
     @Override
     public Mono<ResultVO<PortalCaptchaRes>> generateCaptcha(String clientIp) {
-        String ip = StringUtils.defaultIfBlank(clientIp, "unknown");
-        return checkLimit(CAPTCHA_IP_PREFIX + ip, CAPTCHA_IP_LIMIT, REGISTER_WINDOW)
-                .flatMap(allowed -> {
-                    if (!Boolean.TRUE.equals(allowed)) {
-                        return Mono.just(ResultVO.<PortalCaptchaRes>fail("请求过于频繁，请稍后再试"));
-                    }
-                    return Mono.fromCallable(ImageCaptcha::generate)
-                            .subscribeOn(Schedulers.boundedElastic())
-                            .flatMap(captcha -> {
-                                String captchaId = UUID.randomUUID().toString();
-                                return reactiveRedisTemplate.opsForValue()
-                                        .set(CAPTCHA_PREFIX + captchaId,
-                                                captcha.code().toLowerCase(), CAPTCHA_TTL)
-                                        .map(ok -> ResultVO.ok(PortalCaptchaRes.newBuilder()
-                                                .setCaptchaId(captchaId)
-                                                .setImageBase64(captcha.imageBase64())
-                                                .build()));
-                            });
-                })
-                .onErrorResume(Exception.class, e -> {
-                    log.error("生成图片验证码失败", e);
-                    return Mono.just(ResultVO.fail("验证码生成失败"));
-                });
+        return portalCaptchaService.generateCaptcha(clientIp);
     }
 
-    /**
-     * 验证码一次性消费：GETDEL 后比对（忽略大小写），过期/已用/不匹配均返回 false
-     */
-    private Mono<Boolean> verifyCaptcha(String captchaId, String captchaCode) {
-        if (StringUtils.isBlank(captchaId) || StringUtils.isBlank(captchaCode)) {
-            return Mono.just(false);
-        }
-        return reactiveRedisTemplate.opsForValue().getAndDelete(CAPTCHA_PREFIX + captchaId)
-                .map(stored -> stored.equalsIgnoreCase(captchaCode.trim()))
-                .defaultIfEmpty(false);
-    }
-
-    /**
-     * 登录滑块验证码：每 IP 每小时限 30 次，目标 X 存 Redis 2 分钟
-     */
     @Override
     public Mono<ResultVO<SliderCaptchaVO>> generateSliderCaptcha(String clientIp) {
-        String ip = StringUtils.defaultIfBlank(clientIp, "unknown");
-        return checkLimit(CAPTCHA_IP_PREFIX + ip, CAPTCHA_IP_LIMIT, REGISTER_WINDOW)
-                .flatMap(allowed -> {
-                    if (!Boolean.TRUE.equals(allowed)) {
-                        return Mono.just(ResultVO.<SliderCaptchaVO>fail(TOO_MANY_REQUESTS));
-                    }
-                    return Mono.fromCallable(SliderCaptcha::generate)
-                            .subscribeOn(Schedulers.boundedElastic())
-                            .flatMap(captcha -> {
-                                String captchaId = UUID.randomUUID().toString();
-                                String answer = captcha.targetX() + ":" + System.currentTimeMillis();
-                                return reactiveRedisTemplate.opsForValue()
-                                        .set(SLIDER_PREFIX + captchaId, answer, SLIDER_TTL)
-                                        .map(ok -> ResultVO.ok(new SliderCaptchaVO(captchaId,
-                                                captcha.backgroundBase64(), captcha.pieceBase64(),
-                                                captcha.targetY(), SliderCaptcha.WIDTH,
-                                                SliderCaptcha.HEIGHT, SliderCaptcha.PIECE_SIZE)));
-                            });
-                })
-                .onErrorResume(Exception.class, e -> {
-                    log.error("生成滑块验证码失败", e);
-                    return Mono.just(ResultVO.<SliderCaptchaVO>fail("验证码生成失败"));
-                });
+        return portalCaptchaService.generateSliderCaptcha(clientIp);
     }
 
-    /**
-     * 滑块校验一次性消费：位置误差 TOLERANCE 像素内且拖动耗时超过下限才通过，
-     * 通过后签发绑定 IP 的一次性登录票据
-     */
     @Override
     public Mono<ResultVO<String>> verifySliderCaptcha(SliderVerifyReq req, String clientIp) {
-        if (req == null || StringUtils.isBlank(req.captchaId())
-                || req.x() < 0 || req.x() > SliderCaptcha.WIDTH - SliderCaptcha.PIECE_SIZE) {
-            return Mono.just(ResultVO.<String>fail("请拖动滑块完成验证"));
-        }
-        return reactiveRedisTemplate.opsForValue().getAndDelete(SLIDER_PREFIX + req.captchaId())
-                .flatMap(answer -> {
-                    if (!matchSlider(answer, req.x())) {
-                        return Mono.just(ResultVO.<String>fail("验证失败，请重试"));
-                    }
-                    String ticket = UUID.randomUUID().toString();
-                    return reactiveRedisTemplate.opsForValue()
-                            .set(SLIDER_TICKET_PREFIX + ticket, normalizeIp(clientIp), SLIDER_TTL)
-                            .map(ok -> ResultVO.<String>ok(ticket));
-                })
-                .defaultIfEmpty(ResultVO.<String>fail("验证已过期，请重试"))
-                .onErrorResume(Exception.class, e -> {
-                    log.error("滑块验证失败: captchaId={}", req.captchaId(), e);
-                    return Mono.just(ResultVO.<String>fail("验证失败，请重试"));
-                });
-    }
-
-    private boolean matchSlider(String answer, int x) {
-        try {
-            String[] parts = answer.split(":");
-            int targetX = Integer.parseInt(parts[0]);
-            long createdAt = Long.parseLong(parts[1]);
-            return System.currentTimeMillis() - createdAt >= SLIDER_MIN_DURATION_MS
-                    && Math.abs(x - targetX) <= SliderCaptcha.TOLERANCE;
-        } catch (RuntimeException e) {
-            return false;
-        }
-    }
-
-    private Mono<Boolean> consumeSliderTicket(String ticket, String clientIp) {
-        if (StringUtils.isBlank(ticket)) {
-            return Mono.just(false);
-        }
-        return reactiveRedisTemplate.opsForValue().getAndDelete(SLIDER_TICKET_PREFIX + ticket)
-                .map(ip -> ip.equals(normalizeIp(clientIp)))
-                .defaultIfEmpty(false);
+        return portalCaptchaService.verifySliderCaptcha(req, clientIp);
     }
 
     private Mono<ResultVO<AutoLoginRes>> createPortalUser(String username, String password) {
@@ -387,19 +276,6 @@ public class LoginServiceImpl implements ILoginService {
                         e -> Mono.just(ResultVO.<AutoLoginRes>fail("用户名已存在")));
     }
 
-    /**
-     * 限流计数：首次计数设置窗口 TTL（窗口内不续期），计数超限返回 false
-     */
-    private Mono<Boolean> checkLimit(String key, long limit, Duration window) {
-        return reactiveRedisTemplate.opsForValue().increment(key)
-                .defaultIfEmpty(0L)
-                .flatMap(count -> {
-                    if (count == 1L) {
-                        return reactiveRedisTemplate.expire(key, window).thenReturn(true);
-                    }
-                    return Mono.just(count <= limit);
-                });
-    }
 
     // ═══════════════════════════════════════════════════════════════
     //  二维码登录
@@ -520,6 +396,27 @@ public class LoginServiceImpl implements ILoginService {
                             });
                 })
                 .switchIfEmpty(Mono.just(ResultVO.<Void>fail(NO_USER)));
+    }
+
+    @Override
+    public Mono<ResultVO<AutoLoginRes>> claimQrSession(ClaimQrSessionReq req) {
+        String qrCodeId = StringUtils.trimToEmpty(req.getQrCodeId());
+        if (qrCodeId.isEmpty()) {
+            return Mono.just(ResultVO.fail("二维码标识不能为空"));
+        }
+        String key = QR_SESSION_PREFIX + qrCodeId;
+        return reactiveRedisTemplate.opsForValue().get(key)
+                .flatMap(json -> reactiveRedisTemplate.delete(key).thenReturn(json))
+                .flatMap(json -> {
+                    String sessionId = JSONUtil.parseObj(json).getStr(SESSION_ID);
+                    if (StringUtils.isBlank(sessionId)) {
+                        return Mono.just(ResultVO.<AutoLoginRes>fail(QR_EXPIRED_MSG));
+                    }
+                    return Mono.just(ResultVO.ok(AutoLoginRes.newBuilder()
+                            .setToken(sessionId)
+                            .build()));
+                })
+                .switchIfEmpty(Mono.just(ResultVO.fail(QR_EXPIRED_MSG)));
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -656,7 +553,7 @@ public class LoginServiceImpl implements ILoginService {
     }
 
     private Mono<TimerUser> findUserById(String userId) {
-        return timerUserRepository.findByUserIdAndIsDeleted(userId, NOT_DELETED);
+        return timerUserRepository.findByUserId(userId);
     }
 
     private Mono<ResultVO<AutoLoginRes>> handleFailCount(String failKey, String ipFailKey) {
@@ -678,13 +575,7 @@ public class LoginServiceImpl implements ILoginService {
 
     private Mono<Long> readCounter(String key) {
         return reactiveRedisTemplate.opsForValue().get(key)
-                .map(value -> {
-                    try {
-                        return Long.parseLong(value);
-                    } catch (NumberFormatException e) {
-                        return 0L;
-                    }
-                })
+                .map(value -> NumberUtils.toLong(value, 0L))
                 .defaultIfEmpty(0L);
     }
 

@@ -136,7 +136,6 @@ watch(
 watch(
   () => props.roleCode,
   async (newVal) => {
-    console.log("newVal", newVal);
     if (!newVal) {
       return;
     }
@@ -156,7 +155,6 @@ const fetchMenuTree = async () => {
     const response = await getMenuTree({ key: "" });
     if (response.code === 200) {
       menuTreeData.value = response.data;
-      console.log("Fetched menu tree data:", menuTreeData.value);
     } else {
       ElMessage.error(response.message || "获取菜单权限失败");
     }
@@ -171,14 +169,12 @@ const fetchRoleMenu = async () => {
   try {
     const response = await getRoleMenu({ roleCode: roleCode.value });
     if (response.code === 200) {
-      console.log("response.data.checkedMenu", response.data.checkedMenu);
       checkedKeys.value = response.data.checkedMenu || [];
       // 等待树形组件渲染完成后更新选中节点
       await nextTick();
     } else {
       ElMessage.error(response.message || "获取角色权限失败");
     }
-    console.log("获取角色权限成功:", checkedKeys.value);
   } catch (error) {
     console.error("获取角色权限失败:", error);
     ElMessage.error("获取角色权限失败");
@@ -186,9 +182,7 @@ const fetchRoleMenu = async () => {
 };
 
 // 当节点选中状态改变时触发
-const onTreeNodeCheck = (data: any, checkedInfo: any) => {
-  console.log("Checked nodes changed:", checkedInfo);
-  console.log("Currently checked keys:", data);
+const onTreeNodeCheck = (_data: unknown, _checkedInfo: unknown) => {
   updateCheckedNodes();
 };
 
@@ -231,7 +225,6 @@ const setCheckedNone = () => {
 const handleSave = async () => {
   try {
     const permissions = checkedKeys.value;
-    console.log("Selected permissions:", permissions);
     const response = await saveRoleMenu({
       roleCode: roleCode.value,
       menuCodes: permissions,

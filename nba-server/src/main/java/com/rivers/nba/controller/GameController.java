@@ -10,7 +10,7 @@ import com.rivers.nba.GetGamesRes;
 import com.rivers.nba.SyncGamesByDateReq;
 import com.rivers.nba.SyncGamesBySeasonReq;
 import com.rivers.nba.service.IGameService;
-import com.rivers.nba.service.ScorePushService;
+import com.rivers.nba.service.impl.ScorePushServiceImpl;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -35,9 +35,9 @@ public class GameController {
 
     private final IGameService gameService;
 
-    private final ScorePushService scorePushService;
+    private final ScorePushServiceImpl scorePushService;
 
-    public GameController(IGameService gameService, ScorePushService scorePushService) {
+    public GameController(IGameService gameService, ScorePushServiceImpl scorePushService) {
         this.gameService = gameService;
         this.scorePushService = scorePushService;
     }

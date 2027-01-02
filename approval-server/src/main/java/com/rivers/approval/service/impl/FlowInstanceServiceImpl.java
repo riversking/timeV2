@@ -2,6 +2,7 @@ package com.rivers.approval.service.impl;
 
 import com.rivers.approval.entity.FlowInstance;
 import com.rivers.approval.repository.FlowInstanceRepository;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import com.rivers.approval.service.IFlowInstanceService;
 import com.rivers.core.util.PageUtils;
 import com.rivers.core.vo.ResultVO;
@@ -48,30 +49,34 @@ public class FlowInstanceServiceImpl implements IFlowInstanceService {
 
     @Override
     public Mono<ResultVO<InstanceListRes>> listMyInitiated(ListInstanceReq req) {
+        int currentPage = PageUtils.page(req.getCurrentPage());
         var pageSize = PageUtils.size(req.getPageSize());
-        var offset = PageUtils.offset(req.getCurrentPage(), pageSize);
         var loginUser = req.getLoginUser();
         var userId = loginUser.getUserId();
-        return instanceRepo.findByInitiatorWithPage(
-                        userId, offset, pageSize)
-                .map(this::toInstanceRes)
-                .collectList()
-                .map(list -> ResultVO.ok(
-                        InstanceListRes.newBuilder()
-                                .addAllInstances(list)
-                                .build()));
+        LambdaQuery<FlowInstance> query = LambdaQuery.of(FlowInstance.class)
+                .eq(FlowInstance::getInitiator, userId)
+                .orderByDesc(FlowInstance::getCreateTime);
+        return instanceRepo.selectPage(query, currentPage, pageSize)
+                .map(result -> ResultVO.ok(InstanceListRes.newBuilder()
+                        .addAllInstances(result.records().stream()
+                                .map(this::toInstanceRes)
+                                .toList())
+                        .build()));
     }
 
     @Override
     public Mono<ResultVO<InstanceListRes>> listByStatus(ListInstanceByStatusReq req) {
+        int currentPage = PageUtils.page(req.getCurrentPage());
         var pageSize = PageUtils.size(req.getPageSize());
-        var offset = PageUtils.offset(req.getCurrentPage(), pageSize);
-        return instanceRepo.findByStatusWithPage(
-                        req.getStatus(), offset, pageSize)
-                .map(this::toInstanceRes)
-                .collectList()
-                .map(list -> ResultVO.ok(
-                        InstanceListRes.newBuilder().addAllInstances(list).build()));
+        LambdaQuery<FlowInstance> query = LambdaQuery.of(FlowInstance.class)
+                .eq(FlowInstance::getStatus, req.getStatus())
+                .orderByDesc(FlowInstance::getCreateTime);
+        return instanceRepo.selectPage(query, currentPage, pageSize)
+                .map(result -> ResultVO.ok(InstanceListRes.newBuilder()
+                        .addAllInstances(result.records().stream()
+                                .map(this::toInstanceRes)
+                                .toList())
+                        .build()));
     }
 
     // ==================== 辅助 ====================

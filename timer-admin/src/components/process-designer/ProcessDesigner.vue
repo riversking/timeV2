@@ -141,7 +141,10 @@ import {
   toDefinition,
   validateDefinition,
   type DslDefinition,
-} from "@/utils/flowDsl";
+  type FlowEdge,
+  type FlowSelection,
+  type FlowNode,
+} from "@/utils/approval/flowDsl";
 import { validateDefinitionRule } from "@/api/ruleengine";
 
 const props = defineProps<{
@@ -156,7 +159,16 @@ const emit = defineEmits<{
   (e: "cancel"): void;
 }>();
 
-const canvasRef = ref<any>(null);
+interface CanvasApi {
+  getElements: () => { nodes: FlowNode[]; edges: FlowEdge[] };
+  removeNode: (id: string) => void;
+  removeEdge: (id: string) => void;
+  renameNode: (oldId: string, newId: string) => { err: string | null; newNode: FlowNode | null };
+  applyLayout: () => void;
+  replaceAll: (def: DslDefinition) => void;
+}
+
+const canvasRef = ref<CanvasApi | null>(null);
 
 const onDragStart = (evt: DragEvent, type: string) => {
   evt.dataTransfer?.setData("application/flow-node", type);
@@ -178,7 +190,7 @@ const initialDefinition = ref<DslDefinition>(
 
 // ==================== 选中与网关目标 ====================
 
-const selection = ref<{ kind: "node" | "edge"; element: any } | null>(null);
+const selection = ref<FlowSelection | null>(null);
 const gatewayTargets = ref<string[]>([]);
 
 const refreshGatewayTargets = () => {
@@ -189,8 +201,8 @@ const refreshGatewayTargets = () => {
   }
   const { edges } = canvasRef.value?.getElements() || { edges: [] };
   gatewayTargets.value = edges
-    .filter((e: any) => e.source === sel.element.id)
-    .map((e: any) => e.target);
+    .filter((e) => e.source === sel.element.id)
+    .map((e) => e.target);
 };
 
 // 键盘删除等场景：选中元素已不存在则清空选中
@@ -201,13 +213,13 @@ const validateSelection = () => {
   }
   const { nodes, edges } = canvasRef.value?.getElements() || { nodes: [], edges: [] };
   const list = sel.kind === "node" ? nodes : edges;
-  if (!list.some((el: any) => el.id === sel.element.id)) {
+  if (!list.some((el) => el.id === sel.element.id)) {
     selection.value = null;
     gatewayTargets.value = [];
   }
 };
 
-const handleSelect = (payload: { kind: "node" | "edge"; element: any } | null) => {
+const handleSelect = (payload: FlowSelection | null) => {
   selection.value = payload;
   refreshGatewayTargets();
 };
@@ -238,7 +250,7 @@ const handleRenameNode = ({ oldId, newId }: { oldId: string; newId: string }) =>
   if (!result || result.err) {
     ElMessage.error(result?.err || "重命名失败");
     // 替换选中包装引用，触发属性面板重置输入框
-    if (selection.value) {
+    if (selection.value?.kind === "node") {
       selection.value = { kind: "node", element: selection.value.element };
     }
     return;

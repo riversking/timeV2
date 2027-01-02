@@ -80,7 +80,7 @@
                 <el-icon><TrendCharts /></el-icon>
                 任务执行趋势
               </span>
-              <el-select v-model="timeRange" size="small" style="width: 120px">
+              <el-select v-model="timeRange" aria-label="时间范围" size="small" style="width: 120px">
                 <el-option label="最近 7 天" value="7" />
                 <el-option label="最近 30 天" value="30" />
                 <el-option label="最近 90 天" value="90" />
@@ -285,6 +285,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted, onActivated } from "vue";
+import { useRouter } from "vue-router";
 import {
   CircleCheckFilled,
   CircleCloseFilled,
@@ -319,6 +320,8 @@ import {
   getJobExecutionByDate,
   getSchedules,
 } from "@/api/job";
+
+const router = useRouter();
 
 // 统计数据
 const totalSuccess = ref(0);
@@ -373,32 +376,31 @@ const recentTasks = ref<TaskRecord[]>([]);
 
 // 刷新执行器状态
 const refreshExecutorStatus = async () => {
-  try {
-    // TODO: 调用 API 刷新执行器状态
+  const ok = await handleSchedules();
+  if (ok) {
     ElMessage.success("执行器状态已更新");
-  } catch (error) {
-    ElMessage.error("刷新状态失败");
   }
 };
 
 // 获取 CPU 使用率样式类
-const getCpuUsageClass = (usage: any) => {
-  if (usage >= 80) return "progress-danger";
-  if (usage >= 60) return "progress-warning";
+const getCpuUsageClass = (usage?: number | string) => {
+  const value = Number(usage || 0);
+  if (value >= 80) return "progress-danger";
+  if (value >= 60) return "progress-warning";
   return "progress-success";
 };
 
 // 获取内存使用率样式类
-const getMemoryUsageClass = (usage: any) => {
-  if (usage >= 80) return "progress-danger";
-  if (usage >= 60) return "progress-warning";
+const getMemoryUsageClass = (usage?: number | string) => {
+  const value = Number(usage || 0);
+  if (value >= 80) return "progress-danger";
+  if (value >= 60) return "progress-warning";
   return "progress-success";
 };
 
 // 查看全部任务
 const viewAllTasks = () => {
-  // TODO: 跳转到任务列表页面
-  console.log("跳转到任务列表页面");
+  router.push("/job/jobList");
 };
 
 const handleJobExecutionCounts = async () => {
@@ -408,18 +410,17 @@ const handleJobExecutionCounts = async () => {
       ElMessage.error(res.message);
       return;
     }
-    console.log(res.data);
     const list = res.data.jobExecutionCounts;
     if (list.length === 0) {
       return;
     }
-    list.forEach((item: any) => {
+    list.forEach((item: { status?: string; count?: number; rate?: number }) => {
       if (item.status === "COMPLETED") {
-        totalSuccess.value = item.count;
-        successRate.value = item.rate;
+        totalSuccess.value = item.count ?? 0;
+        successRate.value = item.rate ?? 0;
       } else if (item.status === "FAILED") {
-        totalFailure.value = item.count;
-        failureRate.value = item.rate;
+        totalFailure.value = item.count ?? 0;
+        failureRate.value = item.rate ?? 0;
       }
     });
     totalCount.value = res.data.totalCount;
@@ -443,16 +444,18 @@ const handleJobExecutionByDate = async () => {
   }
 };
 
-const handleSchedules = async () => {
+const handleSchedules = async (): Promise<boolean> => {
   try {
     const res = await getSchedules();
     if (res.code !== 200) {
       ElMessage.error(res.message);
-      return;
+      return false;
     }
     executorData.value = res.data.schedules;
+    return true;
   } catch (error) {
     ElMessage.error("获取执行器列表失败");
+    return false;
   }
 };
 
@@ -470,383 +473,4 @@ onActivated(() => {
 });
 </script>
 
-<style scoped>
-.task-dashboard {
-  padding: 20px;
-}
-
-/* 统计卡片行 */
-.stats-row {
-  margin-bottom: 20px;
-}
-
-.stat-card {
-  border-radius: 12px;
-  transition: all 0.3s ease;
-  overflow: hidden;
-}
-
-.stat-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
-}
-
-.stat-content {
-  display: flex;
-  align-items: center;
-  padding: 10px 0;
-  gap: 16px;
-}
-
-.stat-icon {
-  width: 60px;
-  height: 60px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(135deg, #f0f9ff, #e0f2fe);
-  border-radius: 12px;
-  flex-shrink: 0;
-}
-
-.success-card .stat-icon {
-  background: linear-gradient(135deg, #f6ffed, #d9f7be);
-}
-
-.failure-card .stat-icon {
-  background: linear-gradient(135deg, #fff1f0, #ffccc7);
-}
-
-.total-card .stat-icon {
-  background: linear-gradient(135deg, #e6f7ff, #bae7ff);
-}
-
-.stat-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.stat-value {
-  font-size: 32px;
-  font-weight: 700;
-  line-height: 1.2;
-  margin-bottom: 4px;
-}
-
-.success-text {
-  color: #52c41a;
-}
-
-.failure-text {
-  color: #ff4d4f;
-}
-
-.total-text {
-  color: #1890ff;
-}
-
-.stat-label {
-  font-size: 14px;
-  color: #666;
-  font-weight: 500;
-}
-
-.stat-trend {
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid #f0f0f0;
-}
-
-.stat-trend .el-tag {
-  display: inline-flex !important;
-  align-items: center !important;
-  vertical-align: middle;
-  gap: 4px;
-}
-
-.stat-trend .el-tag .el-icon {
-  display: inline-flex;
-  align-items: center;
-  vertical-align: middle;
-}
-/* 图表卡片行 */
-.chart-row {
-  margin-bottom: 20px;
-}
-
-.chart-card {
-  border-radius: 12px;
-}
-
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: #333;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-/* 柱状图表 */
-.chart-container {
-  padding: 20px 0;
-  height: 280px;
-}
-
-.bar-chart {
-  display: flex;
-  justify-content: space-around;
-  align-items: flex-end;
-  height: 100%;
-  padding: 0 20px;
-}
-
-.bar-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  flex: 1;
-  max-width: 80px;
-}
-
-.bar-label {
-  font-size: 12px;
-  color: #666;
-  margin-bottom: 8px;
-}
-
-.bar-wrapper {
-  display: flex;
-  gap: 4px;
-  align-items: flex-end;
-  height: 200px;
-  width: 100%;
-  justify-content: center;
-}
-
-.bar-success,
-.bar-failure {
-  width: 20px;
-  border-radius: 4px 4px 0 0;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  padding-bottom: 4px;
-  transition: all 0.3s ease;
-  position: relative;
-}
-
-.bar-success {
-  background: linear-gradient(180deg, #52c41a, #73d13d);
-}
-
-.bar-failure {
-  background: linear-gradient(180deg, #ff4d4f, #ff7875);
-}
-
-.bar-value {
-  font-size: 10px;
-  color: white;
-  font-weight: 600;
-  transform: rotate(-90deg);
-  white-space: nowrap;
-  position: absolute;
-  bottom: 50%;
-  left: 50%;
-  transform: translateX(-50%) rotate(-90deg);
-}
-
-.chart-legend {
-  display: flex;
-  justify-content: center;
-  gap: 30px;
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid #f0f0f0;
-}
-
-.legend-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: #666;
-}
-
-.legend-dot {
-  width: 12px;
-  height: 12px;
-  border-radius: 2px;
-}
-
-.success-dot {
-  background: linear-gradient(135deg, #52c41a, #73d13d);
-}
-
-.failure-dot {
-  background: linear-gradient(135deg, #ff4d4f, #ff7875);
-}
-
-/* 执行器列表 */
-.executor-list {
-  max-height: 400px;
-  overflow-y: auto;
-}
-
-.executor-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px;
-  border-bottom: 1px solid #f0f0f0;
-  transition: all 0.2s ease;
-}
-
-.executor-item:last-child {
-  border-bottom: none;
-}
-
-.executor-item:hover {
-  background: #fafafa;
-}
-
-.executor-info {
-  flex: 1;
-}
-
-.executor-name {
-  font-size: 15px;
-  font-weight: 600;
-  color: #333;
-  margin-bottom: 8px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.executor-detail {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.executor-ip {
-  font-size: 13px;
-  color: #666;
-}
-
-.executor-stats {
-  display: flex;
-  gap: 20px;
-  align-items: center;
-}
-
-.executor-stat {
-  text-align: center;
-  min-width: 70px;
-}
-
-.stat-label-small {
-  font-size: 12px;
-  color: #999;
-  margin-bottom: 4px;
-}
-
-.stat-value-small {
-  font-size: 16px;
-  font-weight: 600;
-  color: #333;
-}
-
-.warning-text {
-  color: #faad14;
-}
-
-/* 进度条 */
-.progress-bar {
-  width: 100px;
-  height: 18px;
-  background: #f0f0f0;
-  border-radius: 9px;
-  overflow: hidden;
-  position: relative;
-  display: inline-block;
-  vertical-align: middle;
-}
-
-.progress-fill {
-  height: 100%;
-  border-radius: 9px;
-  transition: width 0.3s ease;
-}
-
-.progress-success {
-  background: linear-gradient(90deg, #52c41a, #73d13d);
-}
-
-.progress-warning {
-  background: linear-gradient(90deg, #faad14, #ffc53d);
-}
-
-.progress-danger {
-  background: linear-gradient(90deg, #ff4d4f, #ff7875);
-}
-
-.progress-text {
-  font-size: 11px;
-  color: #666;
-  margin-left: 6px;
-}
-
-/* 表格卡片 */
-.table-row {
-  margin-bottom: 0;
-}
-
-.table-card {
-  border-radius: 12px;
-}
-
-/* 响应式布局 */
-@media (max-width: 1200px) {
-  .executor-stats {
-    gap: 12px;
-  }
-
-  .executor-stat {
-    min-width: 60px;
-  }
-
-  .progress-bar {
-    width: 80px;
-  }
-}
-
-@media (max-width: 768px) {
-  .stat-value {
-    font-size: 28px;
-  }
-
-  .stat-icon {
-    width: 60px;
-    height: 60px;
-  }
-
-  .executor-item {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 16px;
-  }
-
-  .executor-stats {
-    width: 100%;
-    justify-content: space-around;
-  }
-}
-</style>
+<style scoped src="./JobStatus.css"></style>

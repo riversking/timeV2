@@ -1,5 +1,6 @@
 package com.rivers.im.entity;
 
+import com.rivers.r2dbc.plus.annotation.LogicalDelete;
 import lombok.*;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.relational.core.mapping.Column;
@@ -48,6 +49,7 @@ public class TimerFriendRequest {
     private String updateUser;
 
     @Column("is_deleted")
+    @LogicalDelete
     private Integer isDeleted;
 
     @Getter

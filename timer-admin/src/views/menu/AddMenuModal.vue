@@ -66,6 +66,7 @@
 </template>
 
 <script setup lang="ts">
+import { errorMessage } from "@/utils/error";
 import { ref, reactive, watch, nextTick, computed } from "vue";
 import {
   ElDialog,
@@ -84,7 +85,7 @@ import { MenuTreeVO } from "@/proto";
 // 定义 props 和 emits
 interface Props {
   modelValue: boolean;
-  menuData?: any;
+  menuData?: Menu;
 }
 
 interface Menu {
@@ -106,7 +107,7 @@ interface Emits {
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  menuData: () => ({}),
+  menuData: () => ({ menuCode: "", menuName: "", routePath: "", sortOrder: 0, icon: "", component: "" }),
 });
 
 const emit = defineEmits<Emits>();
@@ -219,10 +220,10 @@ const handleSubmit = async () => {
     } else {
       emit("edit", formData);
     }
-  } catch (error: any) {
+  } catch (error) {
     console.error(isEditMode.value ? "更新菜单失败:" : "保存菜单失败:", error);
     ElMessage.error(
-      error.message || (isEditMode.value ? "菜单更新失败" : "菜单保存失败")
+      errorMessage(error, isEditMode.value ? "菜单更新失败" : "菜单保存失败")
     );
   } finally {
     submitLoading.value = false;

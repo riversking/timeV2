@@ -1,0 +1,242 @@
+.portal-layout {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  color: var(--portal-text);
+}
+
+/* 顶部导航 */
+.portal-header {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.header-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  height: 64px;
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  gap: 36px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+  text-decoration: none;
+}
+
+.brand-logo {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  color: var(--portal-brand);
+}
+
+.brand-name {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  background: linear-gradient(135deg, var(--portal-brand), var(--portal-brand-strong));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.nav-menu {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+}
+
+.nav-item {
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 15px;
+  color: var(--portal-text-secondary);
+  text-decoration: none;
+  transition: all 0.2s;
+}
+
+.nav-item:hover {
+  color: var(--portal-text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.nav-item.active {
+  color: var(--portal-brand);
+  background: rgba(249, 115, 22, 0.12);
+  font-weight: 600;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+}
+
+/* 未登录默认头像入口：与已登录头像尺寸一致，避免登录前后跳变 */
+.avatar-entry {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--portal-text-secondary);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.avatar-entry:hover {
+  color: var(--portal-brand);
+  border-color: rgba(249, 115, 22, 0.6);
+  background: rgba(249, 115, 22, 0.14);
+}
+
+.user-area {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.user-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.user-more:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.user-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: #e2e8f0;
+  font-family: inherit;
+  font-size: 14px;
+  padding: 6px 10px;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  transition: background 0.2s;
+}
+
+.user-chip:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--portal-brand-strong), #ea580c);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.arrow {
+  font-size: 12px;
+  color: var(--portal-text-secondary);
+}
+
+.brand:focus-visible,
+.avatar-entry:focus-visible,
+.user-chip:focus-visible,
+.user-more:focus-visible,
+.nav-item:focus-visible {
+  outline: 2px solid var(--portal-brand);
+  outline-offset: 2px;
+}
+
+/* 内容区 */
+.portal-main {
+  flex: 1;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px 20px 40px;
+}
+
+/* 底部 */
+.portal-footer {
+  text-align: center;
+  padding: 18px 0;
+  font-size: 12px;
+  color: var(--portal-text-muted);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+@media (max-width: 900px) {
+  .header-inner {
+    gap: 12px;
+    padding: 0 12px;
+  }
+
+  .brand-name {
+    font-size: 16px;
+  }
+
+  .nav-menu {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .nav-menu::-webkit-scrollbar {
+    display: none;
+  }
+
+  .nav-item {
+    padding: 8px 10px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  .portal-main {
+    padding: 18px 14px 32px;
+  }
+}
+
+@media (max-width: 640px) {
+  .header-inner {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 8px 12px;
+    row-gap: 6px;
+  }
+
+  .header-right {
+    margin-left: auto;
+  }
+
+  .nav-menu {
+    order: 3;
+    flex: 0 0 100%;
+    width: 100%;
+  }
+}

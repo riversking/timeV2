@@ -40,19 +40,14 @@ public class FlowEventBus {
             log.warn("[FlowEventBus] 忽略 null 事件");
             return;
         }
-        try {
-            String eventId = UUID.randomUUID().toString().replace("-", "");
-            String payload = objectMapper.writeValueAsString(event);
-            outboxRepository.append(eventId, event.eventType(), event.instanceId(), payload)
-                    .subscribeOn(Schedulers.boundedElastic())
-                    .subscribe(
-                            ignored -> log.debug("[FlowEventBus] 事件已入箱 type={}, eventId={}, instanceId={}",
-                                    event.eventType(), eventId, event.instanceId()),
-                            e -> log.error("[FlowEventBus] 事件入箱失败 type={}, instanceId={}",
-                                    event.eventType(), event.instanceId(), e));
-        } catch (Exception e) {
-            log.error("[FlowEventBus] 事件序列化失败 type={}, instanceId={}",
-                    event.eventType(), event.instanceId(), e);
-        }
+        String eventId = UUID.randomUUID().toString().replace("-", "");
+        String payload = objectMapper.writeValueAsString(event);
+        outboxRepository.append(eventId, event.eventType(), event.instanceId(), payload)
+                .subscribeOn(Schedulers.boundedElastic())
+                .subscribe(
+                        ignored -> log.debug("[FlowEventBus] 事件已入箱 type={}, eventId={}, instanceId={}",
+                                event.eventType(), eventId, event.instanceId()),
+                        e -> log.error("[FlowEventBus] 事件入箱失败 type={}, instanceId={}",
+                                event.eventType(), event.instanceId(), e));
     }
 }

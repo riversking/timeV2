@@ -14,7 +14,7 @@
     </div>
 
     <!-- ==================== 节点属性 ==================== -->
-    <template v-else-if="isNode">
+    <template v-else-if="selected.kind === 'node'">
       <el-form label-position="top" size="small" class="pp-form">
         <el-form-item label="节点 ID">
           <el-input
@@ -58,6 +58,7 @@
           <el-form-item label="任务模式 taskMode">
             <el-select
               v-model="taskMode"
+              aria-label="任务模式"
               clearable
               placeholder="不设置（系统自动判定）"
               style="width: 100%"
@@ -84,6 +85,7 @@
           <el-form-item label="退回模式 returnMode">
             <el-select
               v-model="returnMode"
+              aria-label="退回模式"
               clearable
               placeholder="TERMINATE（缺省：退回即终止）"
               style="width: 100%"
@@ -148,6 +150,7 @@
               />
               <el-select
                 v-model="rule.targetNodeId"
+                aria-label="目标节点"
                 size="small"
                 placeholder="目标节点（该网关出边目标）"
                 style="width: 100%; margin-bottom: 6px"
@@ -235,10 +238,10 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { nodeTypeMeta, parseOutputMapping } from "@/utils/flowDsl";
+import { nodeTypeMeta, parseOutputMapping, type FlowSelection, type FlowNodeConfig, type DslRuleUi } from "@/utils/approval/flowDsl";
 
 const props = defineProps<{
-  selected: { kind: "node" | "edge"; element: any } | null;
+  selected: FlowSelection | null;
   gatewayTargets: string[];
 }>();
 
@@ -287,7 +290,7 @@ const commitId = () => {
 };
 
 // ==================== 节点 config 便捷读写 ====================
-const nodeConfig = computed<Record<string, any>>(
+const nodeConfig = computed<FlowNodeConfig>(
   () => props.selected?.element?.data?.config || {},
 );
 
@@ -358,7 +361,7 @@ watch(
   { immediate: true },
 );
 
-const rules = computed<any[]>(() =>
+const rules = computed<DslRuleUi[]>(() =>
   Array.isArray(nodeConfig.value.rules) ? nodeConfig.value.rules : [],
 );
 

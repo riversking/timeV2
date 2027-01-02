@@ -1,6 +1,7 @@
 package com.rivers.nba.client;
 
 import com.rivers.core.client.WebClientUtil;
+import com.rivers.nba.utils.IsoDateSupport;
 import com.rivers.core.util.JsonUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -13,7 +14,6 @@ import tools.jackson.databind.JsonNode;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -181,12 +181,9 @@ public class EspnTransactionsClient {
         if (StringUtils.isBlank(raw)) {
             return "";
         }
-        try {
-            return OffsetDateTime.parse(raw).atZoneSameInstant(CHINA_ZONE)
-                    .format(DATE_TIME);
-        } catch (DateTimeParseException e) {
-            return raw;
-        }
+        return IsoDateSupport.parseOffsetDateTime(raw)
+                .map(parsed -> parsed.atZoneSameInstant(CHINA_ZONE).format(DATE_TIME))
+                .orElse(raw);
     }
 
     private static String logo(JsonNode team, String abbr) {

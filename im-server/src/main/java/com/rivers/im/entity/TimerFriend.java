@@ -1,5 +1,6 @@
 package com.rivers.im.entity;
 
+import com.rivers.r2dbc.plus.annotation.LogicalDelete;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -79,6 +80,7 @@ public class TimerFriend implements Serializable {
      * 是否删除
      */
     @Column("is_deleted")
+    @LogicalDelete
     private Integer isDeleted;
 
 

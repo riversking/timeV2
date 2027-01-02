@@ -1,5 +1,7 @@
 package com.rivers.im.support;
 
+import com.rivers.im.record.UserProfile;
+
 import com.rivers.im.mapper.PortalUserMapper;
 import com.rivers.im.mapper.TimerUserMapper;
 import lombok.RequiredArgsConstructor;

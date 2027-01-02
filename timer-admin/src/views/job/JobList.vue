@@ -151,13 +151,33 @@ const currentPage = ref(1);
 const pageSize = ref(10);
 const total = ref(0);
 
+interface JobPayload {
+  id?: number;
+  jobName: string;
+  taskName: string;
+  cron: string;
+  serverName: string;
+  email: string;
+}
+
+interface JobRow {
+  id?: number;
+  jobName: string;
+  taskName?: string;
+  cron?: string;
+  serverName?: string;
+  status?: string;
+  lastRunTime?: string;
+  [key: string]: unknown;
+}
+
 // 数据列表
-const jobs = ref<any[]>([]);
+const jobs = ref<JobRow[]>([]);
 const loading = ref(false);
 
 // 模态框控制
 const showAddJobModal = ref(false);
-const editingJob = ref<any>(null);
+const editingJob = ref<JobPayload | null>(null);
 
 // 获取任务列表
 const fetchJobList = async () => {
@@ -172,8 +192,7 @@ const fetchJobList = async () => {
     if (response.code !== 200) {
       ElMessage.error(response.message || "获取任务列表失败");
     }
-    jobs.value = response.data.jobs || [];
-    console.log("任务列表:", jobs.value);
+    jobs.value = (response.data.jobs || []) as JobRow[];
     total.value = response.data.total || 0;
   } catch (error) {
     ElMessage.error("获取任务列表失败");
@@ -207,7 +226,7 @@ const handleAddJob = () => {
 };
 
 // 编辑任务
-const handleEdit = async (row: any) => {
+const handleEdit = async (row: JobRow) => {
   try {
     const response = await getJobDetail({
       id: row.id,
@@ -216,7 +235,7 @@ const handleEdit = async (row: any) => {
       ElMessage.error(response.message);
       return;
     }
-    editingJob.value = { ...response.data };
+    editingJob.value = { ...(response.data as JobPayload) };
   } catch (error) {
     console.error("获取任务详情失败:", error);
     ElMessage.error("获取任务详情失败");
@@ -226,7 +245,7 @@ const handleEdit = async (row: any) => {
 };
 
 // 保存任务
-const handleSaveJob = async (jobData: any) => {
+const handleSaveJob = async (jobData: JobPayload) => {
   try {
     const response = await saveTaskInfo(jobData);
     if (response.code !== 200) {
@@ -243,7 +262,7 @@ const handleSaveJob = async (jobData: any) => {
 };
 
 // 更新任务
-const handleUpdateJob = async (jobData: any) => {
+const handleUpdateJob = async (jobData: JobPayload) => {
   try {
     const response = await updateTaskInfo(jobData);
     if (response.code !== 200) {
@@ -260,7 +279,7 @@ const handleUpdateJob = async (jobData: any) => {
 };
 
 // 删除任务
-const handleDelete = (row: any) => {
+const handleDelete = (row: JobRow) => {
   ElMessageBox.confirm(`确定要删除任务 "${row.jobName}" 吗？`, "提示", {
     confirmButtonText: "确定",
     cancelButtonText: "取消",
@@ -284,7 +303,7 @@ const handleDelete = (row: any) => {
 };
 
 // 启动任务
-const handleStart = async (row: any) => {
+const handleStart = async (row: JobRow) => {
   try {
     const params = {
       id: row.id,
@@ -302,7 +321,7 @@ const handleStart = async (row: any) => {
 };
 
 // 暂停任务
-const handlePause = async (row: any) => {
+const handlePause = async (row: JobRow) => {
   try {
     const params = {
       id: row.id,
@@ -319,7 +338,7 @@ const handlePause = async (row: any) => {
   }
 };
 
-const handleRun = async (row: any) => {
+const handleRun = async (row: JobRow) => {
   try {
     const params = {
       id: row.id,

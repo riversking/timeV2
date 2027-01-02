@@ -4,14 +4,10 @@ import com.rivers.ai.entity.AiSkillPref;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
-import reactor.core.publisher.Flux;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Mono;
 
-public interface AiSkillPrefRepository extends ReactiveCrudRepository<AiSkillPref, Long> {
-
-    @Query("SELECT * FROM ai_skill_pref WHERE user_id = :userId")
-    Flux<AiSkillPref> findByUserId(@Param("userId") String userId);
+public interface AiSkillPrefRepository extends R2dbcPlusRepository<AiSkillPref> {
 
     @Modifying
     @Query("INSERT INTO ai_skill_pref(user_id, skill_key, enabled, update_time)"

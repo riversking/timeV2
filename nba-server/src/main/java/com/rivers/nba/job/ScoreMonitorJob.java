@@ -4,7 +4,7 @@ import com.rivers.nba.client.EspnScoreboardClient;
 import com.rivers.nba.client.EspnScoreboardClient.EspnGame;
 import com.rivers.nba.entity.Game;
 import com.rivers.nba.repository.GameRepository;
-import com.rivers.nba.service.ScorePushService;
+import com.rivers.nba.service.impl.ScorePushServiceImpl;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.apache.commons.lang3.StringUtils;
@@ -61,11 +61,11 @@ public class ScoreMonitorJob {
 
     private final GameRepository gameRepository;
 
-    private final ScorePushService scorePushService;
+    private final ScorePushServiceImpl scorePushService;
 
     private final EspnScoreboardClient espnScoreboardClient;
 
-    public ScoreMonitorJob(GameRepository gameRepository, ScorePushService scorePushService,
+    public ScoreMonitorJob(GameRepository gameRepository, ScorePushServiceImpl scorePushService,
                            EspnScoreboardClient espnScoreboardClient) {
         this.gameRepository = gameRepository;
         this.scorePushService = scorePushService;

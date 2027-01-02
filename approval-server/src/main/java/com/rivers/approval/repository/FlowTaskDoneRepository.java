@@ -1,27 +1,26 @@
 package com.rivers.approval.repository;
 
 import com.rivers.approval.entity.FlowTaskDone;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import org.springframework.stereotype.Repository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 @Repository
-public interface FlowTaskDoneRepository extends ReactiveCrudRepository<FlowTaskDone, Long> {
+public interface FlowTaskDoneRepository extends R2dbcPlusRepository<FlowTaskDone> {
 
     /**
      * 实例下全部已办任务（流程跟踪）
      */
-    @Query("""
-            SELECT * FROM flow_task_done
-            WHERE instance_id = :instanceId
-            AND is_deleted = 0
-            ORDER BY end_time ASC
-            """)
-    Flux<FlowTaskDone> findByInstanceId(Long instanceId);
+    default Flux<FlowTaskDone> findByInstanceId(Long instanceId) {
+        return selectList(LambdaQuery.of(FlowTaskDone.class)
+                .eq(FlowTaskDone::getInstanceId, instanceId)
+                .orderByAsc(FlowTaskDone::getEndTime));
+    }
 
     /**
      * 某人的已办列表

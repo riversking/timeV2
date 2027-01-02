@@ -4,7 +4,6 @@ import { getUserMenu } from "@/api/user";
 import { getCurrentUser } from "@/api/user";
 import { MenuTreeVO } from "@/proto";
 import { logoutApi } from "@/api/auth";
-import { getSessionId, clearSessionId } from "@/services/http";
 
 export const useUserStore = defineStore("user", () => {
   const userInfo = ref<{ userId: string; username: string } | null>(null);
@@ -24,10 +23,6 @@ export const useUserStore = defineStore("user", () => {
    * 成功 → 拿到 userId/username，失败 → 跳登录
    */
   const initAuth = async (): Promise<boolean> => {
-    if (!getSessionId()) {
-      userInfo.value = null;
-      return false;
-    }
     try {
       const res = await getCurrentUser();
       if (res.code === 200 && res.data) {
@@ -35,9 +30,8 @@ export const useUserStore = defineStore("user", () => {
         return true;
       }
     } catch {
-      // session 无效
+      // 会话无效（401 已由 http 拦截器处理）
     }
-    clearSessionId();
     userInfo.value = null;
     return false;
   };
@@ -47,7 +41,6 @@ export const useUserStore = defineStore("user", () => {
     try {
       await logoutApi();
     } finally {
-      clearSessionId();
       userInfo.value = null;
       menuList.value = [];
       window.location.href = "/login";

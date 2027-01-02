@@ -11,6 +11,7 @@ import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 
@@ -43,7 +44,7 @@ public class FlowHistoryRecorder {
             containerFactory = FlowRabbitConfig.LISTENER_FACTORY)
     public void onAuditEvent(FlowEvent event) {
         // 阻塞至落库链完成再取下一条：单消费者严格串行，避免多任务事件交叉写跟踪行
-        saveRecord(event).block();
+        saveRecord(event).block(Duration.ofSeconds(10));
     }
 
     private Mono<Void> saveRecord(FlowEvent event) {

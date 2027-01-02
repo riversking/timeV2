@@ -36,6 +36,7 @@
           <el-select
             v-if="seasonStats.length > 1"
             v-model="selectedSeason"
+            aria-label="选择赛季"
             size="small"
             class="season-select"
             placeholder="选择赛季"
@@ -44,7 +45,7 @@
               v-for="s in seasonStats"
               :key="s.season"
               :label="seasonLabel(s.season)"
-              :value="s.season"
+              :value="s.season ?? 0"
             />
           </el-select>
         </div>
@@ -171,6 +172,7 @@
 import { computed, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { getPlayerDetail, getPlayerSeasonStats } from "@/api/portal";
+import type { PlayerLeagueCompareItem, PlayerHistoryRow, PlayerSeasonStat, PortalPlayer } from "@/types/portal/portalEntities";
 
 const props = defineProps<{
   modelValue: boolean;
@@ -187,11 +189,11 @@ const visible = computed({
 });
 
 const detailLoading = ref(false);
-const currentPlayer = ref<any>(null);
-const seasonStats = ref<any[]>([]);
+const currentPlayer = ref<PortalPlayer | null>(null);
+const seasonStats = ref<PlayerSeasonStat[]>([]);
 const statsLoading = ref(false);
 const selectedSeason = ref<number | null>(null);
-const seasonHistory = ref<any[]>([]);
+const seasonHistory = ref<PlayerHistoryRow[]>([]);
 const historyType = ref(2);
 
 const historyRows = computed(() =>
@@ -202,21 +204,22 @@ const currentSeasonStat = computed(
   () => seasonStats.value.find((s) => s.season === selectedSeason.value) || null,
 );
 
-const seasonLabel = (season: number) => `${season - 1}-${String(season).slice(2)}`;
+const seasonLabel = (season?: number) =>
+  season === undefined ? "-" : `${season - 1}-${String(season).slice(2)}`;
 
-const oneDecimal = (value: any) => Number(value || 0).toFixed(1);
+const oneDecimal = (value?: number | string) => Number(value || 0).toFixed(1);
 
-const pctText = (value: any) => (Number(value || 0) > 0 ? `${oneDecimal(value)}%` : "-");
+const pctText = (value?: number | string) => (Number(value || 0) > 0 ? `${oneDecimal(value)}%` : "-");
 
 const leagueItems = computed(() => {
-  const items = (currentSeasonStat.value?.leagueCompare || []) as any[];
+  const items: PlayerLeagueCompareItem[] = currentSeasonStat.value?.leagueCompare || [];
   return items.map((it) => {
     const max = Number(it.leagueMax || 0);
     const scale = max > 0 ? max : 1;
     const pct = (v: number) => Math.min(100, Math.max(v > 0 ? 2 : 0, (v / scale) * 100));
     return {
-      key: it.key,
-      label: it.label,
+      key: it.key || "",
+      label: it.label || "",
       rank: Number(it.rank || 0),
       totalPlayers: Number(it.totalPlayers || 0),
       value: oneDecimal(it.playerValue),
@@ -260,8 +263,8 @@ const fetchSeasonStats = async (playerId: number) => {
   try {
     const res = await getPlayerSeasonStats({ playerId });
     if (res.code === 200) {
-      seasonStats.value = res.data?.seasons || [];
-      seasonHistory.value = res.data?.history || [];
+      seasonStats.value = (res.data?.seasons || []) as PlayerSeasonStat[];
+      seasonHistory.value = (res.data?.history || []) as PlayerHistoryRow[];
       selectedSeason.value = seasonStats.value[0]?.season ?? null;
     }
   } catch (error) {
@@ -278,7 +281,7 @@ const load = async (playerId: number) => {
   try {
     const res = await getPlayerDetail({ playerId });
     if (res.code === 200) {
-      currentPlayer.value = res.data?.player || null;
+      currentPlayer.value = (res.data?.player || null) as PortalPlayer | null;
     } else {
       ElMessage.error(res.message || "获取球员详情失败");
     }
@@ -308,331 +311,7 @@ const onImgError = (e: Event) => {
 };
 </script>
 
-<style scoped>
-.detail-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.detail-title .name {
-  font-size: 18px;
-  font-weight: 700;
-  color: #1e293b;
-}
-
-.detail-title .badge {
-  font-size: 12px;
-  font-weight: 600;
-  color: #ea580c;
-  background: rgba(249, 115, 22, 0.12);
-  border-radius: 20px;
-  padding: 3px 10px;
-}
-
-.detail-body {
-  min-height: 180px;
-}
-
-.detail-layout {
-  display: flex;
-  gap: 18px;
-  align-items: flex-start;
-}
-
-.detail-photo {
-  flex-shrink: 0;
-  width: 150px;
-  border-radius: 12px;
-  overflow: hidden;
-  background: #f1f5f9;
-}
-
-.detail-photo img {
-  width: 100%;
-  display: block;
-}
-
-.detail-desc {
-  flex: 1;
-}
-
-.season-block {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px dashed #e2e8f0;
-}
-
-.season-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.season-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: #1e293b;
-}
-
-.season-team {
-  font-size: 12px;
-  font-weight: 600;
-  color: #ea580c;
-  background: rgba(249, 115, 22, 0.12);
-  border-radius: 12px;
-  padding: 2px 8px;
-}
-
-.season-select {
-  width: 120px;
-  margin-left: auto;
-}
-
-.league-block {
-  margin-bottom: 14px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-}
-
-.league-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-bottom: 10px;
-  flex-wrap: wrap;
-}
-
-.league-title {
-  font-size: 13px;
-  font-weight: 700;
-  color: #0f172a;
-}
-
-.league-sub {
-  font-size: 11px;
-  color: #94a3b8;
-}
-
-.league-legend {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-left: auto;
-  font-size: 11px;
-  color: #64748b;
-}
-
-.league-legend .dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 3px;
-  margin-left: 6px;
-}
-
-.league-legend .dot:first-child {
-  margin-left: 0;
-}
-
-.dot-max {
-  background: #e2e8f0;
-  border: 1px solid #cbd5e1;
-}
-
-.dot-self {
-  background: linear-gradient(180deg, #fb923c, #f97316);
-}
-
-.dot-avg {
-  background: #94a3b8;
-}
-
-.bar-chart {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px;
-  padding: 22px 4px 0;
-}
-
-.bar-group {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.bar-plot {
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  height: 150px;
-  border-bottom: 1px solid #e2e8f0;
-}
-
-.bar {
-  position: relative;
-  width: 18px;
-  min-height: 2px;
-  border-radius: 4px 4px 0 0;
-}
-
-.bar-self {
-  background: linear-gradient(180deg, #fb923c, #f97316);
-}
-
-.bar-avg {
-  background: #94a3b8;
-}
-
-.bar-max {
-  background: #e2e8f0;
-  border: 1px solid #cbd5e1;
-  border-bottom: none;
-}
-
-.bar-value {
-  position: absolute;
-  bottom: calc(100% + 3px);
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 10.5px;
-  font-weight: 700;
-  color: #475569;
-  white-space: nowrap;
-}
-
-.bar-self .bar-value {
-  color: #ea580c;
-}
-
-.bar-label {
-  font-size: 12px;
-  font-weight: 700;
-  color: #475569;
-}
-
-.league-ranks {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
-  padding-top: 9px;
-  border-top: 1px dashed #e2e8f0;
-}
-
-.ranks-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: #475569;
-}
-
-.rank-chip {
-  font-size: 12px;
-  color: #475569;
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 999px;
-  padding: 2px 8px;
-}
-
-.rank-chip b {
-  color: #ea580c;
-}
-
-.ranks-total {
-  margin-left: auto;
-  font-size: 11px;
-  color: #94a3b8;
-}
-
-.season-body {
-  min-height: 96px;
-}
-
-.season-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.season-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 12px 6px;
-  border-radius: 10px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-}
-
-.season-item .stat-value {
-  font-size: 20px;
-  font-weight: 800;
-  color: #0f172a;
-}
-
-.season-item .stat-label {
-  font-size: 12px;
-  color: #64748b;
-}
-
-.history-block {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px dashed #e2e8f0;
-}
-
-.history-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
-}
-
-.history-table :deep(.el-table__cell) {
-  padding: 5px 0;
-}
-
-.history-table :deep(.el-table__header .cell) {
-  white-space: nowrap;
-}
-
-@media (max-width: 900px) {
-  .detail-layout {
-    flex-direction: column;
-  }
-  .bar-chart {
-    gap: 4px;
-  }
-  .bar-plot {
-    height: 120px;
-    gap: 5px;
-  }
-  .bar {
-    width: 14px;
-  }
-}
-
-@media (max-width: 600px) {
-  .season-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .bar-chart {
-    grid-template-columns: repeat(5, 84px);
-    justify-content: start;
-    overflow-x: auto;
-  }
-}
-</style>
+<style scoped src="./PortalPlayerDialog.css"></style>
 
 <style>
 /* 详情弹窗限宽并允许内容区滚动 */

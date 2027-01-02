@@ -3,11 +3,8 @@ package com.rivers.moment.repository;
 import com.rivers.moment.entity.MomentLike;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
-import reactor.core.publisher.Flux;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Mono;
-
-import java.util.Collection;
 
 /**
  * <p>
@@ -17,14 +14,7 @@ import java.util.Collection;
  * @author rivers
  * @since 2026-10-19
  */
-public interface MomentLikeRepository extends ReactiveCrudRepository<MomentLike, Long> {
-
-    Mono<MomentLike> findByMomentIdAndUserId(long momentId, String userId);
-
-    Flux<MomentLike> findByMomentIdInAndUserIdAndIsDeleted(Collection<Long> momentIds,
-                                                           String userId, int isDeleted);
-
-    Mono<Long> countByMomentIdAndIsDeleted(long momentId, int isDeleted);
+public interface MomentLikeRepository extends R2dbcPlusRepository<MomentLike> {
 
     /**
      * 原子切换点赞态：唯一键冲突时翻转 is_deleted，避免并发重复点赞

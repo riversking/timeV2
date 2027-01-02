@@ -31,6 +31,7 @@
           <img
             v-if="logoUrl(t)"
             :src="logoUrl(t)"
+            :alt="`${t.name} 队标`"
             class="team-logo"
             loading="lazy"
             @error="onImgError"
@@ -40,7 +41,7 @@
         <div class="team-name">{{ t.name }}</div>
         <div class="team-city">{{ t.city }}</div>
         <div class="team-tags">
-          <span class="tag conf">{{ confLabel(t.conference) }}</span>
+          <span class="tag conf">{{ confLabel(t.conference || "") }}</span>
           <span class="tag division">{{ t.division }}</span>
         </div>
         <button
@@ -60,6 +61,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from "vue";
+import { nbaTeamLogoUrl } from "@/utils/portal/cdn";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import {
@@ -67,8 +69,9 @@ import {
   joinCommunity,
   leaveCommunity,
 } from "@/api/portal";
-import { useClientAuth } from "@/composables/useClientAuth";
-import { useTeams } from "@/composables/useTeams";
+import { useClientAuth } from "@/composables/portal/useClientAuth";
+import { useTeams } from "@/composables/portal/useTeams";
+import type { SportsTeam } from "@/types/portal/portalSports";
 
 const router = useRouter();
 const { isClientLoggedIn, openLoginDialog } = useClientAuth();
@@ -88,7 +91,7 @@ const confOptions = [
   { label: "西部", value: "Western" },
 ];
 
-const confLabel = (conf: string) => {
+const confLabel = (conf?: string) => {
   if (conf === "Eastern") return "东部";
   if (conf === "Western") return "西部";
   return conf || "-";
@@ -101,9 +104,9 @@ const filteredTeams = computed(() =>
 );
 
 /** NBA 官方 CDN 队标 */
-const logoUrl = (t: any) =>
+const logoUrl = (t: SportsTeam) =>
   t?.nbaDotComTeamId
-    ? `https://cdn.nba.com/logos/nba/${t.nbaDotComTeamId}/global/L/logo.svg`
+    ? nbaTeamLogoUrl(t)
     : "";
 
 const fetchTeams = async () => {
@@ -129,7 +132,7 @@ const goTeamDetail = (teamId: number | string) => {
 };
 
 /** 卡片点击：详情门控——未登录先提示登录 */
-const handleCardClick = (t: any) => {
+const handleCardClick = (t: SportsTeam) => {
   if (!isClientLoggedIn.value) {
     ElMessage.warning("查看球队详情需要登录");
     pendingTeamId.value = t.teamId;
@@ -174,7 +177,7 @@ const updateCommunity = async (teamId: number, join: boolean) => {
   }
 };
 
-const toggleCommunity = async (t: any) => {
+const toggleCommunity = async (t: SportsTeam) => {
   const teamId = Number(t.teamId);
   if (!isClientLoggedIn.value) {
     pendingJoinTeamId.value = teamId;
@@ -218,175 +221,4 @@ onMounted(() => {
 });
 </script>
 
-<style scoped>
-.page-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  margin-bottom: 24px;
-  gap: 20px;
-  flex-wrap: wrap;
-}
-
-.page-title {
-  margin: 0 0 6px;
-  font-size: 26px;
-  font-weight: 800;
-  color: #f1f5f9;
-}
-
-.page-sub {
-  margin: 0;
-  font-size: 13px;
-  color: #94a3b8;
-}
-
-.conf-filter {
-  display: flex;
-  gap: 8px;
-}
-
-.filter-btn {
-  padding: 7px 18px;
-  border-radius: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: transparent;
-  color: #94a3b8;
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.filter-btn:hover {
-  color: #f1f5f9;
-  border-color: rgba(255, 255, 255, 0.3);
-}
-
-.filter-btn.active {
-  color: #fff;
-  background: linear-gradient(135deg, #f97316, #ea580c);
-  border-color: transparent;
-  font-weight: 600;
-}
-
-/* 球队网格 */
-.team-grid {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 16px;
-  min-height: 220px;
-}
-
-.team-card {
-  background: rgba(30, 41, 59, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 14px;
-  padding: 20px 12px 14px;
-  text-align: center;
-  cursor: pointer;
-  transition: all 0.22s ease;
-}
-
-.team-card:hover {
-  transform: translateY(-4px);
-  border-color: rgba(249, 115, 22, 0.5);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
-}
-
-.logo-box {
-  width: 72px;
-  height: 72px;
-  margin: 0 auto 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.team-logo {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.logo-fallback {
-  font-size: 18px;
-  font-weight: 800;
-  color: #64748b;
-}
-
-.team-name {
-  font-size: 15px;
-  font-weight: 700;
-  color: #f1f5f9;
-  margin-bottom: 2px;
-}
-
-.team-city {
-  font-size: 12px;
-  color: #94a3b8;
-  margin-bottom: 10px;
-}
-
-.team-tags {
-  display: flex;
-  justify-content: center;
-  gap: 6px;
-}
-
-.tag {
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 10px;
-}
-
-.tag.conf {
-  color: #fb923c;
-  background: rgba(249, 115, 22, 0.12);
-}
-
-.tag.division {
-  color: #93c5fd;
-  background: rgba(59, 130, 246, 0.12);
-}
-
-.join-btn {
-  width: 100%;
-  margin-top: 10px;
-  padding: 6px 0;
-  border-radius: 16px;
-  border: 1px solid rgba(249, 115, 22, 0.45);
-  background: rgba(249, 115, 22, 0.08);
-  color: #fb923c;
-  font-size: 12px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.join-btn:hover:not(:disabled) {
-  background: rgba(249, 115, 22, 0.18);
-}
-
-.join-btn.joined {
-  border-color: rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.04);
-  color: #94a3b8;
-}
-
-.join-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-/* 响应式 */
-@media (max-width: 1100px) {
-  .team-grid {
-    grid-template-columns: repeat(4, 1fr);
-  }
-}
-
-@media (max-width: 900px) {
-  .team-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-</style>
+<style scoped src="./PortalTeams.css"></style>

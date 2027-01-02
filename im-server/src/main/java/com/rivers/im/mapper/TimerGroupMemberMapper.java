@@ -1,49 +1,33 @@
 package com.rivers.im.mapper;
 
 import com.rivers.im.entity.TimerGroupMember;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-public interface TimerGroupMemberMapper extends ReactiveCrudRepository<TimerGroupMember, Long> {
+public interface TimerGroupMemberMapper extends R2dbcPlusRepository<TimerGroupMember> {
 
     /** 群消息推送等内部扇出场景使用：流式返回全部成员，不用于接口列表 */
-    @Query("SELECT id, group_id, user_id, role, nickname, joined_at " +
-            "FROM timer_group_member " +
-            "WHERE group_id = :groupId " +
-            "  AND is_deleted = 0")
-    Flux<TimerGroupMember> selectByGroupId(@Param("groupId") Long groupId);
+    default Flux<TimerGroupMember> selectByGroupId(Long groupId) {
+        return selectList(LambdaQuery.of(TimerGroupMember.class)
+                .eq(TimerGroupMember::getGroupId, groupId));
+    }
 
-    @Query("SELECT id, group_id, user_id, role, nickname, joined_at " +
-            "FROM timer_group_member " +
-            "WHERE group_id = :groupId " +
-            "  AND is_deleted = 0 " +
-            "ORDER BY role DESC, joined_at ASC " +
-            "LIMIT :limit OFFSET :offset")
-    Flux<TimerGroupMember> selectByGroupIdPage(@Param("groupId") Long groupId,
-                                               @Param("limit") int limit,
-                                               @Param("offset") long offset);
+    default Flux<Long> selectGroupIdsByUserId(String userId) {
+        return selectList(LambdaQuery.of(TimerGroupMember.class)
+                        .eq(TimerGroupMember::getUserId, userId))
+                .map(TimerGroupMember::getGroupId);
+    }
 
-    @Query("SELECT COUNT(*) FROM timer_group_member " +
-            "WHERE group_id = :groupId AND is_deleted = 0")
-    Mono<Long> countByGroupId(@Param("groupId") Long groupId);
-
-    @Query("SELECT group_id FROM timer_group_member " +
-            "WHERE user_id = :userId " +
-            "  AND is_deleted = 0")
-    Flux<Long> selectGroupIdsByUserId(@Param("userId") String userId);
-
-    @Query("SELECT id, group_id, user_id, role, nickname, joined_at " +
-            "FROM timer_group_member " +
-            "WHERE group_id = :groupId " +
-            "  AND user_id = :userId " +
-            " AND is_deleted = 0 " +
-            "LIMIT 1")
-    Mono<TimerGroupMember> selectByGroupIdAndUserId(@Param("groupId") Long groupId,
-                                                    @Param("userId") String userId);
+    default Mono<TimerGroupMember> selectByGroupIdAndUserId(Long groupId, String userId) {
+        return selectFirst(LambdaQuery.of(TimerGroupMember.class)
+                .eq(TimerGroupMember::getGroupId, groupId)
+                .eq(TimerGroupMember::getUserId, userId));
+    }
 
     @Modifying
     @Query("UPDATE timer_group_member SET " +
@@ -65,9 +49,11 @@ public interface TimerGroupMemberMapper extends ReactiveCrudRepository<TimerGrou
     Mono<Integer> deleteAllMembers(@Param("groupId") Long groupId,
                                        @Param("operator") String operator);
 
-    @Query("SELECT COUNT(*) FROM timer_group_member " +
-            "WHERE group_id = :groupId AND is_deleted = 0")
-    Mono<Integer> selectMembersCount(@Param("groupId") Long groupId);
+    default Mono<Integer> selectMembersCount(Long groupId) {
+        return selectCount(LambdaQuery.of(TimerGroupMember.class)
+                .eq(TimerGroupMember::getGroupId, groupId))
+                .map(Math::toIntExact);
+    }
 
     /**
      * 幂等写入群成员：(group_id, user_id) 唯一约束 + upsert。

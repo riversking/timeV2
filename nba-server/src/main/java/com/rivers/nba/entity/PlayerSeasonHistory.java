@@ -1,5 +1,6 @@
 package com.rivers.nba.entity;
 
+import com.rivers.r2dbc.plus.annotation.LogicalDelete;
 import lombok.Data;
 import org.springframework.data.relational.core.mapping.Table;
 
@@ -32,6 +33,8 @@ public class PlayerSeasonHistory implements Serializable {
     private String updateUser;
 
     private LocalDateTime updateTime;
+
+    @LogicalDelete
 
     private Integer isDeleted;
 

@@ -38,7 +38,7 @@ export async function updatePortalJersey(jerseyNumber: number) {
 /**
  * 球员分页查询（公开）
  */
-export async function getPlayerPage(data: any) {
+export async function getPlayerPage(data: unknown) {
   return clientHttp
     .post(`${API_PREFIX}/player/getPlayerPage`, data)
     .then((res) => res.data);
@@ -47,7 +47,7 @@ export async function getPlayerPage(data: any) {
 /**
  * 球队分页查询（公开）
  */
-export async function getTeamPage(data: any) {
+export async function getTeamPage(data: unknown) {
   return clientHttp
     .post(`${API_PREFIX}/team/getTeamPage`, data)
     .then((res) => res.data);
@@ -56,7 +56,7 @@ export async function getTeamPage(data: any) {
 /**
  * 赛程分页查询（公开，支持 season/date/teamId 筛选，按比赛日正序）
  */
-export async function getGamePage(data: any) {
+export async function getGamePage(data: unknown) {
   return clientHttp
     .post(`${API_PREFIX}/game/getGamePage`, data)
     .then((res) => res.data);
@@ -81,7 +81,7 @@ export function openScoreStream(): EventSource {
 /**
  * 比赛日历（公开，按月汇总每天场次，支持 season/teamId 筛选）
  */
-export async function getGameCalendar(data: any) {
+export async function getGameCalendar(data: unknown) {
   return clientHttp
     .post(`${API_PREFIX}/game/getGameCalendar`, data)
     .then((res) => res.data);
@@ -90,7 +90,7 @@ export async function getGameCalendar(data: any) {
 /**
  * 比赛详情（公开，含每节比分与双方球员数据，实时取数据源）
  */
-export async function getGameDetail(data: any) {
+export async function getGameDetail(data: unknown) {
   return clientHttp
     .post(`${API_PREFIX}/game/getGameDetail`, data)
     .then((res) => res.data);
@@ -99,7 +99,7 @@ export async function getGameDetail(data: any) {
 /**
  * 球队排名（公开，东西部与分区名次由服务端按胜率计算）
  */
-export async function getTeamStandings(data: any) {
+export async function getTeamStandings(data: unknown) {
   return clientHttp
     .post(`${API_PREFIX}/ranking/getTeamStandings`, data)
     .then((res) => res.data);
@@ -108,7 +108,7 @@ export async function getTeamStandings(data: any) {
 /**
  * 球员数据排名（公开，value 为场均数值，命中率为百分比）
  */
-export async function getPlayerStatLeaders(data: any) {
+export async function getPlayerStatLeaders(data: unknown) {
   return clientHttp
     .post(`${API_PREFIX}/ranking/getPlayerStatLeaders`, data)
     .then((res) => res.data);
@@ -117,7 +117,7 @@ export async function getPlayerStatLeaders(data: any) {
 /**
  * 每日最佳（公开，指定比赛日单场数据榜，date 缺省取最近一个有完赛的比赛日）
  */
-export async function getDailyLeaders(data: any) {
+export async function getDailyLeaders(data: unknown) {
   return clientHttp
     .post(`${API_PREFIX}/ranking/getDailyLeaders`, data)
     .then((res) => res.data);
@@ -126,7 +126,7 @@ export async function getDailyLeaders(data: any) {
 /**
  * NBA 新闻资讯（公开，含配图）
  */
-export async function getNews(data: any) {
+export async function getNews(data: unknown) {
   return clientHttp
     .post(`${API_PREFIX}/news/getNews`, data)
     .then((res) => res.data);
@@ -135,7 +135,7 @@ export async function getNews(data: any) {
 /**
  * NBA 新闻详情（公开，返回清洗后的正文 HTML）
  */
-export async function getNewsDetail(data: any) {
+export async function getNewsDetail(data: unknown) {
   return clientHttp
     .post(`${API_PREFIX}/news/getNewsDetail`, data)
     .then((res) => res.data);
@@ -147,7 +147,7 @@ export async function getNewsDetail(data: any) {
 export async function getEspnTransactions(data: {
   currentPage?: number;
   pageSize?: number;
-  teamId?: string;
+  teamId?: string | number;
 }) {
   return clientHttp
     .post(`${API_PREFIX}/transaction/getEspnTransactionPage`, data || {})
@@ -202,7 +202,7 @@ export async function getDraftAthlete(season: number | null, athleteId: string) 
 /**
  * 球员详情（需登录）
  */
-export async function getPlayerDetail(data: any) {
+export async function getPlayerDetail(data: unknown) {
   return clientHttp
     .post(`${API_PREFIX}/player/getPlayerDetail`, data)
     .then((res) => res.data);
@@ -220,7 +220,7 @@ export async function getPlayerSeasonStats(data: { playerId: number }) {
 /**
  * 球队详情（需登录）
  */
-export async function getTeamDetail(data: any) {
+export async function getTeamDetail(data: unknown) {
   return clientHttp
     .post(`${API_PREFIX}/team/getTeamDetail`, data)
     .then((res) => res.data);

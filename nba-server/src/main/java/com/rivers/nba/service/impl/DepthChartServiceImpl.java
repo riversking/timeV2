@@ -9,6 +9,7 @@ import com.rivers.nba.GetDepthChartsReq;
 import com.rivers.nba.GetDepthChartsRes;
 import com.rivers.nba.entity.DepthChart;
 import com.rivers.nba.repository.DepthChartRepository;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import com.rivers.nba.service.IDepthChartService;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
@@ -98,24 +99,21 @@ public class DepthChartServiceImpl implements IDepthChartService {
         int currentPage = PageUtils.page(req.getCurrentPage());
         int pageSize = PageUtils.size(req.getPageSize());
         int teamId = req.getTeamId();
-        long offset = PageUtils.offset(currentPage, pageSize);
-        Mono<Long> countMono = depthChartRepository.countAll();
-        if (teamId > 0) {
-            countMono = depthChartRepository.countByTeam(teamId);
-        }
-        return countMono
-                .flatMap(total -> {
-                    if (total == 0) {
-                        return Mono.just(ResultVO.ok(GetDepthChartsRes.newBuilder().getDefaultInstanceForType()));
+        LambdaQuery<DepthChart> query = LambdaQuery.of(DepthChart.class)
+                .eqIfPresent(DepthChart::getTeamId, teamId > 0 ? teamId : null)
+                .orderByAsc(DepthChart::getId);
+        return depthChartRepository.selectPage(query, currentPage, pageSize)
+                .map(result -> {
+                    if (result.total() == 0) {
+                        return ResultVO.ok(GetDepthChartsRes.newBuilder().getDefaultInstanceForType());
                     }
-                    return getPageFlux(teamId, pageSize, offset)
+                    List<DepthChartInfo> list = result.records().stream()
                             .map(this::toProto)
-                            .collectList()
-                            .map(list -> GetDepthChartsRes.newBuilder()
-                                    .setTotal(total)
-                                    .addAllDepthCharts(list)
-                                    .build())
-                            .map(ResultVO::ok);
+                            .toList();
+                    return ResultVO.ok(GetDepthChartsRes.newBuilder()
+                            .setTotal(result.total())
+                            .addAllDepthCharts(list)
+                            .build());
                 });
     }
 
@@ -123,13 +121,4 @@ public class DepthChartServiceImpl implements IDepthChartService {
         return ProtoBeanMapper.copy(d, DepthChartInfo.newBuilder(), ProtoCopyOptions.DATE_TIME).build();
     }
 
-    /**
-     * 按条件选择分页查询流（teamId > 0 按球队过滤，否则全量）
-     */
-    private Flux<DepthChart> getPageFlux(int teamId, int pageSize, long offset) {
-        if (teamId > 0) {
-            return depthChartRepository.pageByTeam(teamId, pageSize, offset);
-        }
-        return depthChartRepository.pageAll(pageSize, offset);
-    }
 }

@@ -2,6 +2,7 @@ package com.rivers.approval.mq;
 
 import com.rivers.approval.engine.FlowExecutor;
 import com.rivers.approval.event.FlowEventMetadata;
+import com.rivers.approval.event.NodeIdentity;
 import com.rivers.approval.event.NodeCompletedEvent;
 import com.rivers.approval.repository.FlowEventOutboxRepository;
 import org.junit.jupiter.api.Test;
@@ -61,6 +62,6 @@ class FlowEventConsumerTest {
 
     private static NodeCompletedEvent nodeCompletedEvent() {
         var meta = FlowEventMetadata.of(9L, "INST-9", "NODE_COMPLETED");
-        return NodeCompletedEvent.of(meta, 1L, "n1", "节点", "USER_TASK", Map.of(), null);
+        return NodeCompletedEvent.of(meta, new NodeIdentity(1L, "n1", "节点", "USER_TASK"), Map.of(), null);
     }
 }

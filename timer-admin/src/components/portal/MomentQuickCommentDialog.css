@@ -1,0 +1,92 @@
+.avatar {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--portal-brand-strong), #ea580c);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.moment-head .avatar {
+  width: 40px;
+  height: 40px;
+  font-size: 15px;
+}
+
+.dialog-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+.logo-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--portal-brand-strong), #ea580c);
+  box-shadow: 0 0 8px rgba(249, 115, 22, 0.7);
+}
+
+.quick-moment {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.quick-avatar {
+  width: 34px;
+  height: 34px;
+  font-size: 13px;
+}
+
+.quick-moment-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.quick-author {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.quick-content {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--portal-text-muted);
+  word-break: break-word;
+}
+
+.detail-head .avatar {
+  width: 42px;
+  height: 42px;
+  font-size: 15px;
+}
+
+.comment-submit {
+  flex-shrink: 0;
+}
+
+.compose-input :deep(.el-textarea__inner) {
+  font-size: 14px;
+  line-height: 1.65;
+}

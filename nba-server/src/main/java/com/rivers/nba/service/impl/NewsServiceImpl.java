@@ -1,5 +1,7 @@
 package com.rivers.nba.service.impl;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.rivers.core.client.WebClientUtil;
 import com.rivers.core.util.JsonUtils;
 import com.rivers.core.vo.ResultVO;
@@ -25,7 +27,6 @@ import tools.jackson.databind.JsonNode;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -53,7 +54,10 @@ public class NewsServiceImpl implements INewsService {
 
     private final AtomicReference<Mono<String>> inflight = new AtomicReference<>();
 
-    private final Map<String, CachedDetail> detailCache = new ConcurrentHashMap<>();
+    private final Cache<String, CachedDetail> detailCache = Caffeine.newBuilder()
+            .maximumSize(DETAIL_CACHE_MAX)
+            .expireAfterWrite(Duration.ofMillis(DETAIL_CACHE_MILLIS))
+            .build();
 
     private final WebClientUtil webClientUtil;
 
@@ -151,17 +155,14 @@ public class NewsServiceImpl implements INewsService {
     }
 
     private Mono<String> loadDetailJson(String id) {
-        CachedDetail cached = detailCache.get(id);
-        if (cached != null && System.currentTimeMillis() - cached.time() < DETAIL_CACHE_MILLIS) {
+        CachedDetail cached = detailCache.getIfPresent(id);
+        if (cached != null) {
             return Mono.just(cached.json());
         }
         return webClientUtil.get(NEWS_DETAIL_URL_PREFIX + id)
                 .doOnNext(json -> {
                     if (StringUtils.isNotBlank(json)) {
-                        if (detailCache.size() >= DETAIL_CACHE_MAX) {
-                            detailCache.clear();
-                        }
-                        detailCache.put(id, new CachedDetail(json, System.currentTimeMillis()));
+                        detailCache.put(id, new CachedDetail(json));
                     }
                 });
     }
@@ -238,7 +239,7 @@ public class NewsServiceImpl implements INewsService {
     private record CachedNews(String json, long time) {
     }
 
-    private record CachedDetail(String json, long time) {
+    private record CachedDetail(String json) {
     }
 
     /**

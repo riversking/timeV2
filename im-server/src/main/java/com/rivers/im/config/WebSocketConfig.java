@@ -1,5 +1,7 @@
 package com.rivers.im.config;
 
+import com.rivers.im.handler.UnifiedWebSocketHandler;
+
 import com.rivers.im.service.impl.AuthHandshakeWebSocketService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;

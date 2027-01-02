@@ -8,7 +8,7 @@ import com.rivers.im.mapper.TimerFriendRequestMapper;
 import com.rivers.im.mapper.TimerMessageMapper;
 import com.rivers.im.router.TopicHandler;
 import com.rivers.im.service.IWebSocketPushService;
-import com.rivers.im.util.SnowflakeIdGenerator;
+import com.rivers.im.utils.SnowflakeIdGenerator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
@@ -39,6 +39,9 @@ public class FriendTopicHandler implements TopicHandler {
     private static final String FRIEND_REJECT = "friend_reject";
     private static final String FRIEND_ACCEPT = "friend_accept";
     private static final String FRIEND_REQUEST = "friend_request";
+    private static final String OP_REQUEST = "request";
+    private static final String OP_ACCEPT = "accept";
+    private static final String OP_REJECT = "reject";
 
     private final TimerFriendRequestMapper timerFriendRequestMapper;
     private final TimerFriendMapper timerFriendMapper;
@@ -58,9 +61,9 @@ public class FriendTopicHandler implements TopicHandler {
     public Mono<Void> handleInbound(String userId, String connId, JsonNode payload) {
         String action = payload.path(ACTION).asString("");
         return switch (action) {
-            case "request" -> handleRequest(userId, payload);
-            case "accept" -> handleAccept(userId, payload);
-            case "reject" -> handleReject(userId, payload);
+            case OP_REQUEST -> handleRequest(userId, payload);
+            case OP_ACCEPT -> handleAccept(userId, payload);
+            case OP_REJECT -> handleReject(userId, payload);
             default -> {
                 log.warn("👥 [Friend] 未知操作: action={}, userId={}", action, userId);
                 yield Mono.empty();

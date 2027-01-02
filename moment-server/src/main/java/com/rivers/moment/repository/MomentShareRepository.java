@@ -3,8 +3,7 @@ package com.rivers.moment.repository;
 import com.rivers.moment.entity.MomentShare;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
-import reactor.core.publisher.Flux;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Mono;
 
 /**
@@ -15,7 +14,7 @@ import reactor.core.publisher.Mono;
  * @author rivers
  * @since 2026-10-21
  */
-public interface MomentShareRepository extends ReactiveCrudRepository<MomentShare, Long> {
+public interface MomentShareRepository extends R2dbcPlusRepository<MomentShare> {
 
     /**
      * 同一用户重复分享幂等：唯一键冲突时恢复记录并刷新分享时间
@@ -32,15 +31,4 @@ public interface MomentShareRepository extends ReactiveCrudRepository<MomentShar
             """)
     Mono<Long> upsert(long momentId, String userId, String userName);
 
-    /**
-     * 分享人列表：按分享时间倒序
-     */
-    @Query("""
-            SELECT * FROM moment_share
-            WHERE moment_id = :momentId AND is_deleted = 0
-            ORDER BY update_time DESC, id DESC LIMIT :limit
-            """)
-    Flux<MomentShare> findShareUsers(long momentId, int limit);
-
-    Mono<Long> countByMomentIdAndIsDeleted(long momentId, int isDeleted);
 }

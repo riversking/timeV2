@@ -59,12 +59,7 @@ public class TaskLogAspect {
             chunkContext.getStepContext().getStepExecution().getExecutionContext()
                     .put(EXECUTION_ID_KEY, executionId);
         }
-        try {
-            taskLogSaveService.saveSync(buildEntity(snapshot, targetIp, executionId, "RUNNING"));
-        } catch (Exception e) {
-            // 日志落库失败不阻断任务分发，但需暴露出来
-            log.error("Failed to save task execution log before dispatch: task={}", snapshot.taskName, e);
-        }
+        taskLogSaveService.saveSync(buildEntity(snapshot, targetIp, executionId, "RUNNING"));
 
         try {
             return joinPoint.proceed();

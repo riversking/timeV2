@@ -1,5 +1,6 @@
 package com.rivers.approval.entity;
 
+import com.rivers.r2dbc.plus.annotation.LogicalDelete;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -137,5 +138,6 @@ public class FlowInstance {
     private LocalDateTime updateTime;
 
     @Column("is_deleted")
+    @LogicalDelete
     private Integer isDeleted;
 }

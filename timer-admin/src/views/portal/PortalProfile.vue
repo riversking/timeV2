@@ -18,11 +18,11 @@
       </button>
 
       <div class="hero-main">
-        <div class="jersey" title="选择球衣号码" @click="openJerseyPicker">
+        <button type="button" class="jersey" title="选择球衣号码" @click="openJerseyPicker">
           <span class="jersey-edit">编辑</span>
           <div class="jersey-num">{{ jerseyNumber }}</div>
           <div class="jersey-label">PORTAL<br />PLAYER</div>
-        </div>
+        </button>
 
         <div class="identity">
           <div class="avatar-ring">
@@ -47,22 +47,22 @@
       </div>
 
       <div class="hero-stats">
-        <div class="stat clickable" title="查看我的关注" @click="openFollowing">
+        <button type="button" class="stat clickable" title="查看我的关注" @click="openFollowing">
           <b>{{ social.followingTotal ?? social.following.length }}</b>
           <span>关注</span>
-        </div>
-        <div class="stat clickable" title="查看我的粉丝" @click="openFollowers">
+        </button>
+        <button type="button" class="stat clickable" title="查看我的粉丝" @click="openFollowers">
           <b>{{ social.followersTotal ?? social.followers.length }}</b>
           <span>粉丝</span>
-        </div>
-        <div class="stat clickable" title="查看我的球队社区" @click="teamsVisible = true">
+        </button>
+        <button type="button" class="stat clickable" title="查看我的球队社区" @click="teamsVisible = true">
           <b>{{ myTeams.length }}</b>
           <span>球队社区</span>
-        </div>
-        <div class="stat clickable" title="查看我的动态" @click="scrollToFeed">
+        </button>
+        <button type="button" class="stat clickable" title="查看我的动态" @click="scrollToFeed">
           <b>{{ momentTotal }}</b>
           <span>动态</span>
-        </div>
+        </button>
       </div>
     </section>
 
@@ -162,172 +162,58 @@
       </aside>
     </div>
 
-    <!-- 我的关注 -->
-    <el-dialog
-      v-model="followingVisible"
-      title="我的关注"
-      width="460px"
-      append-to-body
-      destroy-on-close
-      class="portal-user-dialog"
-    >
-      <div v-if="social.following.length" class="user-list">
-        <div v-for="u in social.following" :key="u.userId" class="user-row">
-          <span class="u-avatar">{{ (u.userName || "U").charAt(0).toUpperCase() }}</span>
-          <div class="u-info">
-            <b>{{ u.userName }}</b>
-            <span>{{ u.userId }}</span>
-          </div>
-          <el-button size="small" plain :loading="followLoadingId === u.userId" @click="toggleFollow(u.userId, u.userName, true)">
-            取消关注
-          </el-button>
-        </div>
-      </div>
-      <div v-if="social.following.length < (social.followingTotal || 0)" class="load-more">
-        <el-button text :loading="followingLoading" @click="loadMoreFollowing">加载更多</el-button>
-      </div>
-      <el-empty v-if="!social.following.length" description="还没有关注任何人" :image-size="70" />
-    </el-dialog>
+    <ProfileFollowingDialog
+      v-model:visible="followingVisible"
+      :following="social.following"
+      :following-total="social.followingTotal || 0"
+      :loading="followingLoading"
+      :follow-loading-id="followLoadingId"
+      :toggle-follow="toggleFollow"
+      :load-more="loadMoreFollowing"
+    />
+    <ProfileDiscoverDialog
+      v-model:visible="discoverVisible"
+      v-model:keyword="discoverKeyword"
+      v-model:discover-page="discoverPage"
+      :loading="discoverLoading"
+      :users="discoverUsers"
+      :total="discoverTotal"
+      :page-size="discoverPageSize"
+      :follow-loading-id="followLoadingId"
+      :is-following="isFollowing"
+      :toggle-follow="toggleFollow"
+      :search="searchDiscover"
+      :load-page="loadDiscover"
+    />
+    <ProfileFollowersDialog
+      v-model:visible="followersVisible"
+      :followers="social.followers"
+      :followers-total="social.followersTotal || 0"
+      :loading="followersLoading"
+      :follow-loading-id="followLoadingId"
+      :toggle-follow="toggleFollow"
+      :load-more="loadMoreFollowers"
+    />
+    <ProfileTeamsDialog
+      v-model:visible="teamsVisible"
+      :teams="myTeams"
+      :logo-of="logoOf"
+      :on-img-error="onImgError"
+      :go-teams="goTeams"
+    />
+    <ProfileJerseyDialog
+      v-model:visible="jerseyVisible"
+      v-model:picked-number="pickedNumber"
+      :saving="jerseySaving"
+      :save="saveJersey"
+    />
 
-    <!-- 发现用户 -->
-    <el-dialog
-      v-model="discoverVisible"
-      title="发现球迷"
-      width="560px"
-      append-to-body
-      destroy-on-close
-      class="portal-user-dialog"
-    >
-      <div class="discover-search">
-        <el-input
-          v-model="discoverKeyword"
-          placeholder="搜索用户名 / 昵称"
-          clearable
-          @keyup.enter="searchDiscover"
-        />
-        <el-button type="primary" @click="searchDiscover">搜索</el-button>
-      </div>
-
-      <div v-loading="discoverLoading" class="user-list discover-list">
-        <div v-for="u in discoverUsers" :key="u.portalUserId" class="user-row">
-          <span class="u-avatar">{{ (u.nickname || u.username || "U").charAt(0).toUpperCase() }}</span>
-          <div class="u-info">
-            <b>{{ u.nickname || u.username }}</b>
-            <span>@{{ u.username }}</span>
-          </div>
-          <el-button
-            size="small"
-            :type="isFollowing(u.portalUserId) ? 'info' : 'primary'"
-            :plain="isFollowing(u.portalUserId)"
-            :loading="followLoadingId === u.portalUserId"
-            @click="toggleFollow(u.portalUserId, u.nickname || u.username, false)"
-          >
-            {{ isFollowing(u.portalUserId) ? "已关注" : "关注" }}
-          </el-button>
-        </div>
-        <el-empty
-          v-if="!discoverLoading && !discoverUsers.length"
-          description="没有找到其他球迷"
-          :image-size="70"
-        />
-      </div>
-
-      <el-pagination
-        v-if="discoverTotal > discoverPageSize"
-        v-model:current-page="discoverPage"
-        :page-size="discoverPageSize"
-        :total="discoverTotal"
-        layout="prev, pager, next"
-        small
-        class="discover-pager"
-        @current-change="loadDiscover"
-      />
-    </el-dialog>
-
-    <!-- 我的粉丝 -->
-    <el-dialog
-      v-model="followersVisible"
-      title="我的粉丝"
-      width="460px"
-      append-to-body
-      destroy-on-close
-      class="portal-user-dialog"
-    >
-      <div v-if="social.followers.length" class="user-list">
-        <div v-for="u in social.followers" :key="u.userId" class="user-row">
-          <span class="u-avatar">{{ (u.userName || "U").charAt(0).toUpperCase() }}</span>
-          <div class="u-info">
-            <b>{{ u.userName }}</b>
-            <span>{{ u.userId }}</span>
-          </div>
-          <el-button
-            size="small"
-            :type="u.followed ? 'info' : 'primary'"
-            :plain="!!u.followed"
-            :loading="followLoadingId === u.userId"
-            @click="toggleFollow(u.userId, u.userName, !!u.followed)"
-          >
-            {{ u.followed ? "已关注" : "回关" }}
-          </el-button>
-        </div>
-      </div>
-      <div v-if="social.followers.length < (social.followersTotal || 0)" class="load-more">
-        <el-button text :loading="followersLoading" @click="loadMoreFollowers">加载更多</el-button>
-      </div>
-      <el-empty v-if="!social.followers.length" description="还没有粉丝，去发现更多球迷吧" :image-size="70" />
-    </el-dialog>
-
-    <!-- 我的球队社区 -->
-    <el-dialog
-      v-model="teamsVisible"
-      title="我的球队社区"
-      width="460px"
-      append-to-body
-      destroy-on-close
-      class="portal-user-dialog"
-    >
-      <div v-if="myTeams.length" class="user-list">
-        <div v-for="t in myTeams" :key="t.teamId" class="user-row">
-          <img v-if="logoOf(t)" :src="logoOf(t)" class="u-team-logo" alt="" @error="onImgError" />
-          <div class="u-info">
-            <b>{{ t.name }}</b>
-            <span>{{ t.city }} · 已加入</span>
-          </div>
-          <el-button size="small" plain @click="goTeams">查看</el-button>
-        </div>
-      </div>
-      <el-empty v-else description="还没有加入球队社区" :image-size="70" />
-    </el-dialog>
-  <!-- 球衣号码选择 -->
-    <el-dialog
-      v-model="jerseyVisible"
-      title="选择球衣号码"
-      width="520px"
-      append-to-body
-      destroy-on-close
-      class="portal-user-dialog"
-    >
-      <div class="jersey-grid">
-        <div
-          v-for="n in 100"
-          :key="n"
-          class="jersey-cell"
-          :class="{ active: pickedNumber === n - 1 }"
-          @click="pickedNumber = n - 1"
-        >
-          {{ n - 1 }}
-        </div>
-      </div>
-      <template #footer>
-        <el-button @click="jerseyVisible = false">取消</el-button>
-        <el-button type="primary" :loading="jerseySaving" @click="saveJersey">确定</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { nbaTeamLogoUrl } from "@/utils/portal/cdn";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import {
@@ -339,9 +225,12 @@ import {
   unfollowUser,
   updatePortalJersey,
 } from "@/api/portal";
-import { useClientAuth } from "@/composables/useClientAuth";
-import { useTeams } from "@/composables/useTeams";
-import { usePortalDetail } from "@/composables/usePortalDetail";
+import { useClientAuth } from "@/composables/portal/useClientAuth";
+import { useTeams } from "@/composables/portal/useTeams";
+import { usePortalDetail } from "@/composables/portal/usePortalDetail";
+import type { SportsTeam } from "@/types/portal/portalSports";
+import type { MomentItem } from "@/types/portal/portalMomentTypes";
+import type { DiscoverUser, PortalProfileInfo, PortalSocialState } from "@/types/portal/portalEntities";
 
 const router = useRouter();
 const { openTeam } = usePortalDetail();
@@ -349,8 +238,8 @@ const { clientUsername, isClientLoggedIn, openLoginDialog } = useClientAuth();
 
 const loading = ref(false);
 const avatarError = ref(false);
-const profile = ref<any>(null);
-const social = ref<any>({
+const profile = ref<PortalProfileInfo | null>(null);
+const social = ref<PortalSocialState>({
   communityTeamIds: [],
   following: [],
   followers: [],
@@ -363,7 +252,7 @@ const followersPage = ref(1);
 const followingLoading = ref(false);
 const followersLoading = ref(false);
 const { teams, loadTeams } = useTeams();
-const moments = ref<any[]>([]);
+const moments = ref<MomentItem[]>([]);
 const momentTotal = ref(0);
 const page = ref(1);
 const pageSize = 5;
@@ -376,7 +265,7 @@ const feedRef = ref<HTMLElement | null>(null);
 const feedFlash = ref(false);
 const discoverVisible = ref(false);
 const discoverKeyword = ref("");
-const discoverUsers = ref<any[]>([]);
+const discoverUsers = ref<DiscoverUser[]>([]);
 const discoverTotal = ref(0);
 const discoverPage = ref(1);
 const discoverPageSize = 8;
@@ -384,7 +273,7 @@ const discoverLoading = ref(false);
 const followLoadingId = ref("");
 
 const followingIds = computed(
-  () => new Set((social.value.following || []).map((u: any) => u.userId)),
+  () => new Set((social.value.following || []).map((u) => u.userId)),
 );
 const isFollowing = (userId: string) => followingIds.value.has(userId);
 
@@ -441,7 +330,7 @@ const myTeams = computed(() => {
   const ids: number[] = social.value.communityTeamIds || [];
   return ids
     .map((id) => teams.value.find((t) => Number(t.teamId) === Number(id)))
-    .filter(Boolean);
+    .filter((team): team is NonNullable<typeof team> => Boolean(team));
 });
 
 const report = computed(() => {
@@ -454,12 +343,12 @@ const report = computed(() => {
   ];
 });
 
-const imagesOf = (m: any) => (Array.isArray(m.images) ? m.images : []);
-const logoOf = (t: any) =>
+const imagesOf = (m: MomentItem) => (Array.isArray(m.images) ? m.images : []);
+const logoOf = (t: SportsTeam) =>
   t?.nbaDotComTeamId
-    ? `https://cdn.nba.com/logos/nba/${t.nbaDotComTeamId}/global/L/logo.svg`
+    ? nbaTeamLogoUrl(t)
     : "";
-const teamName = (teamId: number) =>
+const teamName = (teamId?: number) =>
   teamId ? teams.value.find((t) => Number(t.teamId) === Number(teamId))?.name || "" : "";
 const onImgError = (e: Event) => {
   (e.target as HTMLImageElement).style.visibility = "hidden";
@@ -593,7 +482,7 @@ const loadDiscover = async (targetPage = discoverPage.value) => {
       ElMessage.error(res.message || "加载用户失败");
       return;
     }
-    discoverUsers.value = res.data?.users || [];
+    discoverUsers.value = (res.data?.users || []) as DiscoverUser[];
     discoverTotal.value = res.data?.total || 0;
     discoverPage.value = targetPage;
   } catch (error) {
@@ -637,7 +526,7 @@ const loadMoments = async (targetPage = page.value) => {
       viewerId: profile.value.portalUserId,
     });
     if (res.code === 200) {
-      moments.value = res.data?.moments || [];
+      moments.value = (res.data?.moments || []) as MomentItem[];
       momentTotal.value = res.data?.total || 0;
       page.value = targetPage;
     }
@@ -663,7 +552,7 @@ const load = async () => {
       ElMessage.error(profileRes.message || "加载个人资料失败");
       return;
     }
-    profile.value = profileRes.data;
+    profile.value = profileRes.data as PortalProfileInfo;
     if (socialRes.code === 200) {
       const socialData = socialRes.data || {};
       social.value = {
@@ -700,655 +589,7 @@ onBeforeUnmount(() => {
 });
 </script>
 
-<style scoped>
-.clickable,
-.team-link {
-  cursor: pointer;
-}
-
-.profile-page {
-  max-width: 1100px;
-  margin: 0 auto;
-  padding-bottom: 10px;
-}
-
-/* ── Hero ── */
-.hero {
-  position: relative;
-  overflow: hidden;
-  border-radius: 20px;
-  padding: 28px 30px 0;
-  margin-bottom: 20px;
-  background:
-    radial-gradient(circle at 88% 8%, rgba(249, 115, 22, 0.28), transparent 45%),
-    radial-gradient(circle at 8% 100%, rgba(37, 99, 235, 0.22), transparent 45%),
-    linear-gradient(120deg, #0b1220, #16233a 55%, #0f172a);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.hero-court {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0.22;
-}
-
-.court-line {
-  fill: none;
-  stroke: rgba(148, 163, 184, 0.55);
-  stroke-width: 1.5;
-  vector-effect: non-scaling-stroke;
-}
-
-.hero-glow {
-  position: absolute;
-  right: -80px;
-  top: -90px;
-  width: 320px;
-  height: 320px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(249, 115, 22, 0.35), transparent 65%);
-  filter: blur(6px);
-  pointer-events: none;
-}
-
-.hero-main {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 26px;
-}
-
-/* 球衣卡 */
-.jersey {
-  position: relative;
-  width: 104px;
-  height: 118px;
-  border-radius: 14px 14px 22px 22px;
-  background: linear-gradient(160deg, #f97316, #c2410c 70%);
-  box-shadow: 0 12px 28px rgba(234, 88, 12, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.25);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  transform: perspective(600px) rotateY(-8deg);
-  cursor: pointer;
-  transition: transform 0.2s, box-shadow 0.2s;
-}
-
-.jersey:hover {
-  transform: perspective(600px) rotateY(-4deg) translateY(-2px);
-  box-shadow: 0 16px 34px rgba(234, 88, 12, 0.48), inset 0 0 0 1px rgba(255, 255, 255, 0.32);
-}
-
-.jersey-edit {
-  position: absolute;
-  top: 6px;
-  right: 8px;
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 8px;
-  padding: 0 5px;
-  opacity: 0.75;
-}
-
-.jersey:hover .jersey-edit {
-  opacity: 1;
-  background: rgba(0, 0, 0, 0.2);
-}
-
-.jersey::before {
-  content: "";
-  position: absolute;
-}
-
-.jersey-num {
-  font-size: 40px;
-  font-weight: 900;
-  color: #fff;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
-}
-
-.jersey-label {
-  font-size: 9px;
-  letter-spacing: 2px;
-  text-align: center;
-  color: rgba(255, 255, 255, 0.85);
-  font-weight: 700;
-  line-height: 1.35;
-}
-
-.identity {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  min-width: 0;
-}
-
-.avatar-ring {
-  width: 84px;
-  height: 84px;
-  border-radius: 50%;
-  padding: 3px;
-  background: linear-gradient(135deg, #fb923c, #2563eb);
-  box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.12), 0 8px 24px rgba(0, 0, 0, 0.4);
-  flex-shrink: 0;
-}
-
-.avatar-img,
-.avatar-text {
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #0f172a;
-  color: #f8fafc;
-  font-size: 32px;
-  font-weight: 900;
-  object-fit: cover;
-}
-
-.identity-text h1 {
-  margin: 0 0 4px;
-  font-size: 26px;
-  font-weight: 900;
-  color: #f8fafc;
-  letter-spacing: 0.5px;
-}
-
-.handle {
-  font-size: 13px;
-  color: #94a3b8;
-  margin-bottom: 10px;
-}
-
-.meta {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.chip {
-  font-size: 11.5px;
-  color: #cbd5e1;
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  border-radius: 999px;
-  padding: 2px 10px;
-}
-
-.chip.accent {
-  color: #fb923c;
-  border-color: rgba(249, 115, 22, 0.5);
-  background: rgba(249, 115, 22, 0.1);
-}
-
-/* Hero 数据条 */
-.hero-stats {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  margin-top: 24px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 14px 6px 16px;
-}
-
-.stat + .stat {
-  border-left: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.stat b {
-  font-size: 24px;
-  font-weight: 900;
-  color: #fb923c;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.1;
-}
-
-.stat span {
-  font-size: 12px;
-  color: #94a3b8;
-}
-
-/* ── 内容区 ── */
-.content-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.65fr) minmax(260px, 1fr);
-  gap: 18px;
-  align-items: start;
-}
-
-.panel {
-  background: rgba(30, 41, 59, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 16px;
-  padding: 16px 18px;
-  margin-bottom: 18px;
-}
-
-.panel-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 15px;
-  font-weight: 800;
-  color: #f1f5f9;
-  margin-bottom: 14px;
-}
-
-.panel-title i {
-  width: 4px;
-  height: 15px;
-  border-radius: 2px;
-  background: linear-gradient(180deg, #fb923c, #ea580c);
-}
-
-.panel-title .sub {
-  margin-left: auto;
-  font-size: 12px;
-  font-weight: 400;
-  color: #64748b;
-}
-
-/* 动态卡 */
-.moment-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.moment-card {
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(15, 23, 42, 0.55);
-  border-radius: 12px;
-  padding: 12px 14px;
-  transition: border-color 0.2s, transform 0.2s;
-}
-
-.moment-card:hover {
-  border-color: rgba(249, 115, 22, 0.4);
-  transform: translateY(-1px);
-}
-
-.moment-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.m-avatar {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #f97316, #ea580c);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 800;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.m-name {
-  font-size: 13px;
-  font-weight: 700;
-  color: #e2e8f0;
-}
-
-.m-time {
-  margin-left: auto;
-  font-size: 12px;
-  color: #64748b;
-}
-
-.m-content {
-  margin: 0 0 8px;
-  font-size: 13.5px;
-  line-height: 1.65;
-  color: #cbd5e1;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.m-images {
-  display: flex;
-  gap: 8px;
-  position: relative;
-}
-
-.m-image {
-  width: 88px;
-  height: 88px;
-  object-fit: cover;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.m-more {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  font-size: 12px;
-  color: #e2e8f0;
-  background: rgba(15, 23, 42, 0.75);
-  border-radius: 8px;
-  padding: 1px 7px;
-}
-
-.m-foot {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-top: 10px;
-  font-size: 12px;
-  color: #94a3b8;
-}
-
-.m-act {
-  font-variant-numeric: tabular-nums;
-}
-
-.m-team {
-  margin-left: auto;
-  color: #fb923c;
-  font-size: 11.5px;
-  border: 1px solid rgba(249, 115, 22, 0.4);
-  border-radius: 999px;
-  padding: 1px 8px;
-}
-
-.feed-pager {
-  justify-content: center;
-  margin-top: 6px;
-}
-
-/* 球队 */
-.team-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.team-chip {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(249, 115, 22, 0.35);
-  background: rgba(15, 23, 42, 0.6);
-  font-size: 12.5px;
-  color: #e2e8f0;
-}
-
-.team-logo {
-  width: 20px;
-  height: 20px;
-  object-fit: contain;
-}
-
-.empty-tip {
-  margin: 4px 0;
-  font-size: 12.5px;
-  color: #64748b;
-}
-
-/* 球探报告 */
-.report {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.report-row {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.report-label {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12.5px;
-  color: #94a3b8;
-}
-
-.report-label b {
-  color: #fb923c;
-  font-variant-numeric: tabular-nums;
-}
-
-.report-track {
-  height: 7px;
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.16);
-  overflow: hidden;
-}
-
-.report-bar {
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #ea580c, #fb923c);
-  box-shadow: 0 0 10px rgba(249, 115, 22, 0.45);
-  transition: width 0.6s ease;
-}
-
-/* 发现用户按钮 */
-.discover-btn {
-  position: absolute;
-  top: 18px;
-  right: 22px;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 14px;
-  border-radius: 999px;
-  border: 1px solid rgba(249, 115, 22, 0.55);
-  background: rgba(249, 115, 22, 0.12);
-  color: #fb923c;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.discover-btn:hover {
-  background: rgba(249, 115, 22, 0.25);
-  box-shadow: 0 0 16px rgba(249, 115, 22, 0.35);
-}
-
-.discover-btn .plus {
-  font-size: 15px;
-  font-weight: 900;
-}
-
-.stat.clickable {
-  cursor: pointer;
-  border-radius: 10px;
-  transition: background 0.2s;
-}
-
-.stat.clickable:hover {
-  background: rgba(249, 115, 22, 0.08);
-}
-
-/* 关注/发现用户弹窗内容 */
-.user-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: 360px;
-  overflow-y: auto;
-}
-
-.discover-list {
-  min-height: 120px;
-}
-
-.load-more {
-  display: flex;
-  justify-content: center;
-  padding-top: 8px;
-}
-
-.user-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: rgba(15, 23, 42, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.u-avatar {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: linear-gradient(135deg, #f97316, #ea580c);
-  color: #fff;
-  font-weight: 800;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.u-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-}
-
-.u-info b {
-  color: #e2e8f0;
-  font-size: 13.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.u-info span {
-  color: #64748b;
-  font-size: 12px;
-}
-
-.discover-search {
-  display: flex;
-  gap: 10px;
-  margin-bottom: 14px;
-}
-
-.discover-pager {
-  justify-content: center;
-  margin-top: 12px;
-}
-
-.u-team-logo {
-  width: 34px;
-  height: 34px;
-  object-fit: contain;
-  flex-shrink: 0;
-}
-
-/* 点击“动态”滚动到动态区并高亮 */
-.feed.flash {
-  animation: feed-flash 1.2s ease;
-}
-
-@keyframes feed-flash {
-  0% {
-    box-shadow: 0 0 0 1px rgba(249, 115, 22, 0.85), 0 0 22px rgba(249, 115, 22, 0.35);
-  }
-  100% {
-    box-shadow: 0 0 0 1px rgba(249, 115, 22, 0);
-  }
-}
-
-/* 球衣号码选择 */
-.jersey-grid {
-  display: grid;
-  grid-template-columns: repeat(10, 1fr);
-  gap: 8px;
-  max-height: 340px;
-  overflow-y: auto;
-  padding: 2px;
-}
-
-.jersey-cell {
-  height: 34px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-  background: rgba(15, 23, 42, 0.65);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  color: #cbd5e1;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.jersey-cell:hover {
-  border-color: rgba(249, 115, 22, 0.5);
-  color: #fb923c;
-}
-
-.jersey-cell.active {
-  background: linear-gradient(135deg, #f97316, #ea580c);
-  border-color: #fb923c;
-  color: #fff;
-  font-weight: 800;
-  box-shadow: 0 0 14px rgba(249, 115, 22, 0.45);
-}
-
-@media (max-width: 860px) {
-  .content-grid {
-    grid-template-columns: 1fr;
-  }
-  .hero {
-    padding: 20px 18px 0;
-  }
-  .hero-main {
-    gap: 16px;
-  }
-  .jersey {
-    width: 84px;
-    height: 100px;
-  }
-  .jersey-num {
-    font-size: 32px;
-  }
-  .avatar-ring {
-    width: 64px;
-    height: 64px;
-  }
-  .avatar-text {
-    font-size: 24px;
-  }
-  .identity-text h1 {
-    font-size: 20px;
-  }
-}
-</style>
+<style scoped src="./PortalProfile.css"></style>
 
 <style>
 /* 弹窗 teleport 到 body，主题样式需全局生效 */
@@ -1359,12 +600,12 @@ onBeforeUnmount(() => {
 }
 
 .portal-user-dialog .el-dialog__title {
-  color: #f1f5f9;
+  color: var(--portal-text);
   font-weight: 700;
 }
 
 .portal-user-dialog .el-dialog__headerbtn .el-dialog__close {
-  color: #94a3b8;
+  color: var(--portal-text-secondary);
 }
 
 .portal-user-dialog .el-dialog__body {
@@ -1372,6 +613,6 @@ onBeforeUnmount(() => {
 }
 
 .portal-user-dialog .el-empty__description p {
-  color: #64748b;
+  color: var(--portal-text-muted);
 }
 </style>

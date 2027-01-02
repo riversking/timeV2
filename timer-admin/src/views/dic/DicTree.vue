@@ -169,7 +169,7 @@
   </div>
 </template>
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from "vue";
+import { ref, onMounted, onUnmounted, computed, type Component } from "vue";
 import {
   Collection,
   Search,
@@ -198,16 +198,31 @@ interface DicTree {
   dicKey: string;
   dicValue: string;
   sort: number;
+  type?: string;
+  remark?: string;
+  createTime?: string;
+  updateTime?: string;
+  desc?: string;
+  [key: string]: unknown;
+}
+
+interface DicFormPayload {
+  id?: number;
+  dicKey: string;
+  dicValue: string;
+  sort: number;
+  dicDesc?: string;
+  parentId?: number | null;
 }
 
 const containerHeight = ref(0);
 const searchKeyword = ref("");
 const dictionaryTree = ref<DicTree[]>([]);
-const selectedDictionary = ref<any>(null);
+const selectedDictionary = ref<DicTree | null>(null);
 const expandedKeys = ref([1]);
 const activeTab = ref("basic"); // 添加 tab 活动状态
 const showAddDicModal = ref(false); // 控制新增字典弹框显示
-const editingDic = ref<any>(null); // 编辑的字典数据
+const editingDic = ref<DicFormPayload | null>(null); // 编辑的字典数据
 const selectedParentId = ref<number | null>(null); // 选中的父级ID
 const newDicKey = ref("");
 const treeProps = {
@@ -251,9 +266,8 @@ const fetchDicTree = async () => {
       ElMessage.error(res.message);
       return;
     }
-    dictionaryTree.value = res.data;
+    dictionaryTree.value = res.data as DicTree[];
   } catch (error) {
-    console.log(error);
     ElMessage.error("获取字典树失败");
   }
 };
@@ -262,7 +276,8 @@ const handleFilter = () => {
   fetchDicTree();
 };
 
-const handleNodeClick = async (data: any) => {
+const handleNodeClick = async (raw: unknown) => {
+  const data = raw as DicTree;
   try {
     const dicKey = data.dicKey;
     const res = await getDicDataDetail({ dicKey: dicKey });
@@ -276,12 +291,11 @@ const handleNodeClick = async (data: any) => {
       ElMessage.error(children.message);
       return;
     }
-    console.log("children", children);
-    selectedDictionary.value.children = children.data.dicData;
+    if (selectedDictionary.value) {
+      selectedDictionary.value.children = children.data.dicData as DicTree[];
+    }
     newDicKey.value = res.data.dicKey;
-    console.log("selectedDictionary", selectedDictionary.value);
   } catch (error) {
-    console.log(error);
     ElMessage.error("获取字典树失败");
   } finally {
     activeTab.value = "basic";
@@ -295,13 +309,13 @@ const handleEditCurrentDic = async () => {
       ElMessage.error(res.message);
       return;
     }
-    selectedDictionary.value = res.data;
+    selectedDictionary.value = res.data as DicTree;
     const children = await getDicData({ dicKey: newDicKey.value });
     if (children.code !== 200) {
       ElMessage.error(children.message);
       return;
     }
-    editingDic.value = { ...res.data };
+    editingDic.value = { ...(res.data as DicFormPayload) };
   } catch (error) {
     ElMessage.error("获取字典数据失败");
   } finally {
@@ -311,7 +325,7 @@ const handleEditCurrentDic = async () => {
 
 // 获取节点图标
 const getNodeIcon = (type: string) => {
-  const iconMap: Record<string, any> = {
+  const iconMap: Record<string, Component> = {
     folder: Folder,
     document: Document,
     setting: Setting,
@@ -320,7 +334,8 @@ const getNodeIcon = (type: string) => {
 };
 
 // 格式化日期
-const formatDate = (dateString: string) => {
+const formatDate = (dateString?: string) => {
+  if (!dateString) return "-";
   return new Date(dateString).toLocaleString("zh-CN");
 };
 
@@ -336,24 +351,22 @@ const handleAddChild = () => {
   showAddDicModal.value = true;
 };
 
-const handleEditDic = async (dicData: any) => {
+const handleEditDic = async (dicData: DicTree) => {
   try {
     const res = await getDicDataDetail({ dicKey: dicData.dicKey });
     if (res.code !== 200) {
       ElMessage.error(res.message);
       return;
     }
-    editingDic.value = { ...res.data };
+    editingDic.value = { ...(res.data as DicFormPayload) };
     selectedParentId.value = dicData.parentId;
   } catch (error) {
-    console.log(error);
   } finally {
     showAddDicModal.value = true;
   }
 };
 
-const handleSaveDic = async (dicData: any) => {
-  console.log("保存字典:", dicData);
+const handleSaveDic = async (dicData: DicFormPayload) => {
   // 这里调用 API 保存字典
   try {
     const param = { ...dicData, parentId: selectedParentId.value };
@@ -373,8 +386,7 @@ const handleSaveDic = async (dicData: any) => {
   }
 };
 
-const handleEdit = async (dicData: any) => {
-  console.log("编辑字典:", dicData);
+const handleEdit = async (dicData: DicFormPayload) => {
   // 这里调用 API 更新字典
   try {
     const param = { ...dicData, parentId: selectedParentId.value };
@@ -401,19 +413,19 @@ const fetchDicData = async () => {
       ElMessage.error(res.message);
       return;
     }
-    selectedDictionary.value = res.data;
+    selectedDictionary.value = res.data as DicTree;
     const children = await getDicData({ dicKey: newDicKey.value });
     if (children.code !== 200) {
       ElMessage.error(children.message);
       return;
     }
-    selectedDictionary.value.children = children.data.dicData;
+    selectedDictionary.value.children = children.data.dicData as DicTree[];
   } catch (error) {
     ElMessage.error("获取字典数据失败");
   }
 };
 
-const handleDeleteDic = async (dicData: any) => {
+const handleDeleteDic = async (dicData: DicTree) => {
   await ElMessageBox.confirm(
     `确定要删除菜单 "${dicData.dicValue}" 吗？`,
     "确认删除",
@@ -439,181 +451,4 @@ const handleDeleteDic = async (dicData: any) => {
 };
 </script>
 
-<style scoped>
-.app-container {
-  padding: 20px;
-}
-
-.filter-container {
-  margin-bottom: 20px;
-}
-
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.tree-container {
-  height: calc(100vh - 250px);
-  overflow: auto;
-  border: 1px solid #e0e0e0;
-  border-radius: 4px;
-  padding: 10px;
-  /* 确保容器有明确的盒模型 */
-  box-sizing: border-box;
-}
-
-.tree-container::-webkit-scrollbar {
-  width: 6px;
-}
-
-.tree-container::-webkit-scrollbar-track {
-  background: #f1f1f1;
-  border-radius: 3px;
-}
-
-.tree-container::-webkit-scrollbar-thumb {
-  background: #c1c1c1;
-  border-radius: 3px;
-}
-
-.tree-container::-webkit-scrollbar-thumb:hover {
-  background: #a8a8a8;
-}
-
-.custom-tree-node {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.node-icon {
-  color: #409eff;
-}
-
-.node-badge {
-  background: #409eff;
-  color: white;
-  border-radius: 10px;
-  padding: 2px 6px;
-  font-size: 12px;
-}
-
-.code-field {
-  font-family: "Monaco", "Consolas", monospace;
-  background: #f5f7fa;
-  padding: 4px 8px;
-  border-radius: 4px;
-  color: #409eff;
-  border: 1px solid #e0e0e0;
-}
-
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.box-card {
-  min-height: 300px;
-  height: calc(100vh - 200px); /* 与左侧树形区域保持相同高度 */
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-/* 使用深度选择器覆盖 Element Plus 默认样式 */
-.box-card :deep(.el-card__body) {
-  flex: 1;
-  overflow: hidden;
-  padding: var(--el-card-padding);
-  display: flex;
-  flex-direction: column;
-}
-
-/* 确保 tab 组件填满整个卡片 */
-.box-card :deep(.el-tabs) {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-/* tab 内容区域填满剩余空间 */
-.box-card :deep(.el-tabs__content) {
-  flex: 1;
-  overflow: hidden;
-  position: relative;
-}
-
-/* 确保每个 tab 面板填满内容区域 */
-.box-card :deep(.el-tab-pane) {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.tab-content {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  padding: 20px 0;
-}
-
-.items-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-  flex-shrink: 0; /* 防止头部被压缩 */
-}
-
-.items-header h3 {
-  margin: 0;
-  color: #333;
-}
-
-/* 为表格容器添加滚动条 */
-.table-container {
-  flex: 1;
-  overflow-y: auto;
-  border: 1px solid #e0e0e0;
-  border-radius: 4px;
-  min-height: 0; /* 允许容器收缩 */
-  display: flex;
-  flex-direction: column;
-}
-
-/* 确保表格填满容器 */
-.table-container :deep(.el-table) {
-  flex: 1;
-}
-
-/* 自定义滚动条样式 */
-.table-container::-webkit-scrollbar {
-  width: 8px;
-}
-
-.table-container::-webkit-scrollbar-track {
-  background: #f1f1f1;
-  border-radius: 4px;
-}
-
-.table-container::-webkit-scrollbar-thumb {
-  background: #c1c1c1;
-  border-radius: 4px;
-}
-
-.table-container::-webkit-scrollbar-thumb:hover {
-  background: #a8a8a8;
-}
-</style>
+<style scoped src="./DicTree.css"></style>

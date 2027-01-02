@@ -13,11 +13,12 @@ import com.rivers.proto.PortalUserPageRes;
 import com.rivers.proto.SavePortalUserReq;
 import com.rivers.proto.UpdatePortalUserStatusReq;
 import com.rivers.user.entity.PortalUserEntity;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import com.rivers.user.repository.PortalUserRepository;
 import com.rivers.user.repository.TimerUserRepository;
 import com.rivers.user.service.IPortalUserService;
-import com.rivers.user.util.PasswordHasher;
-import com.rivers.user.util.PortalAccountValidator;
+import com.rivers.user.utils.PasswordHasher;
+import com.rivers.user.utils.PortalAccountValidator;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.dao.DuplicateKeyException;
@@ -62,21 +63,21 @@ public class PortalUserServiceImpl implements IPortalUserService {
     public Mono<ResultVO<PortalUserPageRes>> getPortalUserPage(PortalUserPageReq req) {
         int currentPage = Math.max(1, req.getCurrentPage());
         int pageSize = Math.clamp(req.getPageSize(), 1, 100);
-        long offset = (long) (currentPage - 1) * pageSize;
         String username = StringUtils.defaultString(req.getUsername());
         String nickname = StringUtils.defaultString(req.getNickname());
-        return portalUserRepository.countByFilter(username, nickname)
-                .flatMap(total -> {
-                    if (total == 0) {
-                        return Mono.just(ResultVO.ok(PortalUserPageRes.newBuilder().build()));
+        LambdaQuery<PortalUserEntity> query = LambdaQuery.of(PortalUserEntity.class)
+                .likeIfPresent(PortalUserEntity::getUsername, username)
+                .likeIfPresent(PortalUserEntity::getNickname, nickname)
+                .orderByDesc(PortalUserEntity::getId);
+        return portalUserRepository.selectPage(query, currentPage, pageSize)
+                .map(result -> {
+                    if (result.total() == 0) {
+                        return ResultVO.ok(PortalUserPageRes.newBuilder().build());
                     }
-                    return portalUserRepository.pageByFilter(username, nickname, pageSize, offset)
-                            .map(this::toProto)
-                            .collectList()
-                            .map(users -> ResultVO.ok(PortalUserPageRes.newBuilder()
-                                    .setTotal(total)
-                                    .addAllUsers(users)
-                                    .build()));
+                    PortalUserPageRes.Builder builder = PortalUserPageRes.newBuilder()
+                            .setTotal(result.total());
+                    result.records().stream().map(this::toProto).forEach(builder::addUsers);
+                    return ResultVO.ok(builder.build());
                 })
                 .onErrorResume(Exception.class, e -> {
                     log.error("查询门户用户分页失败", e);
@@ -89,7 +90,7 @@ public class PortalUserServiceImpl implements IPortalUserService {
         if (StringUtils.isBlank(portalUserId)) {
             return Mono.just(ResultVO.fail("未登录"));
         }
-        return portalUserRepository.findByPortalUserIdAndIsDeleted(portalUserId, NOT_DELETED)
+        return portalUserRepository.findByPortalUserId(portalUserId)
                 .map(user -> ResultVO.ok(ProtoBeanMapper.copy(user, PortalProfileRes.newBuilder(),
                                 ProtoCopyOptions.DATE_TIME)
                         .setJerseyCustomized(user.getJerseyNumber() != null)
@@ -109,21 +110,27 @@ public class PortalUserServiceImpl implements IPortalUserService {
         }
         int currentPage = Math.max(1, req.getCurrentPage());
         int pageSize = Math.clamp(req.getPageSize(), 1, 50);
-        long offset = (long) (currentPage - 1) * pageSize;
         String keyword = StringUtils.trimToEmpty(req.getKeyword());
-        return portalUserRepository.countDiscover(currentUserId, keyword)
-                .flatMap(total -> {
-                    if (total == 0) {
-                        return Mono.just(ResultVO.ok(DiscoverPortalUserRes.newBuilder().build()));
+        LambdaQuery<PortalUserEntity> query = LambdaQuery.of(PortalUserEntity.class)
+                .eq(PortalUserEntity::getIsDisable, "0")
+                .ne(PortalUserEntity::getPortalUserId, currentUserId)
+                .orderByDesc(PortalUserEntity::getId);
+        if (StringUtils.isNotBlank(keyword)) {
+            query.and(nested -> nested.like(PortalUserEntity::getUsername, keyword)
+                    .or(other -> other.like(PortalUserEntity::getNickname, keyword)));
+        }
+        return portalUserRepository.selectPage(query, currentPage, pageSize)
+                .map(result -> {
+                    if (result.total() == 0) {
+                        return ResultVO.ok(DiscoverPortalUserRes.newBuilder().build());
                     }
-                    return portalUserRepository.pageDiscover(currentUserId, keyword, pageSize, offset)
+                    DiscoverPortalUserRes.Builder builder = DiscoverPortalUserRes.newBuilder()
+                            .setTotal(result.total());
+                    result.records().stream()
                             .map(user -> ProtoBeanMapper.copy(user,
                                     DiscoverPortalUser.newBuilder()).build())
-                            .collectList()
-                            .map(users -> ResultVO.ok(DiscoverPortalUserRes.newBuilder()
-                                    .setTotal(total)
-                                    .addAllUsers(users)
-                                    .build()));
+                            .forEach(builder::addUsers);
+                    return ResultVO.ok(builder.build());
                 })
                 .onErrorResume(Exception.class, e -> {
                     log.error("发现用户查询失败", e);
@@ -157,10 +164,10 @@ public class PortalUserServiceImpl implements IPortalUserService {
         if (invalid != null) {
             return Mono.just(ResultVO.fail(invalid));
         }
-        return timerUserRepository.existsByUserIdAndIsDeleted(username, NOT_DELETED)
+        return timerUserRepository.existsByUserId(username)
                 .flatMap(adminExists -> Boolean.TRUE.equals(adminExists)
                         ? Mono.just(ResultVO.<Void>fail("该用户名已被后台账号使用，请更换"))
-                        : portalUserRepository.existsByUsernameAndIsDeleted(username, NOT_DELETED)
+                        : portalUserRepository.existsByUsername(username)
                                 .flatMap(exists -> {
                     if (Boolean.TRUE.equals(exists)) {
                         return Mono.just(ResultVO.<Void>fail("用户名已存在"));

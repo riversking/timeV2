@@ -54,6 +54,7 @@
 </template>
 
 <script setup lang="ts">
+import { errorMessage } from "@/utils/error";
 import { ref, reactive, watch, nextTick } from "vue";
 import {
   ElDialog,
@@ -92,7 +93,7 @@ const formData = reactive({
 
 // 自定义验证器
 const validatePass = (
-  rule: any,
+  rule: unknown,
   value: string,
   callback: (error?: Error) => void
 ) => {
@@ -183,9 +184,9 @@ const handleSubmit = async () => {
     } else {
       ElMessage.error(result.message || "密码修改失败");
     }
-  } catch (error: any) {
+  } catch (error) {
     console.error("修改密码失败:", error);
-    ElMessage.error(error.message || "密码修改失败");
+    ElMessage.error(errorMessage(error, "密码修改失败"));
   } finally {
     submitLoading.value = false;
   }

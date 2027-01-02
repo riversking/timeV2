@@ -1,24 +1,26 @@
 plugins {
     id 'java-library'
-    id 'org.springframework.boot' version '4.2.0'
-    id 'io.spring.dependency-management' version '1.1.7'
+    alias(libs.plugins.spring.boot)
+    alias(libs.plugins.spring.dependency.management)
 }
 
 group = 'com.rivers'
 version = '0.0.1-SNAPSHOT'
 
 java {
-    sourceCompatibility = '25'
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 25
 }
 
 configurations {
     compileOnly {
         extendsFrom annotationProcessor
     }
-}
-
-ext {
-    set('springCloudVersion', "2026.0.0")
 }
 
 repositories {
@@ -30,28 +32,29 @@ repositories {
 }
 
 dependencies {
-    implementation 'org.springframework.boot:spring-boot-starter-actuator'
-    implementation 'org.springframework.cloud:spring-cloud-starter-bus-amqp'
-    implementation 'org.springframework.boot:spring-boot-starter-rabbitmq'
-    implementation 'io.github.riversking:rivers-core:1.0.48'
+    implementation libs.spring.boot.starter.actuator
+    implementation libs.spring.cloud.starter.bus.amqp
+    implementation libs.spring.boot.starter.rabbitmq
+    implementation libs.rivers.core
     implementation files('../protos/nbaservice_protos.jar')
     implementation files('../protos/userservice_protos.jar')
-    implementation 'org.springframework.boot:spring-boot-starter-webflux'
-    implementation 'org.springframework.boot:spring-boot-starter-data-r2dbc'
-    implementation 'org.springframework.boot:spring-boot-starter-data-redis-reactive'
-    implementation 'io.asyncer:r2dbc-mysql:1.3.2'
+    implementation libs.spring.boot.starter.webflux
+    implementation libs.rivers.r2dbc.plus
+    implementation libs.spring.boot.starter.data.redis.reactive
+    implementation libs.r2dbc.mysql
     // Flyway 迁移使用独立 JDBC 连接（不引入 JDBC 连接池）
-    runtimeOnly 'org.flywaydb:flyway-core'
-    runtimeOnly 'org.flywaydb:flyway-mysql'
-    runtimeOnly 'com.mysql:mysql-connector-j'
+    runtimeOnly libs.flyway.core
+    runtimeOnly libs.flyway.mysql
+    runtimeOnly libs.mysql.connector.j
     // 新闻正文 HTML 清洗（白名单过滤，防 XSS）
-    implementation 'org.jsoup:jsoup:1.24.1'
+    implementation libs.jsoup
+    implementation libs.caffeine
     // 定时任务分布式锁（多实例部署时同一任务同一时刻仅一个实例执行）
-    implementation 'net.javacrumbs.shedlock:shedlock-spring:6.6.0'
-    implementation 'net.javacrumbs.shedlock:shedlock-provider-redis-lettuce:6.6.0'
-    annotationProcessor 'org.projectlombok:lombok'
-    testImplementation 'org.springframework.boot:spring-boot-starter-test'
-    testImplementation 'io.projectreactor:reactor-test'
+    implementation libs.shedlock.spring
+    implementation libs.shedlock.provider.redis.lettuce
+    annotationProcessor libs.lombok
+    testImplementation libs.spring.boot.starter.test
+    testImplementation libs.reactor.test
 }
 
 configurations {
@@ -65,7 +68,7 @@ tasks.named('jar') {
 
 dependencyManagement {
     imports {
-        mavenBom "org.springframework.cloud:spring-cloud-dependencies:${springCloudVersion}"
+        mavenBom "org.springframework.cloud:spring-cloud-dependencies:${libs.versions.springCloud.get()}"
     }
 }
 

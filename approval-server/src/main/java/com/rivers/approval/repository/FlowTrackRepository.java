@@ -1,9 +1,10 @@
 package com.rivers.approval.repository;
 
 import com.rivers.approval.entity.FlowTrack;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import org.springframework.stereotype.Repository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -21,18 +22,17 @@ import reactor.core.publisher.Mono;
  * </ul>
  */
 @Repository
-public interface FlowTrackRepository extends ReactiveCrudRepository<FlowTrack, Long> {
+public interface FlowTrackRepository extends R2dbcPlusRepository<FlowTrack> {
 
     /**
      * 实例跟踪链（入库顺序直出，零聚合）
      */
-    @Query("""
-            SELECT * FROM flow_track
-            WHERE instance_id = :instanceId
-              AND is_deleted = 0
-            ORDER BY create_time ASC, id ASC
-            """)
-    Flux<FlowTrack> findByInstanceId(Long instanceId);
+    default Flux<FlowTrack> findByInstanceId(Long instanceId) {
+        return selectList(LambdaQuery.of(FlowTrack.class)
+                .eq(FlowTrack::getInstanceId, instanceId)
+                .orderByAsc(FlowTrack::getCreateTime)
+                .orderByAsc(FlowTrack::getId));
+    }
 
     /**
      * 某人在该环节是否已有待领单行（TASK_CREATED 幂等：事件重投不插重复行；

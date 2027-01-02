@@ -10,26 +10,36 @@
     </div>
 
     <div class="news-layout">
-      <main class="news-main">
-        <div v-loading="loadingNews" class="news-list">
+      <div class="news-main">
+        <PortalState
+          v-if="loadingNews && !news.length"
+          state="loading"
+          text="正在加载新闻…"
+        />
+        <div v-else v-loading="loadingNews" class="news-list">
           <div
             v-for="n in news"
             :key="n.link"
             class="news-item"
+            role="button"
+            tabindex="0"
             @click="openDetail(n)"
+            @keydown.enter.prevent="openDetail(n)"
+            @keydown.space.prevent="openDetail(n)"
           >
             <div class="news-thumb">
               <img
                 v-if="n.imageUrl"
                 :src="n.imageUrl"
-                class="thumb-img"
+                :alt="n.title || '新闻图片'"
+              class="thumb-img"
                 loading="lazy"
                 @error="onImgError"
               />
               <div v-else class="thumb-placeholder">🏀</div>
             </div>
             <div class="news-content">
-              <h3 class="news-title">{{ n.title }}</h3>
+              <h2 class="news-title">{{ n.title }}</h2>
               <p class="news-desc">{{ n.description }}</p>
               <span class="news-time">{{ formatTime(n.published) }}</span>
             </div>
@@ -47,11 +57,18 @@
           </div>
         </div>
 
-        <el-empty
-          v-if="!loadingNews && !news.length"
-          description="暂无新闻，稍后再来看看"
+        <PortalState
+          v-if="loadError && !loadingNews && !news.length"
+          state="error"
+          :text="loadError"
+          @retry="loadNews(true)"
         />
-      </main>
+        <PortalState
+          v-else-if="!loadingNews && !news.length"
+          state="empty"
+          text="暂无新闻，稍后再来看看"
+        />
+      </div>
     </div>
 
     <!-- 新闻详情弹窗（站内渲染，不跳转） -->
@@ -63,25 +80,28 @@
 import { ref, onMounted, onUnmounted, nextTick } from "vue";
 import { Loading } from "@element-plus/icons-vue";
 import { getNews } from "@/api/portal";
-import NewsDetailDialog from "@/components/NewsDetailDialog.vue";
+import NewsDetailDialog from "@/components/portal/NewsDetailDialog.vue";
+import PortalState from "@/components/portal/PortalState.vue";
 import { formatMonthDayTime as formatTime } from "@/utils/format";
+import type { NewsItem } from "@/types/portal/portalEntities";
 
 /** 每次滚动的加载条数 */
 const PAGE_SIZE = 10;
 /** 距底部多少像素内触发加载 */
 const TRIGGER_MARGIN = 300;
 
-const news = ref<any[]>([]);
+const news = ref<NewsItem[]>([]);
 const loadingNews = ref(false);
 const loadingMore = ref(false);
 const hasMore = ref(true);
+const loadError = ref("");
 const sentinelRef = ref<HTMLElement | null>(null);
 
 // 详情弹窗：点击列表项站内渲染，不跳转 ESPN
 const detailVisible = ref(false);
-const currentNews = ref<any>(null);
+const currentNews = ref<NewsItem | null>(null);
 
-const openDetail = (n: any) => {
+const openDetail = (n: NewsItem) => {
   currentNews.value = n;
   detailVisible.value = true;
 };
@@ -91,13 +111,17 @@ const openDetail = (n: any) => {
  * 响应整体替换（前缀覆盖已展示项，key 稳定不会闪烁）
  */
 const loadNews = async (first: boolean) => {
-  if (first) loadingNews.value = true;
-  else loadingMore.value = true;
+  if (first) {
+    loadingNews.value = true;
+    loadError.value = "";
+  } else {
+    loadingMore.value = true;
+  }
   const targetLimit = (first ? 0 : news.value.length) + PAGE_SIZE;
   try {
     const res = await getNews({ limit: targetLimit });
     if (res.code === 200) {
-      const batch = res.data?.news || [];
+      const batch = (res.data?.news || []) as NewsItem[];
       if (batch.length) {
         news.value = batch;
         hasMore.value = batch.length >= targetLimit;
@@ -107,8 +131,8 @@ const loadNews = async (first: boolean) => {
       }
       // 非首次空批次视为数据源瞬断：保留现状，下次滚动重试
     }
-  } catch (error) {
-    console.error("加载新闻失败:", error);
+  } catch {
+    if (first) loadError.value = "加载新闻失败，请稍后重试";
   } finally {
     loadingNews.value = false;
     loadingMore.value = false;
@@ -145,181 +169,11 @@ onUnmounted(() => {
 });
 </script>
 
+<style scoped src="./PortalNews.css"></style>
+
 <style scoped>
-.page-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  margin-bottom: 24px;
-  gap: 20px;
-  flex-wrap: wrap;
-}
-
-.page-title {
-  margin: 0 0 6px;
-  font-size: 26px;
-  font-weight: 800;
-  color: #f1f5f9;
-}
-
-.page-sub {
-  margin: 0;
-  font-size: 13px;
-  color: #94a3b8;
-}
-
-.source-tag {
-  font-size: 12px;
-  color: #94a3b8;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 20px;
-  padding: 3px 10px;
-}
-
-.news-layout {
-  display: flex;
-  gap: 24px;
-  align-items: flex-start;
-}
-
-/* 新闻流 */
-.news-main {
-  flex: 1;
-  min-width: 0;
-}
-
-.news-list {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-height: 200px;
-}
-
-.news-item {
-  display: flex;
-  gap: 16px;
-  background: rgba(30, 41, 59, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
-  overflow: hidden;
-  text-decoration: none;
-  cursor: pointer;
-  transition: all 0.22s ease;
-}
-
-.news-item:hover {
-  transform: translateY(-3px);
-  border-color: rgba(249, 115, 22, 0.5);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
-}
-
-.news-thumb {
-  width: 200px;
-  flex-shrink: 0;
-  background: #0f172a;
-  overflow: hidden;
-}
-
-.thumb-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: transform 0.3s ease;
-}
-
-.news-item:hover .thumb-img {
-  transform: scale(1.05);
-}
-
-.thumb-placeholder {
-  width: 100%;
-  height: 100%;
-  min-height: 120px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 32px;
-  opacity: 0.5;
-}
-
-.news-content {
-  flex: 1;
-  min-width: 0;
-  padding: 14px 16px 14px 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.news-title {
-  margin: 0 0 8px;
-  font-size: 15.5px;
-  font-weight: 600;
-  color: #f1f5f9;
-  line-height: 1.45;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.news-desc {
-  margin: 0 0 10px;
-  font-size: 12.5px;
-  color: #94a3b8;
-  line-height: 1.55;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  flex: 1;
-}
-
-.news-time {
-  font-size: 12px;
-  color: #64748b;
-}
-
-/* 滚动加载状态 */
-.load-sentinel {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px 0 4px;
-  min-height: 18px;
-}
-
-.load-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: #94a3b8;
-}
-
-.load-end {
-  font-size: 12.5px;
-  color: #64748b;
-  letter-spacing: 1px;
-}
-
-/* 追加条目淡入（仅 opacity，避免覆盖 hover 位移） */
-.news-item {
-  animation: news-fade-in 0.3s ease;
-}
-
-@keyframes news-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-/* 响应式 */
-@media (max-width: 900px) {
-  .news-thumb {
-    width: 130px;
-  }
+.news-item:focus-visible {
+  outline: 2px solid var(--portal-brand);
+  outline-offset: 2px;
 }
 </style>

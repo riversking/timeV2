@@ -24,7 +24,7 @@
     <!-- 条件区 -->
     <div class="search-bar">
       <template v-if="activeTab === 'status'">
-        <el-select v-model="statusFilter" style="width: 200px">
+        <el-select v-model="statusFilter" aria-label="流程状态" style="width: 200px">
           <el-option label="运行中 RUNNING" value="RUNNING" />
           <el-option label="已完成 COMPLETED" value="COMPLETED" />
           <el-option label="已终止 TERMINATED" value="TERMINATED" />
@@ -233,6 +233,7 @@
 </template>
 
 <script setup lang="ts">
+import { errorText } from "@/utils/error";
 import { ref, reactive, computed, onActivated } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { Promotion, Refresh, Search } from "@element-plus/icons-vue";
@@ -249,8 +250,10 @@ import {
 } from "@/api/approval";
 
 // ==================== 通用 ====================
+import { instanceStatusText, instanceStatusType, approvalResultText, approvalResultType, trackStatusText, trackItemType } from "@/utils/approval/approvalStatus";
+import type { ApprovalTrack, FlowHistoryRow, FlowInstanceRow } from "@/types/approval/approvalTypes";
 const activeTab = ref("mine");
-const tableData = ref<any[]>([]);
+const tableData = ref<FlowInstanceRow[]>([]);
 const loading = ref(false);
 const currentPage = ref(1);
 const pageSize = ref(10);
@@ -263,46 +266,6 @@ const estimatedTotal = computed(() => {
   return (currentPage.value - 1) * pageSize.value + tableData.value.length;
 });
 
-const instanceStatusText = (status: string) => {
-  const map: Record<string, string> = {
-    RUNNING: "运行中",
-    COMPLETED: "已完成",
-    TERMINATED: "已终止",
-    FAILED: "失败",
-  };
-  return map[status] || status;
-};
-
-const instanceStatusType = (status: string) => {
-  const map: Record<string, any> = {
-    RUNNING: "primary",
-    COMPLETED: "success",
-    TERMINATED: "info",
-    FAILED: "danger",
-  };
-  return map[status] || "info";
-};
-
-const approvalResultText = (result: string) => {
-  const map: Record<string, string> = {
-    APPROVED: "通过",
-    REJECTED: "拒绝",
-    RETURNED: "退回",
-    CANCELLED: "取消",
-  };
-  return map[result] || result;
-};
-
-const approvalResultType = (result: string) => {
-  const map: Record<string, any> = {
-    APPROVED: "success",
-    REJECTED: "danger",
-    RETURNED: "warning",
-    CANCELLED: "info",
-  };
-  return map[result] || "info";
-};
-
 // ==================== 查询 ====================
 const fetchMine = async () => {
   loading.value = true;
@@ -312,7 +275,7 @@ const fetchMine = async () => {
       pageSize: pageSize.value,
     });
     if (res.code === 200) {
-      tableData.value = res.data?.instances || [];
+      tableData.value = (res.data?.instances || []) as FlowInstanceRow[];
     } else {
       tableData.value = [];
       ElMessage.warning(res.message || "查询失败");
@@ -339,7 +302,7 @@ const handleStatusQuery = async () => {
       pageSize: pageSize.value,
     });
     if (res.code === 200) {
-      tableData.value = res.data?.instances || [];
+      tableData.value = (res.data?.instances || []) as FlowInstanceRow[];
     } else {
       tableData.value = [];
       ElMessage.warning(res.message || "查询失败");
@@ -364,7 +327,7 @@ const handleBusinessQuery = async () => {
       businessKey: businessKey.value,
     });
     if (res.code === 200) {
-      tableData.value = res.data?.instances || [];
+      tableData.value = (res.data?.instances || []) as FlowInstanceRow[];
     } else {
       tableData.value = [];
       ElMessage.warning(res.message || "查询失败");
@@ -387,7 +350,7 @@ const handleNoQuery = async () => {
   try {
     const res = await getInstanceByNo({ instanceNo: instanceNo.value });
     if (res.code === 200 && res.data) {
-      tableData.value = [res.data];
+      tableData.value = [res.data as FlowInstanceRow];
     } else {
       tableData.value = [];
       ElMessage.warning(res.message || "未查询到实例");
@@ -454,8 +417,8 @@ const handleStart = async () => {
   if (startForm.variables) {
     try {
       JSON.parse(startForm.variables);
-    } catch (e: any) {
-      ElMessage.error("流程变量不是合法 JSON: " + e.message);
+    } catch (e) {
+      ElMessage.error("流程变量不是合法 JSON: " + errorText(e));
       return;
     }
   }
@@ -487,7 +450,7 @@ const handleStart = async () => {
 };
 
 // ==================== 终止 ====================
-const handleTerminate = (row: any) => {
+const handleTerminate = (row: FlowInstanceRow) => {
   ElMessageBox.confirm(
     `确定终止实例 "${row.title}"（${row.instanceNo}）吗？终止后流程不再流转。`,
     "提示",
@@ -514,44 +477,16 @@ const handleTerminate = (row: any) => {
 // ==================== 跟踪时间线 ====================
 const trackDialogVisible = ref(false);
 const trackLoading = ref(false);
-const tracks = ref<any[]>([]);
+const tracks = ref<ApprovalTrack[]>([]);
 
-const trackStatusText = (status: string) => {
-  const map: Record<string, string> = {
-    STARTED: "已发起",
-    CLAIM: "已认领",
-    PENDING: "待处理",
-    TRANSFERRED: "已转交",
-    APPROVED: "已通过",
-    REJECTED: "已拒绝",
-    RETURNED: "已退回",
-    CANCELLED: "已取消",
-  };
-  return map[status] || status;
-};
-
-const trackItemType = (status: string) => {
-  const map: Record<string, any> = {
-    STARTED: "primary",
-    CLAIM: "info",
-    PENDING: "warning",
-    TRANSFERRED: "info",
-    APPROVED: "success",
-    REJECTED: "danger",
-    RETURNED: "danger",
-    CANCELLED: "info",
-  };
-  return map[status] || "info";
-};
-
-const showTrack = async (row: any) => {
+const showTrack = async (row: FlowInstanceRow) => {
   trackDialogVisible.value = true;
   trackLoading.value = true;
   tracks.value = [];
   try {
     const res = await trackByInstance({ instanceId: row.id });
     if (res.code === 200) {
-      tracks.value = res.data?.tracks || [];
+      tracks.value = (res.data?.tracks || []) as ApprovalTrack[];
     } else {
       ElMessage.warning(res.message || "加载跟踪失败");
     }
@@ -565,16 +500,16 @@ const showTrack = async (row: any) => {
 // ==================== 历史流水 ====================
 const historyDialogVisible = ref(false);
 const historyLoading = ref(false);
-const histories = ref<any[]>([]);
+const histories = ref<FlowHistoryRow[]>([]);
 
-const showHistory = async (row: any) => {
+const showHistory = async (row: FlowInstanceRow) => {
   historyDialogVisible.value = true;
   historyLoading.value = true;
   histories.value = [];
   try {
     const res = await listHistoryByInstance({ instanceId: row.id });
     if (res.code === 200) {
-      histories.value = res.data?.histories || [];
+      histories.value = (res.data?.histories || []) as FlowHistoryRow[];
     } else {
       ElMessage.warning(res.message || "加载历史失败");
     }

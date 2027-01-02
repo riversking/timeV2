@@ -30,7 +30,7 @@
 <script setup lang="ts">
 import { markRaw, onMounted } from "vue";
 import { VueFlow, useVueFlow, MarkerType } from "@vue-flow/core";
-import type { Connection } from "@vue-flow/core";
+import type { Connection, NodeChange, EdgeChange, NodeMouseEvent, EdgeMouseEvent } from "@vue-flow/core";
 import { Background } from "@vue-flow/background";
 import { Controls } from "@vue-flow/controls";
 import { ElMessage } from "element-plus";
@@ -43,7 +43,11 @@ import {
   nodeTypeMeta,
   autoLayoutElements,
   type DslDefinition,
-} from "@/utils/flowDsl";
+  type FlowEdge,
+  type FlowSelection,
+  type FlowNode,
+  type FlowNodeConfig,
+} from "@/utils/approval/flowDsl";
 
 import "@vue-flow/core/dist/style.css";
 import "@vue-flow/core/dist/theme-default.css";
@@ -54,7 +58,7 @@ let flowSeq = 0;
 const props = defineProps<{ definition: DslDefinition }>();
 
 const emit = defineEmits<{
-  (e: "select", payload: { kind: "node" | "edge"; element: any } | null): void;
+  (e: "select", payload: FlowSelection | null): void;
   (e: "elements-change"): void;
 }>();
 
@@ -70,11 +74,15 @@ const { addNodes, addEdges, setNodes, setEdges } = store;
 /**
  * store.nodes / store.edges 在类型上是 Ref、运行时可能已被响应式解包，统一取值。
  */
-const unwrap = (x: any): any[] =>
-  (x && typeof x === "object" && "value" in x ? x.value : x) || [];
+const unwrap = <T,>(x: unknown): T[] => {
+  const value = x && typeof x === "object" && "value" in x
+    ? (x as { value: unknown }).value
+    : x;
+  return Array.isArray(value) ? (value as T[]) : [];
+};
 
-const allNodes = (): any[] => unwrap(store.nodes);
-const allEdges = (): any[] => unwrap(store.edges);
+const allNodes = (): FlowNode[] => unwrap<FlowNode>(store.nodes);
+const allEdges = (): FlowEdge[] => unwrap<FlowEdge>(store.edges);
 
 onMounted(() => {
   // 等节点完成尺寸测量后适配视图
@@ -91,14 +99,13 @@ const handleDrop = (evt: DragEvent) => {
   const position = store.screenToFlowCoordinate({ x: evt.clientX, y: evt.clientY });
   const id = genNodeId(type, new Set(allNodes().map((n) => n.id)));
   const meta = nodeTypeMeta(type);
-  addNodes([
-    {
-      id,
-      type: "process",
-      position: { x: position.x - 90, y: position.y - 35 },
-      data: { dslType: type, name: meta.label, config: {} },
-    },
-  ]);
+  const node: FlowNode = {
+    id,
+    type: "process",
+    position: { x: position.x - 90, y: position.y - 35 },
+    data: { dslType: type, name: meta.label, config: {} },
+  };
+  addNodes([node]);
 };
 
 // ==================== 连线（含合法性校验） ====================
@@ -129,27 +136,26 @@ const handleConnect = (conn: Connection) => {
     ElMessage.warning("两节点之间已存在连线");
     return;
   }
-  addEdges([
-    {
-      id: genEdgeId(new Set(allEdges().map((e) => e.id))),
-      source: conn.source,
-      target: conn.target,
-      type: "condition",
-      markerEnd: MarkerType.ArrowClosed,
-      data: { conditionExpression: "" },
-    },
-  ]);
+  const edge: FlowEdge = {
+    id: genEdgeId(new Set(allEdges().map((e) => e.id))),
+    source: conn.source,
+    target: conn.target,
+    type: "condition",
+    markerEnd: MarkerType.ArrowClosed,
+    data: { conditionExpression: "" },
+  };
+  addEdges([edge]);
   emit("elements-change");
 };
 
 // ==================== 选中 ====================
 
-const handleNodeClick = ({ node }: any) => {
-  emit("select", { kind: "node", element: node });
+const handleNodeClick = ({ node }: NodeMouseEvent) => {
+  emit("select", { kind: "node", element: node as unknown as FlowNode });
 };
 
-const handleEdgeClick = ({ edge }: any) => {
-  emit("select", { kind: "edge", element: edge });
+const handleEdgeClick = ({ edge }: EdgeMouseEvent) => {
+  emit("select", { kind: "edge", element: edge as unknown as FlowEdge });
 };
 
 const handlePaneClick = () => {
@@ -157,13 +163,13 @@ const handlePaneClick = () => {
 };
 
 // 键盘删除（Remove 变更）后通知外部校验选中有效性
-const handleNodesChange = (changes: any[]) => {
+const handleNodesChange = (changes: NodeChange[]) => {
   if (changes.some((c) => c.type === "remove")) {
     emit("elements-change");
   }
 };
 
-const handleEdgesChange = (changes: any[]) => {
+const handleEdgesChange = (changes: EdgeChange[]) => {
   if (changes.some((c) => c.type === "remove")) {
     emit("elements-change");
   }
@@ -192,7 +198,7 @@ const removeEdge = (id: string) => {
  * 重命名节点 id 并级联更新连线与网关规则引用。
  * 返回 { err, newNode }：err 非空表示失败（id 非法/重复）。
  */
-const renameNode = (oldId: string, newId: string): { err: string | null; newNode: any } => {
+const renameNode = (oldId: string, newId: string): { err: string | null; newNode: FlowNode | null } => {
   if (!newId) {
     return { err: "节点 id 不能为空", newNode: null };
   }
@@ -209,7 +215,7 @@ const renameNode = (oldId: string, newId: string): { err: string | null; newNode
   if (!nodes.some((n) => n.id === oldId)) {
     return { err: "节点不存在", newNode: null };
   }
-  let renamed: any = null;
+  let renamed: FlowNode | null = null;
   setNodes(
     nodes.map((n) => {
       if (n.id === oldId) {
@@ -217,11 +223,12 @@ const renameNode = (oldId: string, newId: string): { err: string | null; newNode
         return renamed;
       }
       const rules = n.data?.config?.rules;
-      if (Array.isArray(rules) && rules.some((r: any) => r.targetNodeId === oldId)) {
-        const nextRules = rules.map((r: any) =>
+      if (Array.isArray(rules) && rules.some((r) => r.targetNodeId === oldId)) {
+        const nextRules = rules.map((r) =>
           r.targetNodeId === oldId ? { ...r, targetNodeId: newId } : r,
         );
-        return { ...n, data: { ...n.data, config: { ...n.data.config, rules: nextRules } } };
+        const nextConfig: FlowNodeConfig = { ...n.data.config, rules: nextRules };
+        return { ...n, data: { ...n.data, config: nextConfig } };
       }
       return n;
     }),

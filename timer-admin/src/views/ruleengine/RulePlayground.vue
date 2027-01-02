@@ -263,7 +263,7 @@
           <div class="result-area" v-if="routeResult">
             <el-alert
               v-if="routeResult.failed"
-              :title="`路由失败：${routeResult.message}`"
+              :title="`路由失败：${routeResult.message || ''}`"
               type="error"
               :closable="false"
               show-icon
@@ -272,8 +272,8 @@
               <div class="route-line">
                 <span class="result-label">目标节点：</span>
                 <span class="route-target">{{ routeResult.targetNodeId }}</span>
-                <el-tag :type="hitSourceType(routeResult.hitSource)" effect="dark" size="small">
-                  命中来源：{{ hitSourceText(routeResult.hitSource) }}
+                <el-tag :type="hitSourceType(routeResult.hitSource || '')" effect="dark" size="small">
+                  命中来源：{{ hitSourceText(routeResult.hitSource || '') }}
                 </el-tag>
               </div>
               <div v-if="routeResult.outputVariablesJson" class="route-line">
@@ -296,6 +296,7 @@ import {
   resolveAssignees,
   routeGateway,
 } from "@/api/ruleengine";
+import { validateSampleJson, assigneeSample, gatewaySample, hitSourceText, hitSourceType, prettyJson } from "@/utils/rule/rulePlayground";
 
 const activeTab = ref("validate");
 
@@ -303,56 +304,10 @@ const activeTab = ref("validate");
 const validateForm = reactive({ definitionJson: "" });
 const validateLoading = ref(false);
 const validateDone = ref(false);
-const validateErrors = ref<any[]>([]);
+const validateErrors = ref<Array<{ nodeId?: string; ruleIndex?: number; message?: string }>>([]);
 
 const fillValidateSample = () => {
-  validateForm.definitionJson = JSON.stringify(
-    {
-      key: "leave_gw_demo",
-      name: "请假流程-网关规则演示",
-      nodes: [
-        { id: "start", type: "START", name: "开始" },
-        {
-          id: "gw",
-          type: "EXCLUSIVE_GATEWAY",
-          name: "金额路由",
-          config: {
-            rules: [
-              {
-                condition: "#amount >= 500",
-                targetNodeId: "big",
-                priority: 10,
-                outputMapping: { level: "BIG" },
-              },
-              { condition: "#amount > 0", targetNodeId: "small", priority: 1 },
-            ],
-          },
-        },
-        {
-          id: "big",
-          type: "USER_TASK",
-          name: "大额审批",
-          config: { candidateUsers: ["userD"], taskMode: "ANY_ONE" },
-        },
-        {
-          id: "small",
-          type: "USER_TASK",
-          name: "小额审批",
-          config: { candidateUsers: ["userE"], taskMode: "ANY_ONE" },
-        },
-        { id: "end", type: "END", name: "结束" },
-      ],
-      edges: [
-        { id: "e1", source: "start", target: "gw" },
-        { id: "e2", source: "gw", target: "big" },
-        { id: "e3", source: "gw", target: "small", conditionExpression: "#amount > 0" },
-        { id: "e4", source: "big", target: "end" },
-        { id: "e5", source: "small", target: "end" },
-      ],
-    },
-    null,
-    2,
-  );
+  validateForm.definitionJson = validateSampleJson();
 };
 
 const handleValidate = async () => {
@@ -370,7 +325,7 @@ const handleValidate = async () => {
       ElMessage.error(res.message || "校验接口调用失败");
       return;
     }
-    validateErrors.value = res.data?.errors || [];
+    validateErrors.value = (res.data?.errors || []) as Array<{ nodeId?: string; ruleIndex?: number; message?: string }>;
     validateDone.value = true;
   } catch (error) {
     ElMessage.error("校验失败（规则引擎服务不可用？）");
@@ -390,13 +345,7 @@ const assigneeDone = ref(false);
 const assignees = ref<string[]>([]);
 
 const fillAssigneeSample = () => {
-  assigneeForm.expr = "$startUser,$leader,${deptManager}";
-  assigneeForm.initiator = "userA";
-  assigneeForm.variablesJson = JSON.stringify(
-    { leaderChain: ["m1", "m2"], deptManager: "userB" },
-    null,
-    2,
-  );
+  Object.assign(assigneeForm, assigneeSample());
 };
 
 const handleResolve = async () => {
@@ -444,7 +393,13 @@ const gatewayForm = reactive<{
 });
 
 const gatewayLoading = ref(false);
-const routeResult = ref<any>(null);
+const routeResult = ref<{
+  failed?: boolean;
+  message?: string;
+  targetNodeId?: string;
+  hitSource?: string;
+  outputVariablesJson?: string;
+} | null>(null);
 
 const addRule = () => {
   gatewayForm.rules.push({
@@ -468,27 +423,7 @@ const removeEdge = (index: number) => {
 };
 
 const fillGatewaySample = () => {
-  gatewayForm.nodeId = "gw";
-  gatewayForm.rules = [
-    {
-      condition: "#amount >= 500",
-      targetNodeId: "big",
-      priority: 10,
-      outputMappingJson: '{"level":"BIG"}',
-    },
-    {
-      condition: "#amount > 0",
-      targetNodeId: "small",
-      priority: 1,
-      outputMappingJson: "",
-    },
-  ];
-  gatewayForm.edges = [
-    { target: "big", conditionExpression: "#amount >= 500" },
-    { target: "small", conditionExpression: "#amount > 0" },
-    { target: "small", conditionExpression: "" },
-  ];
-  gatewayForm.variablesJson = JSON.stringify({ amount: 600 }, null, 2);
+  Object.assign(gatewayForm, gatewaySample());
 };
 
 const handleRoute = async () => {
@@ -525,31 +460,6 @@ const handleRoute = async () => {
   }
 };
 
-const hitSourceText = (source: string) => {
-  const map: Record<string, string> = {
-    EMBEDDED_RULE: "内嵌规则命中",
-    EDGE_CONDITION: "边条件命中",
-    DEFAULT_EDGE: "默认边兜底",
-  };
-  return map[source] || source;
-};
-
-const hitSourceType = (source: string) => {
-  const map: Record<string, any> = {
-    EMBEDDED_RULE: "success",
-    EDGE_CONDITION: "primary",
-    DEFAULT_EDGE: "info",
-  };
-  return map[source] || "info";
-};
-
-const prettyJson = (raw: string) => {
-  try {
-    return JSON.stringify(JSON.parse(raw), null, 2);
-  } catch {
-    return raw;
-  }
-};
 </script>
 
 <style scoped>

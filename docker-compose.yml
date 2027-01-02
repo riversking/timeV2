@@ -2,8 +2,8 @@ name: timev2
 
 x-container-env: &container-env
   TZ: Asia/Shanghai
-  SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR: host.docker.internal:8848
-  SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR: host.docker.internal:8848
+  SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR: nacos:8848
+  SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR: nacos:8848
   SPRING_CLOUD_NACOS_CONFIG_GROUP: CONTAINER
   SPRING_CLOUD_NACOS_DISCOVERY_GROUP: CONTAINER
   RIVERS_GATEWAY_SECRET: ${RIVERS_GATEWAY_SECRET:?请先导出 RIVERS_GATEWAY_SECRET}
@@ -19,8 +19,46 @@ x-service-base: &service-base
     options:
       max-size: "10m"
       max-file: "3"
+  depends_on:
+    nacos:
+      condition: service_healthy
 
 services:
+  nacos:
+    image: nacos/nacos-server:v3.1.1
+    restart: unless-stopped
+    mem_limit: 1g
+    ports:
+      - "127.0.0.1:8848:8848"
+      - "127.0.0.1:9848:9848"
+      - "127.0.0.1:8080:8080"
+    environment:
+      TZ: Asia/Shanghai
+      MODE: standalone
+      PREFER_HOST_MODE: ip
+      JVM_XMS: 512m
+      JVM_XMX: 512m
+      JVM_XMN: 256m
+      JVM_MS: 128m
+      JVM_MMS: 320m
+      NACOS_AUTH_ENABLE: "false"
+      NACOS_AUTH_TOKEN: ${NACOS_AUTH_TOKEN:?请先导出 NACOS_AUTH_TOKEN}
+      NACOS_AUTH_IDENTITY_KEY: serverIdentity
+      NACOS_AUTH_IDENTITY_VALUE: timev2Nacos
+    volumes:
+      - nacos-data:/home/nacos/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/v3/console/health/readiness"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   frontend:
     <<: *service-base
     mem_limit: 128m
@@ -47,14 +85,24 @@ services:
       GATEWAY_TRUSTED_PROXIES: "127.0.0.1,::1,0:0:0:0:0:0:0:1,172.16.0.0/12"
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError"
     depends_on:
-      - user-server
-      - nba-server
-      - moment-server
-      - timer-batch
-      - im-server
-      - approval-server
-      - rule-engine-server
-      - ai-server
+      nacos:
+        condition: service_healthy
+      user-server:
+        condition: service_started
+      nba-server:
+        condition: service_started
+      moment-server:
+        condition: service_started
+      timer-batch:
+        condition: service_started
+      im-server:
+        condition: service_started
+      approval-server:
+        condition: service_started
+      rule-engine-server:
+        condition: service_started
+      ai-server:
+        condition: service_started
 
   user-server:
     <<: *service-base
@@ -102,6 +150,7 @@ services:
     environment:
       <<: *container-env
       SPRING_CONFIG_IMPORT: nacos:batch-server.yml?group=CONTAINER
+      RIVERS_GATEWAY_SECRET_FILTER_ENABLED: "true"
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError"
 
   im-server:
@@ -153,4 +202,8 @@ services:
     environment:
       <<: *container-env
       SPRING_CONFIG_IMPORT: optional:nacos:rule-engine-server.yml?group=CONTAINER
+      RIVERS_GATEWAY_SECRET_FILTER_ENABLED: "true"
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError"
+
+volumes:
+  nacos-data:

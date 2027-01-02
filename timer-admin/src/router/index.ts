@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory, RouteRecordRaw } from "vue-router";
 import { useUserStore } from "@/store/user";
 import { MenuTreeVO } from "@/proto";
-import { loadPortalMenus } from "@/utils/portalMenu";
+import { loadPortalMenus } from "@/utils/portal/portalMenu";
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -9,7 +9,7 @@ const router = createRouter({
     {
       path: "/login",
       name: "Login",
-      component: () => import("@/components/Login.vue"),
+      component: () => import("@/components/auth/Login.vue"),
     },
     // C 端门户：独立布局，无需登录即可访问（详情门控在页面内处理，登录态与后台管理隔离）
     // 菜单页子路由由 ensurePortalRoutes 按后台菜单配置（menu_scope=2）动态注册；非菜单页（如比赛详情）静态注册
@@ -27,6 +27,11 @@ const router = createRouter({
           path: "team/:teamId",
           name: "PortalTeamDetail",
           component: () => import("@/views/portal/PortalTeamDetail.vue"),
+        },
+        {
+          path: "chat",
+          name: "PortalChat",
+          component: () => import("@/views/portal/PortalChatPage.vue"),
         },
         {
           path: "profile",
@@ -88,26 +93,24 @@ export async function setupDynamicRoutes() {
       return;
     }
     const menuData = await userStore.fetchMenu();
-    console.log("Menu Data in setupDynamicRoutes:", menuData);
     if (!Array.isArray(menuData)) {
       return;
     }
 
     // ✅ 修复: 规范化菜单路径
-    const menuItems = menuData
-      .map((item: any) => {
-        console.log("Normalized Path in setupDynamicRoutes:", item.routePath);
+    const menuItems = (menuData as MenuTreeVO[])
+      .map((item) => {
+        const routePath = item.routePath;
         return {
           ...item,
-          routePath:
-            item.routePath && item.routePath.startsWith("/")
-              ? item.routePath
-              : item.routePath
-                ? `/${item.routePath}`
-                : undefined,
+          routePath: routePath
+            ? routePath.startsWith("/")
+              ? routePath
+              : `/${routePath}`
+            : "",
         };
       })
-      .filter((item: any) => item.routePath);
+      .filter((item) => item.routePath);
     const routes = convertToRoutes(menuItems);
     routes.forEach((route) => {
       router.addRoute(route);
@@ -124,12 +127,10 @@ function convertToRoutes(menuList: MenuTreeVO[]): RouteRecordRaw[] {
   const modules = import.meta.glob("/src/views/**/*.vue");
   return menuList
     .map((item) => {
-      console.log("Normalized Path:", item.component);
       const componentPath = !item.children
         ? () => import(`@/layouts/DefaultLayout.vue`)
         : modules[`/src/views${item.component}.vue`] ||
           (() => import(`@/views/404.vue`));
-      console.log("componentPath:", componentPath);
 
       return {
         path: item.routePath.startsWith("/")
@@ -239,7 +240,6 @@ router.beforeEach(async (to, from, next) => {
     to.path !== "/login"
   ) {
     try {
-      console.log("用户登录，正在加载菜单...");
       // 菜单加载完成后继续导航
       // 检查当前路由是否已经存在，如果不存在，尝试重新加载菜单
       const routeExists =

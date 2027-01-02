@@ -1,5 +1,6 @@
 <template>
   <el-container
+    class="admin-layout"
     style="height: 100vh; background: linear-gradient(135deg, #0f172a, #1e293b)"
   >
     <!-- 顶部头部 - 深蓝色科技感主题 -->
@@ -16,7 +17,17 @@
         height: 60px;
       "
     >
-      <div style="display: flex; align-items: center; flex: 1">
+      <div style="display: flex; align-items: center; flex: 1; min-width: 0">
+        <button
+          v-if="isMobile"
+          type="button"
+          class="menu-toggle"
+          aria-label="打开菜单"
+          :aria-expanded="mobileMenuOpen"
+          @click="mobileMenuOpen = !mobileMenuOpen"
+        >
+          ☰
+        </button>
         <el-icon style="font-size: 24px; margin-right: 15px; color: #4cc9f0">
         </el-icon>
         <span
@@ -42,6 +53,7 @@
         <el-tooltip content="搜索" placement="bottom">
           <el-input
             v-model="searchQuery"
+            class="admin-search"
             placeholder="搜索..."
             size="small"
             style="width: 200px"
@@ -53,9 +65,9 @@
           <span style="cursor: pointer; display: flex; align-items: center">
             <el-avatar
               :size="32"
-              src="https://cube.elemecdn.com/0/88/03d0d0c4d8ab6e68bf7534a7c8164.png"
+              src="/avatar-default.svg"
             />
-            <span style="margin-left: 8px; color: #e2e8f0">{{ username }}</span>
+            <span class="username-label" style="margin-left: 8px; color: #e2e8f0">{{ username }}</span>
           </span>
           <template #dropdown>
             <el-dropdown-menu>
@@ -85,10 +97,17 @@
       ></div>
     </el-header>
 
+    <div
+      v-if="isMobile && mobileMenuOpen"
+      class="admin-aside-mask"
+      @click="mobileMenuOpen = false"
+    ></div>
     <el-container>
       <!-- 侧边菜单 - 深蓝色科技感主题 -->
       <el-aside
         width="200px"
+        class="admin-aside"
+        :class="{ 'mobile-open': mobileMenuOpen }"
         style="border-right: 1px solid #2d3748; height: calc(100vh - 60px)"
       >
         <el-menu
@@ -126,6 +145,7 @@
         "
       >
         <el-main
+          class="admin-main"
           style="
             background: #ffffff;
             color: #333333;
@@ -187,7 +207,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, watch } from "vue";
+import { ref, onMounted, onBeforeUnmount, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { useUserStore } from "@/store/user";
 import { Search } from "@element-plus/icons-vue";
@@ -205,6 +225,15 @@ const username = ref("");
 // 默认展开所有菜单
 const defaultOpeneds = ref<string[]>([]);
 const showChangePasswordModal = ref(false); // Add ref for modal visibility
+const isMobile = ref(window.innerWidth < 768);
+const mobileMenuOpen = ref(false);
+
+const onResize = () => {
+  isMobile.value = window.innerWidth < 768;
+  if (!isMobile.value) {
+    mobileMenuOpen.value = false;
+  }
+};
 
 
 // 生成面包屑
@@ -266,6 +295,7 @@ const generateBreadcrumbs = (path: string) => {
 watch(
   () => route.path,
   (newPath) => {
+    mobileMenuOpen.value = false;
     generateBreadcrumbs(newPath);
   },
   { immediate: true }
@@ -283,8 +313,13 @@ onMounted(() => {
       }
     }, 100);
   }
-  console.log(userStore.menuList);
   fetchCurrenntUser();
+  window.addEventListener("resize", onResize);
+  onResize();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("resize", onResize);
 });
 
 const showUserCenter = () => {
@@ -298,7 +333,6 @@ const logout = async () => {
 const fetchCurrenntUser = async () => {
   try {
     const res = await getCurrentUser();
-    console.log("current", res);
     username.value = res.data.username;
   } catch (error) {
     console.error(error);
@@ -309,27 +343,6 @@ const searchQuery = ref("");
 </script>
 
 <style>
-/* 修复：全局重置 body 样式 - 关键修复 */
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-  padding: 0;
-  min-height: 100vh;
-  height: auto;
-  overflow-y: auto;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background: linear-gradient(135deg, #0f172a, #1e293b);
-}
-
-#app {
-  min-height: 100vh;
-  height: auto;
-}
 
 /* 深蓝色科技感主题样式 */
 .el-header {
@@ -342,12 +355,14 @@ body {
 .el-aside {
   border-right: 1px solid #2d3748;
   height: calc(100vh - 60px);
+  overflow-y: auto;
 }
 
 .el-menu {
   border-right: none;
   border-radius: 0;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   height: 100%;
 }
 
@@ -472,4 +487,85 @@ span.timer-admin-text {
   line-height: 36px;
   height: 36px;
 }
+</style>
+<style>
+.menu-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-right: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.menu-toggle:focus-visible {
+  outline: 2px solid #4cc9f0;
+  outline-offset: 2px;
+}
+
+@media (max-width: 900px) {
+  .admin-search {
+    width: 140px !important;
+  }
+
+  .username-label {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .menu-toggle {
+    display: inline-flex;
+  }
+
+  .admin-aside {
+    position: fixed !important;
+    top: 60px;
+    bottom: 0;
+    left: 0;
+    z-index: 1100;
+    height: auto !important;
+    background: linear-gradient(135deg, #0f172a, #1e293b);
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+  }
+
+  .admin-aside.mobile-open {
+    transform: translateX(0);
+  }
+
+  .admin-aside-mask {
+    position: fixed;
+    inset: 60px 0 0;
+    z-index: 1050;
+    background: rgba(2, 6, 23, 0.55);
+  }
+
+  .admin-main {
+    padding: 12px !important;
+    border-radius: 0 !important;
+  }
+}
+</style>
+
+<style>
+
+@media (max-width: 767px) {
+  .admin-main {
+    overflow-x: auto;
+  }
+
+  .admin-main .el-table {
+    min-width: 720px;
+  }
+}
+
 </style>

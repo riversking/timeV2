@@ -1,10 +1,11 @@
 package com.rivers.nba.repository;
 
 import com.rivers.nba.entity.PlayerSeasonStat;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -16,10 +17,13 @@ import reactor.core.publisher.Mono;
  * @author rivers
  * @since 2026-10-16
  */
-public interface PlayerSeasonStatsRepository extends ReactiveCrudRepository<PlayerSeasonStat, Long> {
+public interface PlayerSeasonStatsRepository extends R2dbcPlusRepository<PlayerSeasonStat> {
 
-    @Query("SELECT * FROM player_season_stats WHERE is_deleted = 0 AND season = :season ORDER BY id ASC")
-    Flux<PlayerSeasonStat> findBySeason(int season);
+    default Flux<PlayerSeasonStat> findBySeason(int season) {
+        return selectList(LambdaQuery.of(PlayerSeasonStat.class)
+                .eq(PlayerSeasonStat::getSeason, season)
+                .orderByAsc(PlayerSeasonStat::getId));
+    }
 
     /**
      * 库内有数据的全部赛季（联盟对比按赛季预计算）
@@ -30,8 +34,11 @@ public interface PlayerSeasonStatsRepository extends ReactiveCrudRepository<Play
     /**
      * 指定赛季有出场数据的球员数（联盟对比回填完整性校验）
      */
-    @Query("SELECT COUNT(*) FROM player_season_stats WHERE is_deleted = 0 AND season = :season AND games > 0")
-    Mono<Long> countPlayedBySeason(int season);
+    default Mono<Long> countPlayedBySeason(int season) {
+        return selectCount(LambdaQuery.of(PlayerSeasonStat.class)
+                .eq(PlayerSeasonStat::getSeason, season)
+                .gt(PlayerSeasonStat::getGames, 0));
+    }
 
     /**
      * 库内最新（有数据）赛季，空表返回 0
@@ -42,14 +49,19 @@ public interface PlayerSeasonStatsRepository extends ReactiveCrudRepository<Play
     /**
      * 指定赛季的行数（同步前判断历史赛季是否已回填）
      */
-    @Query("SELECT COUNT(*) FROM player_season_stats WHERE is_deleted = 0 AND season = :season")
-    Mono<Long> countBySeason(int season);
+    default Mono<Long> countBySeason(int season) {
+        return selectCount(LambdaQuery.of(PlayerSeasonStat.class)
+                .eq(PlayerSeasonStat::getSeason, season));
+    }
 
     /**
      * 球员的全部赛季数据（按赛季倒序）
      */
-    @Query("SELECT * FROM player_season_stats WHERE is_deleted = 0 AND player_id = :playerId ORDER BY season DESC")
-    Flux<PlayerSeasonStat> findByPlayerId(long playerId);
+    default Flux<PlayerSeasonStat> findByPlayerId(long playerId) {
+        return selectList(LambdaQuery.of(PlayerSeasonStat.class)
+                .eq(PlayerSeasonStat::getPlayerId, playerId)
+                .orderByDesc(PlayerSeasonStat::getSeason));
+    }
 
     /**
      * 清理指定赛季（同步时整季替换，避免旧数据源行残留）

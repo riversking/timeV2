@@ -81,18 +81,17 @@ public class RuleEngineController {
         var edges = req.getEdgesList().stream()
                 .map(e -> new GatewayRouter.Edge(e.getTarget(), e.getConditionExpression()))
                 .toList();
-        try {
-            var route = gatewayRouter.route(req.getNodeId(), rules, edges, variables);
-            return Mono.just(ResultVO.ok(RouteGatewayRes.newBuilder()
-                    .setTargetNodeId(route.targetNodeId())
-                    .setOutputVariablesJson(toJson(route.outputVariables()))
-                    .setHitSource(route.hitSource())
-                    .build()));
-        } catch (RuntimeException e) {
-            // 业务失败：审批侧映射为实例 FAILED（与目标守护/求值失败语义一致）
-            log.warn("[RuleEngine] 网关路由失败 nodeId={}, cause={}", req.getNodeId(), e.toString());
-            return Mono.just(ResultVO.fail(message(e)));
-        }
+        return Mono.fromCallable(() -> gatewayRouter.route(req.getNodeId(), rules, edges, variables))
+                .map(route -> ResultVO.ok(RouteGatewayRes.newBuilder()
+                        .setTargetNodeId(route.targetNodeId())
+                        .setOutputVariablesJson(toJson(route.outputVariables()))
+                        .setHitSource(route.hitSource())
+                        .build()))
+                .onErrorResume(RuntimeException.class, e -> {
+                    // 业务失败：审批侧映射为实例 FAILED（与目标守护/求值失败语义一致）
+                    log.warn("[RuleEngine] 网关路由失败 nodeId={}, cause={}", req.getNodeId(), e.toString());
+                    return Mono.just(ResultVO.fail(message(e)));
+                });
     }
 
     /**
@@ -104,15 +103,17 @@ public class RuleEngineController {
         log.info("[RuleEngine] validateDefinition 入参 length={}, head={}",
                 definitionJson == null ? -1 : definitionJson.length(),
                 definitionJson == null ? "" : definitionJson.substring(0, Math.min(120, definitionJson.length())));
-        var error = definitionRuleValidator.validate(definitionJson);
-        log.info("[RuleEngine] validateDefinition 出参 hasError={}", error.isPresent());
-        var builder = ValidateDefinitionRes.newBuilder();
-        error.ifPresent(err -> builder.addErrors(ValidateRuleError.newBuilder()
-                .setNodeId(err.nodeId() == null ? "" : err.nodeId())
-                .setRuleIndex(err.ruleIndex())
-                .setMessage(err.message())
-                .build()));
-        return Mono.just(ResultVO.ok(builder.build()));
+        return definitionRuleValidator.validate(definitionJson)
+                .map(error -> {
+                    log.info("[RuleEngine] validateDefinition 出参 hasError={}", error.isPresent());
+                    var builder = ValidateDefinitionRes.newBuilder();
+                    error.ifPresent(err -> builder.addErrors(ValidateRuleError.newBuilder()
+                            .setNodeId(err.nodeId() == null ? "" : err.nodeId())
+                            .setRuleIndex(err.ruleIndex())
+                            .setMessage(err.message())
+                            .build()));
+                    return ResultVO.ok(builder.build());
+                });
     }
 
     /** 业务失败的 fail 消息（保证非空，审批侧原样记录/展示） */
@@ -120,31 +121,22 @@ public class RuleEngineController {
         return e.getMessage() != null ? e.getMessage() : e.toString();
     }
 
-    /** 流程变量 JSON → Map（解析失败按空变量处理：表达式 token 保留字面，不中断链路） */
+    /** 流程变量 JSON → Map（空串按空映射处理） */
     private Map<String, Object> parseVariables(String variablesJson) {
         if (variablesJson == null || variablesJson.isBlank()) {
             return Map.of();
         }
-        try {
-            return objectMapper.readValue(variablesJson, new TypeReference<Map<String, Object>>() {
-            });
-        } catch (Exception e) {
-            log.warn("[RuleEngine] 流程变量 JSON 解析失败，按空变量处理", e);
-            return Map.of();
-        }
+        return objectMapper.readValue(variablesJson, new TypeReference<Map<String, Object>>() {
+        });
     }
 
     /** proto 规则 → 领域模型（outputMappingJson 解析失败按 null 忽略该映射） */
     private GatewayRule toRule(GatewayRuleProto rule) {
         Map<String, Object> outputMapping = null;
         if (rule.getOutputMappingJson() != null && !rule.getOutputMappingJson().isBlank()) {
-            try {
-                outputMapping = objectMapper.readValue(rule.getOutputMappingJson(),
-                        new TypeReference<Map<String, Object>>() {
-                        });
-            } catch (Exception e) {
-                log.warn("[RuleEngine] 网关规则 outputMapping 解析失败，忽略该映射", e);
-            }
+            outputMapping = objectMapper.readValue(rule.getOutputMappingJson(),
+                    new TypeReference<Map<String, Object>>() {
+                    });
         }
         return new GatewayRule(rule.getCondition(), rule.getTargetNodeId(),
                 rule.getPriority(), outputMapping);
@@ -155,11 +147,6 @@ public class RuleEngineController {
         if (map == null || map.isEmpty()) {
             return "";
         }
-        try {
-            return objectMapper.writeValueAsString(map);
-        } catch (Exception e) {
-            log.warn("[RuleEngine] 输出变量序列化失败", e);
-            return "";
-        }
+        return objectMapper.writeValueAsString(map);
     }
 }

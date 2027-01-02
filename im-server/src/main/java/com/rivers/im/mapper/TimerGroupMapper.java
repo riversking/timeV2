@@ -1,21 +1,24 @@
 package com.rivers.im.mapper;
 
 import com.rivers.im.entity.TimerGroup;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.util.List;
 
-public interface TimerGroupMapper extends ReactiveCrudRepository<TimerGroup, Long> {
+public interface TimerGroupMapper extends R2dbcPlusRepository<TimerGroup> {
 
-    @Query("SELECT id, name, avatar, description,announcement, max_members, create_user, create_time " +
-            "FROM timer_group " +
-            "WHERE id IN (:groupIds) AND is_deleted = 0")
-    Flux<TimerGroup> selectByIds(@Param("groupIds") List<Long> groupIds);
+    default Flux<TimerGroup> selectByIds(List<Long> groupIds) {
+        if (groupIds == null || groupIds.isEmpty()) {
+            return Flux.empty();
+        }
+        return selectList(LambdaQuery.of(TimerGroup.class).in(TimerGroup::getId, groupIds));
+    }
 
     @Modifying
     @Query("UPDATE timer_group SET " +

@@ -106,13 +106,8 @@ public class ExclusiveGatewayHandler implements NodeHandler {
         if (raw == null) {
             return List.of();
         }
-        try {
-            return objectMapper.convertValue(raw, new TypeReference<List<GatewayRule>>() {
-            });
-        } catch (IllegalArgumentException err) {
-            log.warn("[ExclusiveGateway] 网关内嵌规则解析失败 nodeId={}", nodeId, err);
-            return List.of();
-        }
+        return objectMapper.convertValue(raw, new TypeReference<List<GatewayRule>>() {
+        });
     }
 
     private Mono<Void> completeGateway(NodeContext ctx,

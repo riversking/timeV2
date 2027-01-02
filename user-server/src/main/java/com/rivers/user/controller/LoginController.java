@@ -37,13 +37,14 @@ public class LoginController {
             @RequestBody LoginReq loginReq,
             @RequestHeader(value = "X-Client-IP", required = false) String clientIp,
             ServerWebExchange exchange) {
-        return loginService.login(loginReq, resolveClientIp(clientIp, exchange));
+        return withAdminSessionCookie(
+                loginService.login(loginReq, resolveClientIp(clientIp, exchange)), exchange);
     }
 
     @PostMapping("autoLogin")
     public Mono<ResultVO<AutoLoginRes>> autoLogin(@RequestHeader("Authorization") String authHeader,
                                                   ServerWebExchange exchange) {
-        return loginService.autoLogin(authHeader);
+        return withAdminSessionCookie(loginService.autoLogin(authHeader), exchange);
     }
 
     /**
@@ -111,29 +112,43 @@ public class LoginController {
     }
 
     /**
-     * 登录成功后同时写 HttpOnly Cookie，浏览器端不再需要把 sessionId 存到 localStorage。
-     * token 仍保留在响应中，兼容后台管理端 Bearer 模式。
+     * 登录成功后写 HttpOnly Cookie；后台响应保留 token 以兼容脚本/API 客户端，
+     * 浏览器端不再读取或持久化 token。
+     */
+    private Mono<ResultVO<AutoLoginRes>> withAdminSessionCookie(Mono<ResultVO<AutoLoginRes>> result,
+                                                                ServerWebExchange exchange) {
+        return result.doOnNext(vo -> addSessionCookie(vo, exchange));
+    }
+
+    /**
+     * C 端登录成功后写 HttpOnly Cookie，并从响应中移除 sessionId。
      */
     private Mono<ResultVO<AutoLoginRes>> withSessionCookie(Mono<ResultVO<AutoLoginRes>> result,
                                                            ServerWebExchange exchange) {
         return result.map(vo -> {
-            if (vo == null || !Integer.valueOf(200).equals(vo.getCode())
-                    || vo.getData() == null || StringUtils.isBlank(vo.getData().getToken())) {
+            if (!addSessionCookie(vo, exchange)) {
                 return vo;
             }
-            String forwardedProto = exchange.getRequest().getHeaders().getFirst("X-Forwarded-Proto");
-            boolean secure = "https".equalsIgnoreCase(forwardedProto)
-                    || "https".equalsIgnoreCase(exchange.getRequest().getURI().getScheme());
-            exchange.getResponse().addCookie(ResponseCookie.from(SESSION_COOKIE, vo.getData().getToken())
-                    .httpOnly(true)
-                    .secure(secure)
-                    .sameSite("Lax")
-                    .path("/")
-                    .maxAge(SessionConstant.SESSION_TTL)
-                    .build());
-            // C 端不再把 sessionId 暴露给 JS；后台 Bearer 登录不经过本方法
             return ResultVO.ok(AutoLoginRes.getDefaultInstance());
         });
+    }
+
+    private boolean addSessionCookie(ResultVO<AutoLoginRes> vo, ServerWebExchange exchange) {
+        if (vo == null || !Integer.valueOf(200).equals(vo.getCode())
+                || vo.getData() == null || StringUtils.isBlank(vo.getData().getToken())) {
+            return false;
+        }
+        String forwardedProto = exchange.getRequest().getHeaders().getFirst("X-Forwarded-Proto");
+        boolean secure = "https".equalsIgnoreCase(forwardedProto)
+                || "https".equalsIgnoreCase(exchange.getRequest().getURI().getScheme());
+        exchange.getResponse().addCookie(ResponseCookie.from(SESSION_COOKIE, vo.getData().getToken())
+                .httpOnly(true)
+                .secure(secure)
+                .sameSite("Lax")
+                .path("/")
+                .maxAge(SessionConstant.SESSION_TTL)
+                .build());
+        return true;
     }
 
     @PostMapping("/qrcode/generate")
@@ -153,5 +168,14 @@ public class LoginController {
             @RequestBody ConfirmQrCodeReq confirmQrCodeReq,
             @RequestHeader(value = "X-User-Id", required = false) String userId) {
         return loginService.confirmQrCode(confirmQrCodeReq, userId);
+    }
+
+    /**
+     * 刷新页领取扫码确认后的会话（一次性 QR session）
+     */
+    @PostMapping("/qrcode/claim")
+    public Mono<ResultVO<AutoLoginRes>> claimQrSession(@RequestBody ClaimQrSessionReq req,
+                                                       ServerWebExchange exchange) {
+        return withAdminSessionCookie(loginService.claimQrSession(req), exchange);
     }
 }

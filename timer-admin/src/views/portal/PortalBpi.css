@@ -1,0 +1,173 @@
+.clickable {
+  cursor: pointer;
+}
+
+.page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 24px;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.page-title {
+  margin: 0 0 6px;
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--portal-text);
+}
+
+.page-sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--portal-text-secondary);
+}
+
+.main-tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.filter-btn {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(30, 41, 59, 0.75);
+  color: #cbd5e1;
+  font-size: 13px;
+  padding: 7px 16px;
+  border-radius: 20px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.filter-btn:hover {
+  border-color: rgba(249, 115, 22, 0.5);
+}
+
+.filter-btn.active {
+  background: linear-gradient(135deg, var(--portal-brand-strong), #ea580c);
+  border-color: transparent;
+  color: #fff;
+  font-weight: 600;
+}
+
+.bpi-table {
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  overflow: hidden;
+  min-height: 220px;
+}
+
+.bpi-scroll {
+  overflow-x: auto;
+}
+
+.bpi-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 16px;
+  min-width: 860px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.bpi-row:last-child {
+  border-bottom: none;
+}
+
+.bpi-row:hover:not(.bpi-head) {
+  background: rgba(249, 115, 22, 0.08);
+}
+
+.bpi-row.top-three .col-rank {
+  color: var(--portal-brand-strong);
+}
+
+.bpi-head {
+  font-size: 12px;
+  color: var(--portal-text-secondary);
+  background: rgba(15, 23, 42, 0.6);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.col-rank {
+  width: 36px;
+  flex-shrink: 0;
+  text-align: center;
+}
+
+.rank-num {
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.rank-1 {
+  color: #fbbf24;
+}
+
+.rank-2 {
+  color: #cbd5e1;
+}
+
+.rank-3 {
+  color: #d97706;
+}
+
+.col-team {
+  width: 190px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.team-logo {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.team-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.team-meta b {
+  font-size: 14px;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.team-meta span {
+  font-size: 11px;
+  color: var(--portal-text-secondary);
+}
+
+.col-stat {
+  flex: 1;
+  min-width: 66px;
+  text-align: center;
+  font-size: 13px;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+
+.bpi-note {
+  margin: 14px 2px 0;
+  font-size: 12px;
+  color: var(--portal-text-muted);
+  line-height: 1.6;
+}
+
+@media (max-width: 720px) {
+  .col-team {
+    width: 150px;
+  }
+}

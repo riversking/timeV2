@@ -194,6 +194,7 @@
 </template>
 
 <script setup lang="ts">
+import { errorText } from "@/utils/error";
 import { ref, reactive, onActivated } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { Plus, Search, Connection } from "@element-plus/icons-vue";
@@ -206,11 +207,12 @@ import {
   disableDefinition,
 } from "@/api/approval";
 import { validateDefinitionRule } from "@/api/ruleengine";
+import type { FlowDefinitionRow } from "@/types/approval/approvalTypes";
 
 // ==================== 查询 ====================
 const queryKey = ref("");
 const queryVersion = ref("");
-const tableData = ref<any[]>([]);
+const tableData = ref<FlowDefinitionRow[]>([]);
 const loading = ref(false);
 
 const statusText = (status: string) => {
@@ -222,8 +224,8 @@ const statusText = (status: string) => {
   return map[status] || status;
 };
 
-const statusTagType = (status: string) => {
-  const map: Record<string, any> = {
+const statusTagType = (status: string): "warning" | "success" | "info" => {
+  const map: Record<string, "warning" | "success" | "info"> = {
     DRAFT: "warning",
     PUBLISHED: "success",
     DISABLED: "info",
@@ -247,7 +249,7 @@ const handleQuery = async () => {
         })
       : await getLatestDefinition({ definitionKey: queryKey.value });
     if (res.code === 200 && res.data) {
-      tableData.value = [{ ...res.data, definitionKey: queryKey.value }];
+      tableData.value = [{ ...(res.data as FlowDefinitionRow), definitionKey: queryKey.value }];
     } else {
       tableData.value = [];
       ElMessage.warning(res.message || "未查询到流程定义");
@@ -271,7 +273,7 @@ const refreshRow = async () => {
   await handleQuery();
 };
 
-const handlePublish = (row: any) => {
+const handlePublish = (row: FlowDefinitionRow) => {
   ElMessageBox.confirm(
     `确定发布流程定义 "${row.name}" (v${row.version}) 吗？发布后可用于发起流程。`,
     "提示",
@@ -291,7 +293,7 @@ const handlePublish = (row: any) => {
   });
 };
 
-const handleDisable = (row: any) => {
+const handleDisable = (row: FlowDefinitionRow) => {
   ElMessageBox.confirm(
     `确定停用流程定义 "${row.name}" (v${row.version}) 吗？停用后无法再发起新流程。`,
     "提示",
@@ -369,8 +371,8 @@ const checkJsonLocal = () => {
   try {
     JSON.parse(form.definitionJson);
     ElMessage.success("JSON 格式合法");
-  } catch (e: any) {
-    ElMessage.error("JSON 解析失败: " + e.message);
+  } catch (e) {
+    ElMessage.error("JSON 解析失败: " + errorText(e));
   }
 };
 
@@ -411,8 +413,8 @@ const handleCreate = async () => {
   }
   try {
     JSON.parse(form.definitionJson);
-  } catch (e: any) {
-    ElMessage.error("definitionJson 不是合法 JSON: " + e.message);
+  } catch (e) {
+    ElMessage.error("definitionJson 不是合法 JSON: " + errorText(e));
     return;
   }
   submitting.value = true;
@@ -440,10 +442,10 @@ const jsonDialogVisible = ref(false);
 const jsonViewKey = ref("");
 const jsonViewContent = ref("");
 
-const showJson = (row: any) => {
+const showJson = (row: FlowDefinitionRow) => {
   jsonViewKey.value = `${row.definitionKey} (v${row.version})`;
   try {
-    jsonViewContent.value = JSON.stringify(JSON.parse(row.definitionJson), null, 2);
+    jsonViewContent.value = JSON.stringify(JSON.parse(row.definitionJson || ""), null, 2);
   } catch {
     jsonViewContent.value = row.definitionJson || "";
   }
@@ -481,7 +483,7 @@ const onDesignerApply = (json: string) => {
   if (designerOrigin.value === "create") {
     // 回写 definitionJson；key/name 与表单保持一致
     try {
-      const def = JSON.parse(json);
+      const def = JSON.parse(json) as { key?: string; name?: string };
       def.key = form.definitionKey || def.key || "";
       def.name = form.name || def.name || "";
       form.definitionJson = JSON.stringify(def, null, 2);

@@ -19,7 +19,7 @@
         class="keyword-input"
         @keyup.enter="handleSearch"
       />
-      <el-select v-model="query.riskLevel" placeholder="风险等级" clearable class="risk-select">
+      <el-select v-model="query.riskLevel" aria-label="风险等级" placeholder="风险等级" clearable class="risk-select">
         <el-option label="低风险" value="LOW" />
         <el-option label="中风险" value="MEDIUM" />
         <el-option label="高风险" value="HIGH" />
@@ -209,6 +209,7 @@
 </template>
 
 <script setup lang="ts">
+import { errorMessage } from "@/utils/error";
 import { computed, onMounted, reactive, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { Refresh } from "@element-plus/icons-vue";
@@ -233,6 +234,7 @@ interface ApiResult<T> {
   data?: T;
 }
 
+import { riskTagType, riskText } from "@/utils/approval/approvalStatus";
 const MAX_BATCH = 50;
 
 const loading = ref(false);
@@ -260,12 +262,6 @@ const failureVisible = ref(false);
 
 const selectedTaskNos = computed(() => selected.value.map((item: ReviewTask) => item.taskNo));
 
-const riskTagType = (risk: string) =>
-  risk === "HIGH" ? "danger" : risk === "MEDIUM" ? "warning" : "success";
-
-const riskText = (risk: string) =>
-  risk === "HIGH" ? "高风险" : risk === "MEDIUM" ? "中风险" : risk === "LOW" ? "低风险" : "-";
-
 const fetchData = async () => {
   loading.value = true;
   try {
@@ -282,8 +278,8 @@ const fetchData = async () => {
     } else {
       ElMessage.error(res.message || "加载审核列表失败");
     }
-  } catch (error: any) {
-    ElMessage.error(error?.message || "加载审核列表失败");
+  } catch (error) {
+    ElMessage.error(errorMessage(error, "加载审核列表失败"));
   } finally {
     loading.value = false;
   }
@@ -356,8 +352,8 @@ const runBatch = async (
     rejectComment.value = "";
     tableRef.value?.clearSelection();
     await fetchData();
-  } catch (error: any) {
-    ElMessage.error(error?.message || "操作失败");
+  } catch (error) {
+    ElMessage.error(errorMessage(error, "操作失败"));
   } finally {
     actionLoading.value = false;
   }

@@ -1,57 +1,41 @@
 package com.rivers.approval.repository;
 
 import com.rivers.approval.entity.FlowHistory;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import org.springframework.stereotype.Repository;
 import reactor.core.publisher.Flux;
 
 @Repository
-public interface FlowHistoryRepository extends ReactiveCrudRepository<FlowHistory, Long> {
+public interface FlowHistoryRepository extends R2dbcPlusRepository<FlowHistory> {
 
     /**
      * 查询某实例的完整历史链路（按时间正序）
      */
-    @Query("""
-            SELECT * FROM flow_history
-            WHERE instance_id = :instanceId
-              AND is_deleted = 0
-            ORDER BY create_time ASC
-            """)
-    Flux<FlowHistory> findByInstanceId(Long instanceId);
+    default Flux<FlowHistory> findByInstanceId(Long instanceId) {
+        return selectList(LambdaQuery.of(FlowHistory.class)
+                .eq(FlowHistory::getInstanceId, instanceId)
+                .orderByAsc(FlowHistory::getCreateTime));
+    }
 
     /**
      * 查询某实例指定事件类型的记录
      */
-    @Query("""
-            SELECT * FROM flow_history
-            WHERE instance_id = :instanceId
-              AND event_type = :eventType
-              AND is_deleted = 0
-            ORDER BY create_time ASC
-            """)
-    Flux<FlowHistory> findByInstanceIdAndEventType(Long instanceId, String eventType);
+    default Flux<FlowHistory> findByInstanceIdAndEventType(Long instanceId, String eventType) {
+        return selectList(LambdaQuery.of(FlowHistory.class)
+                .eq(FlowHistory::getInstanceId, instanceId)
+                .eq(FlowHistory::getEventType, eventType)
+                .orderByAsc(FlowHistory::getCreateTime));
+    }
 
     /**
      * 查询某任务的所有历史（审批流转记录）
      */
-    @Query("""
-            SELECT * FROM flow_history
-            WHERE task_id = :taskId
-              AND is_deleted = 0
-            ORDER BY create_time ASC
-            """)
-    Flux<FlowHistory> findByTaskId(Long taskId);
+    default Flux<FlowHistory> findByTaskId(Long taskId) {
+        return selectList(LambdaQuery.of(FlowHistory.class)
+                .eq(FlowHistory::getTaskId, taskId)
+                .orderByAsc(FlowHistory::getCreateTime));
+    }
 
-    /**
-     * 按操作人分页查询操作记录
-     */
-    @Query("""
-            SELECT * FROM flow_history
-            WHERE operator_id = :operatorId
-              AND is_deleted = 0
-            ORDER BY create_time DESC
-            LIMIT :size OFFSET :offset
-            """)
-    Flux<FlowHistory> findByOperatorWithPage(String operatorId, long offset, int size);
 }

@@ -203,7 +203,6 @@ watch(
 watch(
   () => props.roleCode,
   (newVal) => {
-    console.log("newVal", newVal);
     if (!newVal) return;
     roleCode.value = newVal;
     fetchSelectedUsers();

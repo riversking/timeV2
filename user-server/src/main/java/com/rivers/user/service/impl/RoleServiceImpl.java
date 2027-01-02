@@ -8,6 +8,7 @@ import com.rivers.proto.*;
 import com.rivers.user.entity.TimerRole;
 import com.rivers.user.entity.TimerUser;
 import com.rivers.user.entity.TimerUserRole;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import com.rivers.user.repository.TimerRoleRepository;
 import com.rivers.user.repository.TimerUserRepository;
 import com.rivers.user.repository.TimerUserRoleRepository;
@@ -52,7 +53,7 @@ public class RoleServiceImpl implements IRoleService {
         }
         String roleCode = saveRoleReq.getRoleCode();
         String currentUserId = saveRoleReq.getLoginUser().getUserId();
-        return timerRoleRepository.existsByRoleCodeAndIsDeleted(roleCode, NOT_DELETED)
+        return timerRoleRepository.existsByRoleCode(roleCode)
                 .flatMap(exists -> {
                     if (Boolean.TRUE.equals(exists)) {
                         return Mono.just(ResultVO.<Void>fail("角色编码已存在"));
@@ -83,7 +84,7 @@ public class RoleServiceImpl implements IRoleService {
         long id = updateRoleReq.getId();
         String roleCode = updateRoleReq.getRoleCode();
         String currentUserId = updateRoleReq.getLoginUser().getUserId();
-        return timerRoleRepository.findByRoleCodeAndIsDeleted(roleCode, NOT_DELETED)
+        return timerRoleRepository.findByRoleCode(roleCode)
                 .flatMap(existing -> {
                     if (!existing.getId().equals(id)) {
                         return Mono.just(ResultVO.<Void>fail("角色编码已存在"));
@@ -109,19 +110,18 @@ public class RoleServiceImpl implements IRoleService {
         int pageSize = Math.clamp(rolePageReq.getPageSize(), 1, 100);
         String roleCode = StringUtils.defaultString(rolePageReq.getRoleCode());
         String roleName = StringUtils.defaultString(rolePageReq.getRoleName());
-        long offset = (long) (currentPage - 1) * pageSize;
-        return timerRoleRepository.countByFilter(roleCode, roleName)
-                .flatMap(total -> {
-                    if (total == 0) {
-                        return Mono.just(ResultVO.ok(RolePageRes.newBuilder().build()));
+        LambdaQuery<TimerRole> query = LambdaQuery.of(TimerRole.class)
+                .likeIfPresent(TimerRole::getRoleCode, roleCode)
+                .likeIfPresent(TimerRole::getRoleName, roleName)
+                .orderByDesc(TimerRole::getId);
+        return timerRoleRepository.selectPage(query, currentPage, pageSize)
+                .map(result -> {
+                    if (result.total() == 0) {
+                        return ResultVO.ok(RolePageRes.newBuilder().build());
                     }
-                    return timerRoleRepository.pageByFilter(roleCode, roleName, pageSize, offset)
-                            .map(this::toProtoRole)
-                            .collectList()
-                            .map(roles -> ResultVO.ok(RolePageRes.newBuilder()
-                                    .setTotal(total)
-                                    .addAllRoles(roles)
-                                    .build()));
+                    RolePageRes.Builder builder = RolePageRes.newBuilder().setTotal(result.total());
+                    result.records().stream().map(this::toProtoRole).forEach(builder::addRoles);
+                    return ResultVO.ok(builder.build());
                 })
                 .onErrorResume(Exception.class, e -> {
                     log.error("查询角色分页失败", e);
@@ -134,7 +134,7 @@ public class RoleServiceImpl implements IRoleService {
         if (StringUtils.isBlank(deleteRoleReq.getRoleCode())) {
             return Mono.just(ResultVO.fail(ROLE_EMPTY));
         }
-        return timerRoleRepository.findByRoleCodeAndIsDeleted(deleteRoleReq.getRoleCode(), NOT_DELETED)
+        return timerRoleRepository.findByRoleCode(deleteRoleReq.getRoleCode())
                 .flatMap(role -> timerRoleRepository.softDeleteById(role.getId()))
                 .thenReturn(ResultVO.<Void>ok())
                 .onErrorResume(Exception.class, e -> {
@@ -148,7 +148,7 @@ public class RoleServiceImpl implements IRoleService {
         if (StringUtils.isBlank(roleDetailReq.getRoleCode())) {
             return Mono.just(ResultVO.fail(ROLE_EMPTY));
         }
-        return timerRoleRepository.findByRoleCodeAndIsDeleted(roleDetailReq.getRoleCode(), NOT_DELETED)
+        return timerRoleRepository.findByRoleCode(roleDetailReq.getRoleCode())
                 .map(role -> ResultVO.ok(
                         ProtoBeanMapper.copy(role, RoleDetailRes.newBuilder()).build()))
                 .defaultIfEmpty(ResultVO.ok(RoleDetailRes.newBuilder().build()))
@@ -169,7 +169,7 @@ public class RoleServiceImpl implements IRoleService {
         String roleCode = saveUserRoleReq.getRoleCode();
         ProtocolStringList userIdsList = saveUserRoleReq.getUserIdsList();
         String currentUserId = saveUserRoleReq.getLoginUser().getUserId();
-        return timerRoleRepository.existsByRoleCodeAndIsDeleted(roleCode, NOT_DELETED)
+        return timerRoleRepository.existsByRoleCode(roleCode)
                 .flatMap(roleExists -> {
                     if (!Boolean.TRUE.equals(roleExists)) {
                         return Mono.just(ResultVO.<Void>fail("角色不存在"));
@@ -183,15 +183,14 @@ public class RoleServiceImpl implements IRoleService {
     }
 
     private Mono<ResultVO<Void>> bindUsers(String roleCode, List<String> userIdsList, String currentUserId) {
-        return timerUserRepository.findByUserIdInAndIsDeleted(userIdsList, NOT_DELETED)
+        return timerUserRepository.findByUserIds(userIdsList)
                 .map(TimerUser::getUserId)
                 .collectList()
                 .flatMap(validUserIds -> {
                     if (CollectionUtils.isEmpty(validUserIds)) {
                         return Mono.just(ResultVO.<Void>fail("用户不存在"));
                     }
-                    return timerUserRoleRepository.findByRoleCodeAndUserIdInAndIsDeleted(
-                                    roleCode, validUserIds, NOT_DELETED)
+                    return timerUserRoleRepository.findByRoleCodeAndUserIdIn(roleCode, validUserIds)
                             .map(TimerUserRole::getUserId)
                             .collectList()
                             .flatMap(boundUserIds -> {
@@ -229,7 +228,7 @@ public class RoleServiceImpl implements IRoleService {
         }
         String roleCode = removeUserRoleReq.getRoleCode();
         ProtocolStringList userIds = removeUserRoleReq.getUserIdsList();
-        return timerRoleRepository.existsByRoleCodeAndIsDeleted(roleCode, NOT_DELETED)
+        return timerRoleRepository.existsByRoleCode(roleCode)
                 .flatMap(roleExists -> {
                     if (!Boolean.TRUE.equals(roleExists)) {
                         return Mono.just(ResultVO.<Void>fail("角色不存在"));
@@ -247,13 +246,12 @@ public class RoleServiceImpl implements IRoleService {
     public Mono<ResultVO<RoleUserPageRes>> getUserRolePage(RoleUserPageReq roleUserPageReq) {
         int currentPage = Math.max(1, roleUserPageReq.getCurrentPage());
         int pageSize = Math.clamp(roleUserPageReq.getPageSize(), 1, 100);
-        long offset = (long) (currentPage - 1) * pageSize;
         String roleCode = roleUserPageReq.getRoleCode();
         String username = roleUserPageReq.getUsername();
         String userIdKeyword = StringUtils.defaultString(roleUserPageReq.getUserId());
         boolean filterByUsername = StringUtils.isNotBlank(username);
         Mono<List<String>> userIdsMono = filterByUsername
-                ? timerUserRepository.findByUsernameContainingAndIsDeleted(username, NOT_DELETED)
+                ? timerUserRepository.findByUsernameContaining(username)
                         .map(TimerUser::getUserId)
                         .collectList()
                 : Mono.just(List.of());
@@ -261,22 +259,23 @@ public class RoleServiceImpl implements IRoleService {
             if (filterByUsername && userIds.isEmpty()) {
                 return Mono.just(ResultVO.ok(RoleUserPageRes.newBuilder().build()));
             }
-            Mono<Long> countMono = filterByUsername
-                    ? timerUserRoleRepository.countByRoleCodeAndUserIdIn(roleCode, userIds, userIdKeyword)
-                    : timerUserRoleRepository.countByRoleCodeAndUserKeyword(roleCode, userIdKeyword);
-            return countMono.flatMap(total -> {
-                if (total == 0) {
-                    return Mono.just(ResultVO.ok(RoleUserPageRes.newBuilder().build()));
-                }
-                var pageMono = filterByUsername
-                        ? timerUserRoleRepository.pageByRoleCodeAndUserIdIn(
-                                roleCode, userIds, userIdKeyword, pageSize, offset)
-                        : timerUserRoleRepository.pageByRoleCodeAndUserKeyword(
-                                roleCode, userIdKeyword, pageSize, offset);
-                return pageMono.map(TimerUserRole::getUserId)
-                        .collectList()
-                        .flatMap(recordUserIds -> buildRoleUserPage(total, recordUserIds));
-            });
+            LambdaQuery<TimerUserRole> query = LambdaQuery.of(TimerUserRole.class)
+                    .eq(TimerUserRole::getRoleCode, roleCode)
+                    .likeIfPresent(TimerUserRole::getUserId, userIdKeyword)
+                    .orderByDesc(TimerUserRole::getId);
+            if (filterByUsername) {
+                query.in(TimerUserRole::getUserId, userIds);
+            }
+            return timerUserRoleRepository.selectPage(query, currentPage, pageSize)
+                    .flatMap(result -> {
+                        if (result.total() == 0) {
+                            return Mono.just(ResultVO.ok(RoleUserPageRes.newBuilder().build()));
+                        }
+                        List<String> recordUserIds = result.records().stream()
+                                .map(TimerUserRole::getUserId)
+                                .toList();
+                        return buildRoleUserPage(result.total(), recordUserIds);
+                    });
         }).onErrorResume(Exception.class, e -> {
             log.error("查询用户角色分页失败", e);
             return Mono.just(ResultVO.fail("查询用户角色分页失败"));
@@ -284,7 +283,7 @@ public class RoleServiceImpl implements IRoleService {
     }
 
     private Mono<ResultVO<RoleUserPageRes>> buildRoleUserPage(long total, List<String> userIds) {
-        return timerUserRepository.findByUserIdInAndIsDeleted(userIds, NOT_DELETED)
+        return timerUserRepository.findByUserIds(userIds)
                 .collectList()
                 .map(users -> {
                     Map<String, String> userMap = users.stream()

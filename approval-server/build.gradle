@@ -1,7 +1,7 @@
 plugins {
     id 'java'
-    id 'org.springframework.boot' version '4.2.0'
-    id 'io.spring.dependency-management' version '1.1.7'
+    alias(libs.plugins.spring.boot)
+    alias(libs.plugins.spring.dependency.management)
 }
 
 group = 'com.rivers'
@@ -22,34 +22,29 @@ repositories {
     maven { url 'https://oss.sonatype.org/content/repositories/snapshots/' }
 }
 
-ext {
-    set('springCloudVersion', "2026.0.0")
-}
-
 dependencies {
-    implementation 'org.springframework.boot:spring-boot-starter-rabbitmq'
-    implementation 'org.springframework.cloud:spring-cloud-starter-bus-amqp'
-    implementation ('io.github.riversking:rivers-core:1.0.48')
-    implementation 'org.springframework.boot:spring-boot-starter-actuator'
-    implementation 'org.springframework.boot:spring-boot-starter-data-r2dbc'
-    implementation 'org.springframework.boot:spring-boot-starter-data-redis-reactive'
-    implementation 'org.springframework.boot:spring-boot-starter-webflux'
-    implementation 'io.asyncer:r2dbc-mysql'
+    implementation libs.spring.boot.starter.rabbitmq
+    implementation libs.spring.cloud.starter.bus.amqp
+    implementation libs.rivers.core
+    implementation libs.spring.boot.starter.actuator
+    implementation libs.rivers.r2dbc.plus
+    implementation libs.spring.boot.starter.data.redis.reactive
+    implementation libs.spring.boot.starter.webflux
+    implementation libs.r2dbc.mysql
     // Flyway 迁移使用独立 JDBC 连接（不引入 JDBC 连接池）
-    runtimeOnly 'org.flywaydb:flyway-core'
-    runtimeOnly 'org.flywaydb:flyway-mysql'
-    runtimeOnly 'com.mysql:mysql-connector-j'
-    implementation 'io.r2dbc:r2dbc-proxy'
+    runtimeOnly libs.flyway.core
+    runtimeOnly libs.flyway.mysql
+    runtimeOnly libs.mysql.connector.j
+    implementation libs.r2dbc.proxy
     implementation files('../protos/approvalservice_protos.jar')
     implementation files('../protos/userservice_protos.jar')
     implementation files('../protos/ruleengineservice_protos.jar')
-    compileOnly 'org.projectlombok:lombok'
-    annotationProcessor 'org.projectlombok:lombok'
-    testImplementation 'org.springframework.boot:spring-boot-starter-test'
-    testImplementation 'io.projectreactor:reactor-test'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    compileOnly libs.lombok
+    annotationProcessor libs.lombok
+    testImplementation libs.spring.boot.starter.test
+    testImplementation libs.reactor.test
+    testRuntimeOnly libs.junit.platform.launcher
 }
-
 
 configurations {
     implementation.exclude module: 'spring-boot-starter-web'
@@ -64,7 +59,7 @@ tasks.named('jar') {
 
 dependencyManagement {
     imports {
-        mavenBom "org.springframework.cloud:spring-cloud-dependencies:${springCloudVersion}"
+        mavenBom "org.springframework.cloud:spring-cloud-dependencies:${libs.versions.springCloud.get()}"
     }
 }
 

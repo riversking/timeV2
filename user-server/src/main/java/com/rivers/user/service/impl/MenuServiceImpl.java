@@ -63,7 +63,7 @@ public class MenuServiceImpl implements IMenuService {
         }
         String menuCode = saveMenuReq.getMenuCode();
         String currentUserId = saveMenuReq.getLoginUser().getUserId();
-        return timerMenuRepository.existsByMenuCodeAndIsDeleted(menuCode, NOT_DELETED)
+        return timerMenuRepository.existsByMenuCode(menuCode)
                 .flatMap(exists -> {
                     if (Boolean.TRUE.equals(exists)) {
                         return Mono.just(ResultVO.<Void>fail("菜单编码已存在"));
@@ -99,7 +99,7 @@ public class MenuServiceImpl implements IMenuService {
         long id = updateMenuReq.getId();
         String menuCode = updateMenuReq.getMenuCode();
         String currentUserId = updateMenuReq.getLoginUser().getUserId();
-        return timerMenuRepository.findByMenuCodeAndIsDeleted(menuCode, NOT_DELETED)
+        return timerMenuRepository.findByMenuCode(menuCode)
                 .flatMap(existing -> {
                     if (!existing.getId().equals(id)) {
                         return Mono.just(ResultVO.<Void>fail("菜单编码已存在"));
@@ -124,7 +124,7 @@ public class MenuServiceImpl implements IMenuService {
 
     @Override
     public Mono<ResultVO<List<MenuTreeVO>>> getMenuTree() {
-        return timerMenuRepository.findAllByIsDeleted(NOT_DELETED)
+        return timerMenuRepository.findAllActive()
                 .map(this::toMenuTreeVO)
                 .collectList()
                 .map(menuTrees -> {
@@ -155,7 +155,7 @@ public class MenuServiceImpl implements IMenuService {
         if (StringUtils.isBlank(menuDetailReq.getMenuCode())) {
             return Mono.just(ResultVO.fail(MENU_EMPTY));
         }
-        return timerMenuRepository.findByMenuCodeAndIsDeleted(menuDetailReq.getMenuCode(), NOT_DELETED)
+        return timerMenuRepository.findByMenuCode(menuDetailReq.getMenuCode())
                 .map(menu -> ResultVO.ok(
                         ProtoBeanMapper.copy(menu, MenuDetailRes.newBuilder()).build()))
                 .defaultIfEmpty(ResultVO.ok(MenuDetailRes.newBuilder().build()))
@@ -189,12 +189,12 @@ public class MenuServiceImpl implements IMenuService {
             return Mono.just(ResultVO.fail(MENU_EMPTY));
         }
         String currentUserId = saveRoleMenuReq.getLoginUser().getUserId();
-        Mono<ResultVO<Void>> replace = timerRoleRepository.existsByRoleCodeAndIsDeleted(roleCode, NOT_DELETED)
+        Mono<ResultVO<Void>> replace = timerRoleRepository.existsByRoleCode(roleCode)
                 .flatMap(roleExists -> {
                     if (!Boolean.TRUE.equals(roleExists)) {
                         return Mono.just(ResultVO.<Void>fail("角色不存在"));
                     }
-                    return timerMenuRepository.findByMenuCodeInAndIsDeleted(menuCodes, NOT_DELETED)
+                    return timerMenuRepository.findByMenuCodeIn(menuCodes)
                             .map(TimerMenu::getMenuCode)
                             .distinct()
                             .collectList()
@@ -255,12 +255,12 @@ public class MenuServiceImpl implements IMenuService {
         if (StringUtils.isBlank(roleCode)) {
             return Mono.just(ResultVO.fail(ROLE_EMPTY));
         }
-        return timerRoleRepository.existsByRoleCodeAndIsDeleted(roleCode, NOT_DELETED)
+        return timerRoleRepository.existsByRoleCode(roleCode)
                 .flatMap(roleExists -> {
                     if (!Boolean.TRUE.equals(roleExists)) {
                         return Mono.just(ResultVO.<CheckedMenuRes>fail("角色不存在"));
                     }
-                    return timerRoleMenuRepository.findByRoleCodeAndIsDeleted(roleCode, NOT_DELETED)
+                    return timerRoleMenuRepository.findByRoleCode(roleCode)
                             .map(TimerRoleMenu::getMenuCode)
                             .collectList()
                             .map(menuCodes -> ResultVO.ok(CheckedMenuRes.newBuilder()

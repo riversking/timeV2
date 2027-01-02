@@ -94,6 +94,7 @@
 </template>
 
 <script setup lang="ts">
+import { errorMessage } from "@/utils/error";
 import { ref, onMounted, onActivated } from "vue";
 import {
   ElTable,
@@ -213,7 +214,6 @@ const handleAddMenu = () => {
 };
 
 const handleSaveChild = (row: Menu) => {
-  console.log("保存子菜单:", row.id);
   editingMenuData.value = {
     menuCode: "",
     menuName: "",
@@ -236,17 +236,16 @@ const handleEdit = async (row: Menu) => {
       return;
     }
     editingMenuData.value = { ...row };
-  } catch (error: any) {
+  } catch (error) {
     console.error("获取菜单详情失败:", error);
-    ElMessage.error(error.message || "获取菜单详情失败");
+    ElMessage.error(errorMessage(error, "获取菜单详情失败"));
   } finally {
     showAddMenuModal.value = true;
   }
 };
 
-const handleSaveMenu = async (data: any) => {
+const handleSaveMenu = async (data: Menu) => {
   try {
-    console.log("保存菜单数据:", data);
     // 调用保存菜单接口
     const param = {
       menuCode: data.menuCode,
@@ -273,7 +272,7 @@ const handleSaveMenu = async (data: any) => {
   }
 };
 
-const handleEditMenu = async (data: any) => {
+const handleEditMenu = async (data: Menu) => {
   try {
     const param = {
       id: data.id,
@@ -321,7 +320,6 @@ const handleDelete = async (row: Menu, index: number) => {
       ElMessage.error(response.message || "删除失败");
     }
   } catch (error) {
-    console.log("取消删除");
   }
 };
 
@@ -352,7 +350,6 @@ const handleBatchDelete = async () => {
     ElMessage.success("批量删除成功");
     fetchMenus(); // 重新加载数据
   } catch (error) {
-    console.log("取消批量删除");
     ElMessage.error("批量删除失败");
   }
 };
@@ -360,7 +357,6 @@ const handleBatchDelete = async () => {
 // 表格选中状态变化
 const handleSelectionChange = (val: Menu[]) => {
   multipleSelection.value = val;
-  console.log("表格选中状态变化", multipleSelection.value[0]);
   const selectedCount = multipleSelection.value.length;
   const allMenuItems = getAllMenuItems(filteredMenus.value);
   const totalCount = allMenuItems.length;

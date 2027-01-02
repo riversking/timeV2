@@ -1,0 +1,421 @@
+.clickable {
+  cursor: pointer;
+}
+
+.clickable:hover {
+  color: var(--portal-brand);
+}
+
+.game-detail {
+  max-width: 980px;
+  margin: 0 auto;
+}
+
+/* 导航 */
+.detail-nav {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 16px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(30, 41, 59, 0.75);
+  color: #cbd5e1;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.back-btn:hover {
+  color: var(--portal-brand);
+  border-color: rgba(249, 115, 22, 0.45);
+}
+
+.nav-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--portal-text);
+}
+
+.detail-body {
+  min-height: 320px;
+}
+
+/* 比分板 */
+.scoreboard {
+  border-radius: 16px;
+  padding: 22px 28px 26px;
+  background:
+    radial-gradient(circle at 85% 10%, rgba(249, 115, 22, 0.18), transparent 45%),
+    radial-gradient(circle at 12% 95%, rgba(37, 99, 235, 0.16), transparent 45%),
+    linear-gradient(135deg, #1e293b, #0f172a);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: 18px;
+}
+
+.sb-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.sb-day {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--portal-brand);
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-time,
+.sb-channel {
+  font-size: 12.5px;
+  color: var(--portal-text-secondary);
+}
+
+.sb-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+}
+
+.sb-team {
+  flex: 1;
+  max-width: 260px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.sb-logo {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+}
+
+.sb-tname {
+  font-size: 16px;
+  font-weight: 800;
+  color: #e2e8f0;
+  letter-spacing: 1px;
+}
+
+.sb-score {
+  font-size: 34px;
+  font-weight: 900;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.sb-score.win {
+  color: var(--portal-brand);
+}
+
+.sb-center {
+  display: flex;
+  align-items: center;
+  padding-top: 26px;
+}
+
+.sb-sep {
+  font-size: 16px;
+  font-weight: 700;
+  color: #475569;
+  letter-spacing: 2px;
+}
+
+/* 数据卡片 */
+.card {
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  padding: 16px 18px;
+  margin-bottom: 18px;
+}
+
+.card-title {
+  margin: 0 0 14px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--portal-text);
+  padding-left: 12px;
+  position: relative;
+}
+
+.card-title::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 4px;
+  height: 15px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--portal-brand), #ea580c);
+}
+
+.card-sub {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--portal-text-muted);
+}
+
+/* 数据表 */
+.tbl-scroll {
+  overflow-x: auto;
+}
+
+.stat-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-table th {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--portal-text-secondary);
+  text-align: center;
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  white-space: nowrap;
+}
+
+.stat-table td {
+  font-size: 13px;
+  color: #cbd5e1;
+  text-align: center;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  white-space: nowrap;
+}
+
+.stat-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.stat-table tbody tr:hover td {
+  background: rgba(249, 115, 22, 0.06);
+}
+
+.col-team,
+.col-player {
+  text-align: left !important;
+  font-weight: 700;
+  color: #e2e8f0 !important;
+}
+
+.col-total {
+  font-weight: 800;
+  color: var(--portal-brand) !important;
+}
+
+/* 每节比分表 */
+.period-table {
+  min-width: 380px;
+}
+
+/* 球员数据表 */
+.player-table {
+  min-width: 640px;
+}
+
+.player-table tr.dnp td {
+  opacity: 0.4;
+}
+
+.col-player .player-name {
+  margin-left: 2px;
+}
+
+.starter-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--portal-brand);
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+/* 球员行可点击查看详情 */
+.player-row {
+  cursor: pointer;
+}
+
+/* 球员弹窗 */
+.player-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.ph-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ph-name {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--portal-text);
+}
+
+.ph-team {
+  font-size: 12px;
+  color: var(--portal-brand);
+  border: 1px solid rgba(249, 115, 22, 0.45);
+  border-radius: 10px;
+  padding: 1px 8px;
+}
+
+.ph-starter {
+  font-size: 11px;
+  font-weight: 700;
+  color: #0f172a;
+  background: var(--portal-brand);
+  border-radius: 10px;
+  padding: 1px 8px;
+}
+
+.ph-summary {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--portal-text-secondary);
+}
+
+.ph-summary b {
+  color: #e2e8f0;
+}
+
+.ph-stats {
+  margin-bottom: 14px;
+}
+
+.shot-wrap {
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.shot-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.shot-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--portal-text);
+}
+
+.shot-legend {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--portal-text-secondary);
+}
+
+.legend-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.legend-dot.made {
+  background: var(--portal-brand);
+}
+
+.legend-dot.miss {
+  border: 1.5px solid var(--portal-text-muted);
+}
+
+.shot-court {
+  width: 100%;
+  max-width: 520px;
+  display: block;
+  margin: 0 auto;
+}
+
+.court-bg {
+  fill: #111c2e;
+}
+
+.court-lines rect,
+.court-lines line,
+.court-lines circle,
+.court-lines path {
+  fill: none;
+  stroke: rgba(148, 163, 184, 0.45);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.court-lines .dashed {
+  stroke-dasharray: 5 5;
+}
+
+.shot-made {
+  fill: var(--portal-brand);
+  fill-opacity: 0.9;
+  stroke: #fed7aa;
+  stroke-width: 1.5;
+}
+
+.shot-miss {
+  fill: rgba(30, 41, 59, 0.6);
+  stroke: var(--portal-text-secondary);
+  stroke-width: 1.5;
+}
+
+.shot-cross {
+  stroke: #cbd5e1;
+  stroke-width: 1.5;
+  fill: none;
+}
+
+/* 响应式 */
+@media (max-width: 900px) {
+  .scoreboard {
+    padding: 18px 16px 22px;
+  }
+  .sb-main {
+    gap: 12px;
+  }
+  .sb-logo {
+    width: 48px;
+    height: 48px;
+  }
+  .sb-score {
+    font-size: 26px;
+  }
+  .card {
+    padding: 14px 12px;
+  }
+}

@@ -47,6 +47,17 @@ public class GroupTopicHandler implements TopicHandler {
     private static final String NO_GROUP_ID = "缺少群组ID";
     private static final String GROUP_LEAVE = "group_leave";
     private static final String GROUP_CREATE = "group_create";
+    private static final String GROUP_CREATED = "group_created";
+    private static final String GROUP_LEFT = "group_left";
+    private static final String GROUP_DISMISSED = "group_dismissed";
+    private static final String KICKED_FROM_GROUP = "kicked_from_group";
+    private static final String MEMBERS_INVITED = "members_invited";
+    private static final String OP_CREATE = "create";
+    private static final String OP_LEAVE = "leave";
+    private static final String OP_DISMISS = "dismiss";
+    private static final String OP_KICK = "kick";
+    private static final String OP_INVITE = "invite";
+    private static final String OP_ANNOUNCE = "announce";
 
     private final TimerGroupMapper timerGroupMapper;
     private final TimerGroupMemberMapper timerGroupMemberMapper;
@@ -64,12 +75,12 @@ public class GroupTopicHandler implements TopicHandler {
     public Mono<Void> handleInbound(String userId, String connId, JsonNode payload) {
         String action = payload.path(ACTION).asString("");
         return switch (action) {
-            case "create" -> handleCreate(userId, payload);
-            case "leave" -> handleLeave(userId, payload);
-            case "dismiss" -> handleDismiss(userId, payload);
-            case "kick" -> handleKick(userId, payload);
-            case "invite" -> handleInvite(userId, payload);
-            case "announce" -> handleAnnounce(userId, payload);
+            case OP_CREATE -> handleCreate(userId, payload);
+            case OP_LEAVE -> handleLeave(userId, payload);
+            case OP_DISMISS -> handleDismiss(userId, payload);
+            case OP_KICK -> handleKick(userId, payload);
+            case OP_INVITE -> handleInvite(userId, payload);
+            case OP_ANNOUNCE -> handleAnnounce(userId, payload);
             default -> {
                 log.warn("👥 [Group] 未知操作: action={}, userId={}", action, userId);
                 yield Mono.empty();
@@ -114,7 +125,7 @@ public class GroupTopicHandler implements TopicHandler {
                                 }))
                 .flatMap(savedGroup -> extractUserIds(userIdsNode, userId)
                         .collectList()
-                        .flatMap(memberIds -> pushToUser(userId, "group_created",
+                        .flatMap(memberIds -> pushToUser(userId, GROUP_CREATED,
                                 objectMapper.createObjectNode()
                                         .put(GROUP_ID, savedGroup.getId())
                                         .put("name", savedGroup.getName())
@@ -148,7 +159,7 @@ public class GroupTopicHandler implements TopicHandler {
                                 "群主不能直接退出，请先转让或解散群组");
                     }
                     return timerGroupMemberMapper.deleteMember(groupId, userId, userId)
-                            .then(pushToUser(userId, "group_left", buildSimplePayload(groupId)))
+                            .then(pushToUser(userId, GROUP_LEFT, buildSimplePayload(groupId)))
                             .then(sendResult(userId, GROUP_LEAVE, true, "已退出群组"));
                 })
                 .onErrorResume(e -> {
@@ -231,7 +242,7 @@ public class GroupTopicHandler implements TopicHandler {
                                             "不能踢出同级或更高权限成员");
                                 }
                                 return timerGroupMemberMapper.deleteMember(groupId, targetUserId, userId)
-                                        .then(pushToUser(targetUserId, "kicked_from_group",
+                                        .then(pushToUser(targetUserId, KICKED_FROM_GROUP,
                                                 buildSimplePayload(groupId)))
                                         .then(sendResult(userId, GROUP_KICK, true, "已踢出成员"));
                             });
@@ -283,7 +294,7 @@ public class GroupTopicHandler implements TopicHandler {
                                                             return sendResult(userId, GROUP_INVITE,
                                                                     false, "所选用户已在群中");
                                                         }
-                                                        return pushToUser(userId, "members_invited",
+                                                        return pushToUser(userId, MEMBERS_INVITED,
                                                                 objectMapper.createObjectNode()
                                                                         .put(GROUP_ID, groupId)
                                                                         .set(USER_IDS,
@@ -364,7 +375,7 @@ public class GroupTopicHandler implements TopicHandler {
      * 按用户列表逐个推送（解散场景：成员已删，无法再按 groupId 查询）
      */
     private Mono<Void> pushToUserIds(Flux<String> userIds, ObjectNode data) {
-        data.put(ACTION, "group_dismissed").put("ts", System.currentTimeMillis());
+        data.put(ACTION, GROUP_DISMISSED).put("ts", System.currentTimeMillis());
         return userIds.flatMap(uid ->
                         webSocketPushService.pushToUser(uid, GROUP_NOTIFY, data)
                                 .onErrorResume(e -> Mono.empty()))

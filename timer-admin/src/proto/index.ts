@@ -3,7 +3,7 @@ export interface MenuTreeVO {
   menuName: string;
   menuCode: string;
   parentId: number | null;
-  component: string | (() => Promise<Record<string, any>>);
+  component: string | (() => Promise<unknown>);
   routePath: string;
   redirect?: string;
   icon?: string;

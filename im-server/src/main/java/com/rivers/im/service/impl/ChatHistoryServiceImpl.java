@@ -5,6 +5,7 @@ import com.rivers.im.entity.TimerMessage;
 import com.rivers.im.mapper.TimerGroupMemberMapper;
 import com.rivers.im.mapper.TimerMessageMapper;
 import com.rivers.im.service.IChatHistoryService;
+import com.rivers.im.service.IChatReadService;
 import com.rivers.core.proto.ProtoBeanMapper;
 import com.rivers.core.proto.ProtoCopyOptions;
 import com.rivers.proto.ChatHistoryItem;
@@ -38,6 +39,7 @@ public class ChatHistoryServiceImpl implements IChatHistoryService {
     private final TimerMessageMapper timerMessageMapper;
     private final TimerGroupMemberMapper timerGroupMemberMapper;
     private final ReactiveStringRedisTemplate redisTemplate;
+    private final IChatReadService chatReadService;
 
     @Override
     public Mono<ResultVO<GetChatHistoryRes>> getChatHistory(GetChatHistoryReq req) {
@@ -93,7 +95,8 @@ public class ChatHistoryServiceImpl implements IChatHistoryService {
             if (targetId.isEmpty() || targetId.equals(me)) {
                 return Mono.just(ResultVO.fail("会话对象不合法"));
             }
-            return saveClearMarker(me, chatType, targetId);
+            return saveClearMarker(me, chatType, targetId)
+                    .flatMap(ok -> chatReadService.markRead(me, chatType, targetId).thenReturn(ok));
         }
         if (TYPE_GROUP.equals(chatType)) {
             long groupId = parseGroupId(targetId);
@@ -101,7 +104,8 @@ public class ChatHistoryServiceImpl implements IChatHistoryService {
                 return Mono.just(ResultVO.fail("群组ID不合法"));
             }
             return timerGroupMemberMapper.selectByGroupIdAndUserId(groupId, me)
-                    .flatMap(member -> saveClearMarker(me, chatType, targetId))
+                    .flatMap(member -> saveClearMarker(me, chatType, targetId)
+                            .flatMap(ok -> chatReadService.markRead(me, chatType, targetId).thenReturn(ok)))
                     .switchIfEmpty(Mono.just(ResultVO.fail(403, "无权操作该群聊")))
                     .onErrorResume(e -> {
                         log.error("删除群聊记录失败: groupId={}, userId={}", groupId, me, e);

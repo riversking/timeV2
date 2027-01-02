@@ -142,7 +142,6 @@ const handleSearch = async () => {
       pageSize: pageSize.value,
       username: searchKeyword.value,
     });
-    console.log("获取用户数据成功:", response);
     if (response.code === 200) {
       userList.value = response.data.users || [];
       total.value = response.data.total || 0;

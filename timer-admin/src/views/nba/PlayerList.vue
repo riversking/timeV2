@@ -124,14 +124,38 @@ const currentPage = ref(1);
 const pageSize = ref(10);
 const total = ref(0);
 
+interface PlayerRow {
+  playerId: number;
+  firstName?: string;
+  lastName?: string;
+  team?: string;
+  teamId?: number;
+  jersey?: number | string;
+  position?: string;
+  positionCategory?: string;
+  status?: string;
+  height?: number | string;
+  weight?: number | string;
+  birthDate?: string;
+  birthCity?: string;
+  birthState?: string;
+  birthCountry?: string;
+  college?: string;
+  experience?: number | string;
+  salary?: number | string;
+  draftKingsName?: string;
+  photoUrl?: string;
+  [key: string]: unknown;
+}
+
 // 数据列表
-const players = ref<any[]>([]);
+const players = ref<PlayerRow[]>([]);
 const loading = ref(false);
 
 // 详情弹窗
 const detailVisible = ref(false);
 const detailLoading = ref(false);
-const currentPlayer = ref<any>(null);
+const currentPlayer = ref<PlayerRow | null>(null);
 
 // 获取球员列表
 const fetchPlayerList = async () => {
@@ -147,7 +171,7 @@ const fetchPlayerList = async () => {
       ElMessage.error(response.message || "获取球员列表失败");
       return;
     }
-    players.value = response.data.players || [];
+    players.value = (response.data.players || []) as PlayerRow[];
     total.value = response.data.total || 0;
   } catch (error) {
     ElMessage.error("获取球员列表失败");
@@ -158,14 +182,14 @@ const fetchPlayerList = async () => {
 };
 
 // 查看详情（调用详情接口）
-const handleViewDetail = async (row: any) => {
+const handleViewDetail = async (row: PlayerRow) => {
   detailVisible.value = true;
   detailLoading.value = true;
   currentPlayer.value = null;
   try {
     const response = await getPlayerDetail({ playerId: row.playerId });
     if (response.code === 200) {
-      currentPlayer.value = response.data.player || null;
+      currentPlayer.value = (response.data.player || null) as PlayerRow | null;
     } else {
       ElMessage.error(response.message || "获取球员详情失败");
     }

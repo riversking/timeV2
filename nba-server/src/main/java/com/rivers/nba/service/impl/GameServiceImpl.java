@@ -24,9 +24,11 @@ import com.rivers.nba.entity.GameDetailEntity;
 import com.rivers.nba.job.GameDetailSyncJob;
 import com.rivers.nba.repository.GameDetailRepository;
 import com.rivers.nba.repository.GameRepository;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import com.rivers.nba.repository.TeamRecordRepository;
-import com.rivers.nba.service.GameDetailCodec;
+import com.rivers.nba.utils.GameDetailCodec;
 import com.rivers.nba.service.IGameService;
+import com.rivers.nba.utils.IsoDateSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
@@ -42,7 +44,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -282,23 +283,33 @@ public class GameServiceImpl implements IGameService {
     private Mono<ResultVO<GetGamesRes>> getGamePaged(GetGamesReq req) {
         int currentPage = PageUtils.page(req.getCurrentPage());
         int pageSize = PageUtils.size(req.getPageSize());
-        long offset = PageUtils.offset(currentPage, pageSize);
         int season = req.getSeason();
         int teamId = req.getTeamId();
         String date = StringUtils.defaultIfBlank(req.getDate(), "");
-        return gameRepository.countByFilter(teamId, season, date)
-                .flatMap(total -> {
-                    if (total == 0) {
+        LambdaQuery<Game> query = LambdaQuery.of(Game.class)
+                .orderByAsc(Game::getDay)
+                .orderByAsc(Game::getId);
+        if (teamId > 0) {
+            query.and(nested -> nested.eq(Game::getAwayTeamId, teamId)
+                    .or(home -> home.eq(Game::getHomeTeamId, teamId)));
+        }
+        if (season > 0) {
+            query.eq(Game::getSeason, season);
+        }
+        if (StringUtils.isNotBlank(date)) {
+            LocalDateTime day = LocalDate.parse(date).atStartOfDay();
+            query.ge(Game::getDay, day.minusDays(1)).lt(Game::getDay, day);
+        }
+        return gameRepository.selectPage(query, currentPage, pageSize)
+                .flatMap(result -> {
+                    if (result.total() == 0) {
                         return Mono.just(ResultVO.ok(GetGamesRes.newBuilder().getDefaultInstanceForType()));
                     }
-                    return gameRepository.pageByFilter(teamId, season, date, pageSize, offset)
-                            .collectList()
-                            .flatMap(this::toGameInfosWithTops)
-                            .map(list -> GetGamesRes.newBuilder()
-                                    .setTotal(total)
+                    return toGameInfosWithTops(result.records())
+                            .map(list -> ResultVO.ok(GetGamesRes.newBuilder()
+                                    .setTotal(result.total())
                                     .addAllGames(list)
-                                    .build())
-                            .map(ResultVO::ok);
+                                    .build()));
                 });
     }
 
@@ -384,13 +395,9 @@ public class GameServiceImpl implements IGameService {
      */
     @Override
     public Mono<ResultVO<Void>> syncGameDetailByDate(SyncGamesByDateReq req) {
-        LocalDate day;
-        try {
-            day = LocalDate.parse(req.getDate());
-        } catch (DateTimeParseException e) {
-            return Mono.just(ResultVO.fail("日期格式应为 yyyy-MM-dd"));
-        }
-        return gameDetailSyncJob.syncDates(List.of(day)).map(count -> ResultVO.<Void>ok());
+        return IsoDateSupport.parseLocalDate(req.getDate())
+                .map(day -> gameDetailSyncJob.syncDates(List.of(day)).map(count -> ResultVO.<Void>ok()))
+                .orElseGet(() -> Mono.just(ResultVO.fail("日期格式应为 yyyy-MM-dd")));
     }
 
     /**

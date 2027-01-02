@@ -1,0 +1,917 @@
+.team-detail-page {
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.detail-nav {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 16px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(30, 41, 59, 0.75);
+  color: #cbd5e1;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.back-btn:hover {
+  color: var(--portal-brand);
+  border-color: rgba(249, 115, 22, 0.45);
+}
+
+.nav-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--portal-text);
+}
+
+/* 球队头图 */
+.team-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  padding: 26px 28px;
+  margin-bottom: 16px;
+  background:
+    radial-gradient(circle at 88% 10%, color-mix(in srgb, var(--team-primary) 55%, transparent), transparent 55%),
+    linear-gradient(120deg, #0b1220, #16233a 60%, #0f172a);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.hero-noise {
+  position: absolute;
+  inset: 0;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.03) 0 2px,
+    transparent 2px 14px
+  );
+  pointer-events: none;
+}
+
+.hero-content {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+
+.hero-logo {
+  width: 96px;
+  height: 96px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.hero-logo img {
+  width: 76px;
+  height: 76px;
+  object-fit: contain;
+}
+
+.hero-logo-fallback {
+  font-size: 20px;
+  font-weight: 900;
+  color: #cbd5e1;
+}
+
+.hero-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.hero-kicker {
+  font-size: 12px;
+  letter-spacing: 1px;
+  color: var(--portal-text-secondary);
+  margin-bottom: 4px;
+}
+
+.hero-name {
+  margin: 0 0 10px;
+  font-size: 26px;
+  font-weight: 500;
+  color: #e2e8f0;
+}
+
+.hero-name b {
+  font-weight: 900;
+  color: #fff;
+}
+
+.hero-meta {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hero-chip {
+  font-size: 11.5px;
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+
+.hero-chip.accent {
+  color: var(--portal-brand);
+  border-color: rgba(249, 115, 22, 0.5);
+  background: rgba(249, 115, 22, 0.1);
+}
+
+.hero-actions {
+  flex-shrink: 0;
+}
+
+.hero-record {
+  flex-shrink: 0;
+  width: 240px;
+  padding: 2px 0;
+}
+
+.hero-record-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.hero-record-top b {
+  font-size: 26px;
+  font-weight: 900;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-record-top b small {
+  margin-left: 2px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hero-record-top .record-wins {
+  color: #93c5fd;
+}
+
+.hero-record-top .record-losses {
+  color: #fca5a5;
+}
+
+.hero-record-bar {
+  display: flex;
+  height: 8px;
+  margin: 8px 0 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.25);
+}
+
+.hero-record-bar i {
+  display: block;
+  height: 100%;
+  transition: width 0.5s ease;
+}
+
+.hero-record-bar .record-win {
+  background: linear-gradient(90deg, #60a5fa, #3b82f6);
+}
+
+.hero-record-bar .record-loss {
+  background: linear-gradient(90deg, #f87171, #ef4444);
+  opacity: 0.9;
+}
+
+.hero-record-season {
+  font-size: 11.5px;
+  font-style: normal;
+  color: rgba(203, 213, 225, 0.72);
+}
+
+.join-btn {
+  padding: 9px 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(249, 115, 22, 0.55);
+  background: linear-gradient(135deg, var(--portal-brand-strong), #ea580c);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.join-btn.joined {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #cbd5e1;
+}
+
+.join-btn:hover:not(:disabled) {
+  box-shadow: 0 0 18px rgba(249, 115, 22, 0.45);
+}
+
+.join-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+/* Tab */
+.tab-bar {
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  width: fit-content;
+}
+
+.tab-btn {
+  padding: 8px 26px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--portal-text-secondary);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.tab-btn:hover {
+  color: #e2e8f0;
+}
+
+.tab-btn.active {
+  color: #fff;
+  background: linear-gradient(135deg, var(--portal-brand-strong), #ea580c);
+}
+
+.tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.panel-block {
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  padding: 16px 18px;
+}
+
+.block-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--portal-text);
+  margin-bottom: 12px;
+}
+
+.block-title i {
+  width: 4px;
+  height: 15px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--portal-brand), #ea580c);
+}
+
+.block-sub {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--portal-text-muted);
+}
+
+/* 赛程 */
+.game-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.game-row {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) 110px 76px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  transition: border-color 0.2s, transform 0.2s;
+}
+
+.game-row:hover {
+  border-color: rgba(249, 115, 22, 0.45);
+  transform: translateX(2px);
+}
+
+.game-date {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.game-date b {
+  font-size: 14px;
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-date span {
+  font-size: 11px;
+  color: var(--portal-text-muted);
+}
+
+.game-opponent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.opp-logo {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.opp-fallback {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--portal-text-secondary);
+  width: 26px;
+  text-align: center;
+}
+
+.opp-name {
+  font-size: 13.5px;
+  color: #e2e8f0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.venue-tag {
+  font-size: 10.5px;
+  color: #93c5fd;
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  border-radius: 6px;
+  padding: 0 5px;
+  flex-shrink: 0;
+}
+
+.game-score {
+  font-size: 15px;
+  font-weight: 800;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.game-score.win {
+  color: var(--portal-brand);
+}
+
+.game-score.lose {
+  color: var(--portal-text-muted);
+}
+
+.game-time {
+  text-align: right;
+  font-size: 13px;
+  color: var(--portal-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.game-status {
+  text-align: right;
+  font-size: 11.5px;
+  color: var(--portal-text-muted);
+}
+
+/* 阵容 */
+.roster-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.player-card {
+  border-radius: 12px;
+  cursor: pointer;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  padding: 14px 12px;
+  text-align: center;
+  transition: border-color 0.2s, transform 0.2s;
+}
+
+.player-card:hover {
+  border-color: rgba(249, 115, 22, 0.4);
+  transform: translateY(-2px);
+}
+
+.player-photo {
+  position: relative;
+  width: 74px;
+  height: 74px;
+  margin: 0 auto 10px;
+  border-radius: 50%;
+  overflow: visible;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.player-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.player-initial {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  font-weight: 900;
+  color: var(--portal-text-secondary);
+  border-radius: 50%;
+}
+
+.jersey-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  min-width: 24px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--portal-brand-strong), #ea580c);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #0f172a;
+}
+
+.player-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #e2e8f0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-meta {
+  margin-top: 4px;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--portal-text-secondary);
+}
+
+.player-exp {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--portal-text-muted);
+}
+
+/* 数据 */
+.stat-cards {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
+.stat-card {
+  border-radius: 14px;
+  padding: 16px 18px;
+  background:
+    radial-gradient(circle at 90% 0%, rgba(249, 115, 22, 0.18), transparent 60%),
+    rgba(30, 41, 59, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stat-card span {
+  font-size: 12px;
+  color: var(--portal-text-secondary);
+}
+
+.stat-card b {
+  font-size: 26px;
+  font-weight: 900;
+  color: var(--portal-brand);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.stat-card em {
+  font-size: 11.5px;
+  font-style: normal;
+  color: var(--portal-text-muted);
+}
+
+/* 数据表 */
+.mode-toggle {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.mode-btn {
+  padding: 4px 14px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--portal-text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.mode-btn.active {
+  background: linear-gradient(135deg, var(--portal-brand-strong), #ea580c);
+  color: #fff;
+  font-weight: 700;
+}
+
+/* 球队数据柱状图 */
+.stats-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.chart-row {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) 130px;
+  align-items: center;
+  gap: 14px;
+}
+
+.chart-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+
+.chart-rank {
+  min-width: 34px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 800;
+  font-style: normal;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chart-rank.elite {
+  background: rgba(249, 115, 22, 0.16);
+  color: var(--portal-brand);
+}
+
+.chart-track {
+  position: relative;
+  height: 16px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.chart-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ea580c, var(--portal-brand));
+  box-shadow: 0 0 10px rgba(249, 115, 22, 0.35);
+  transition: width 0.5s ease;
+}
+
+.chart-marker {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  border-radius: 1px;
+  background: rgba(226, 232, 240, 0.75);
+}
+
+.chart-value {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  text-align: right;
+}
+
+.chart-value b {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--portal-brand);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-value span {
+  font-size: 11px;
+  color: var(--portal-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.leader-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.leader-tab-btn {
+  padding: 6px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: transparent;
+  color: var(--portal-text-secondary);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.leader-tab-btn:hover {
+  color: var(--portal-text);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.leader-tab-btn.active {
+  background: linear-gradient(135deg, var(--portal-brand-strong), #ea580c);
+  border-color: transparent;
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 0 14px rgba(249, 115, 22, 0.35);
+}
+
+.leader-panel {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) minmax(0, 1.35fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.leader-champion {
+  position: relative;
+  cursor: pointer;
+  overflow: hidden;
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(249, 115, 22, 0.4), transparent 62%),
+    linear-gradient(160deg, rgba(249, 115, 22, 0.16), rgba(15, 23, 42, 0.92));
+  border: 1px solid rgba(249, 115, 22, 0.45);
+  box-shadow: 0 0 26px rgba(249, 115, 22, 0.16);
+}
+
+.champion-crown {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: #fed7aa;
+  background: rgba(249, 115, 22, 0.25);
+  border: 1px solid rgba(249, 115, 22, 0.55);
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+
+.champion-avatar {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid rgba(251, 146, 60, 0.85);
+  box-shadow: 0 0 0 6px rgba(249, 115, 22, 0.12);
+  background: #0f172a;
+}
+
+.champion-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.champion-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.champion-name {
+  font-size: 18px;
+  font-weight: 900;
+  color: #fff;
+}
+
+.champion-meta {
+  font-size: 12px;
+  color: var(--portal-text-secondary);
+}
+
+.champion-value {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.champion-value b {
+  font-size: 30px;
+  font-weight: 900;
+  color: var(--portal-brand);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.champion-value span {
+  font-size: 11.5px;
+  color: #fed7aa;
+}
+
+.leader-list {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  padding: 10px 14px;
+}
+
+.leader-row {
+  display: flex;
+  cursor: pointer;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.leader-rank {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.leader-avatar {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.leader-initial {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--portal-text-secondary);
+}
+
+.leader-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.leader-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.leader-name {
+  font-size: 12.5px;
+  color: #e2e8f0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.leader-meta {
+  font-size: 10.5px;
+  color: var(--portal-text-muted);
+}
+
+.leader-value {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--portal-brand);
+  font-variant-numeric: tabular-nums;
+}
+
+.leader-empty {
+  font-size: 12px;
+  color: var(--portal-text-muted);
+  padding: 6px 0;
+}
+
+@media (max-width: 900px) {
+  .team-hero {
+    padding: 18px 16px;
+  }
+  .hero-content {
+    flex-wrap: wrap;
+  }
+  .hero-logo {
+    width: 72px;
+    height: 72px;
+  }
+  .hero-logo img {
+    width: 56px;
+    height: 56px;
+  }
+  .hero-name {
+    font-size: 20px;
+  }
+  .hero-actions {
+    width: 100%;
+  }
+  .hero-record {
+    width: 100%;
+  }
+  .stat-cards {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .leader-panel {
+    grid-template-columns: 1fr;
+  }
+  .chart-row {
+    grid-template-columns: 92px minmax(0, 1fr) 104px;
+    gap: 8px;
+  }
+  .game-row {
+    grid-template-columns: 62px minmax(0, 1fr) 80px;
+  }
+  .game-status {
+    display: none;
+  }
+}

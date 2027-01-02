@@ -10,6 +10,7 @@ import com.rivers.nba.PlayerBasicInfo;
 import com.rivers.nba.SyncPlayersByTeamReq;
 import com.rivers.nba.entity.PlayerBasic;
 import com.rivers.nba.repository.PlayerBasicRepository;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import com.rivers.nba.service.IPlayerBasicService;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
@@ -111,20 +112,26 @@ public class PlayerBasicServiceImpl implements IPlayerBasicService {
         int pageSize = PageUtils.size(req.getPageSize());
         int source = resolveSource(req.getSource());
         String name = StringUtils.defaultIfBlank(req.getName(), "");
-        long offset = PageUtils.offset(currentPage, pageSize);
-        return playerBasicRepository.countBySource(source, name)
-                .flatMap(total -> {
-                    if (total == 0) {
-                        return Mono.just(ResultVO.ok(GetPlayerBasicsRes.newBuilder().getDefaultInstanceForType()));
+        LambdaQuery<PlayerBasic> query = LambdaQuery.of(PlayerBasic.class)
+                .eq(PlayerBasic::getSource, source)
+                .orderByAsc(PlayerBasic::getId);
+        if (StringUtils.isNotBlank(name)) {
+            query.and(nested -> nested.like(PlayerBasic::getLastName, name)
+                    .or(first -> first.like(PlayerBasic::getFirstName, name))
+                    .or(draft -> draft.like(PlayerBasic::getDraftKingsName, name)));
+        }
+        return playerBasicRepository.selectPage(query, currentPage, pageSize)
+                .map(result -> {
+                    if (result.total() == 0) {
+                        return ResultVO.ok(GetPlayerBasicsRes.newBuilder().getDefaultInstanceForType());
                     }
-                    return playerBasicRepository.pageBySource(source, name, pageSize, offset)
+                    List<PlayerBasicInfo> list = result.records().stream()
                             .map(this::toProto)
-                            .collectList()
-                            .map(list -> GetPlayerBasicsRes.newBuilder()
-                                    .setTotal(total)
-                                    .addAllPlayerBasics(list)
-                                    .build())
-                            .map(ResultVO::ok);
+                            .toList();
+                    return ResultVO.ok(GetPlayerBasicsRes.newBuilder()
+                            .setTotal(result.total())
+                            .addAllPlayerBasics(list)
+                            .build());
                 });
     }
 

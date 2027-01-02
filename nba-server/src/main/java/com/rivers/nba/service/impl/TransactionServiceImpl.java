@@ -17,6 +17,10 @@ import com.rivers.nba.TransactionInfo;
 import com.rivers.nba.client.EspnTransactionsClient;
 import com.rivers.nba.entity.TransactionRecord;
 import com.rivers.nba.repository.TransactionRepository;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import com.rivers.nba.service.ITransactionService;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
@@ -28,7 +32,6 @@ import org.springframework.transaction.annotation.Transactional;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -110,27 +113,25 @@ public class TransactionServiceImpl implements ITransactionService {
         int pageSize = PageUtils.size(req.getPageSize());
         String date = StringUtils.defaultIfBlank(req.getDate(), "");
         boolean hasDate = StringUtils.isNotBlank(date);
-        long offset = PageUtils.offset(currentPage, pageSize);
-        Mono<Long> countMono = hasDate
-                ? transactionRepository.countByDate(date)
-                : transactionRepository.countAll();
-        return countMono
-                .flatMap(total -> {
-                    if (total == 0) {
-                        return Mono.just(ResultVO.ok(GetTransactionsRes.newBuilder().getDefaultInstanceForType()));
+        LambdaQuery<TransactionRecord> query = LambdaQuery.of(TransactionRecord.class)
+                .orderByAsc(TransactionRecord::getId);
+        if (hasDate) {
+            LocalDateTime start = LocalDate.parse(date).atStartOfDay();
+            query.ge(TransactionRecord::getDate, start).lt(TransactionRecord::getDate, start.plusDays(1));
+        }
+        return transactionRepository.selectPage(query, currentPage, pageSize)
+                .map(result -> {
+                    if (result.total() == 0) {
+                        return ResultVO.ok(GetTransactionsRes.newBuilder().getDefaultInstanceForType());
                     }
-                    Flux<TransactionRecord> pageFlux = hasDate
-                            ? transactionRepository.pageByDate(date, pageSize, offset)
-                            : transactionRepository.pageAll(pageSize, offset);
-                    return pageFlux
+                    List<TransactionInfo> list = result.records().stream()
                             .map(t -> ProtoBeanMapper.copy(t, TransactionInfo.newBuilder(),
                                     TRANSACTION_PROTO_OPTIONS).build())
-                            .collectList()
-                            .map(list -> GetTransactionsRes.newBuilder()
-                                    .setTotal(total)
-                                    .addAllTransactions(list)
-                                    .build())
-                            .map(ResultVO::ok);
+                            .toList();
+                    return ResultVO.ok(GetTransactionsRes.newBuilder()
+                            .setTotal(result.total())
+                            .addAllTransactions(list)
+                            .build());
                 });
     }
 

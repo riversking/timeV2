@@ -1,9 +1,10 @@
 package com.rivers.user.repository;
 
 import com.rivers.user.entity.TimerMenu;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -12,25 +13,39 @@ import java.util.Collection;
 /**
  * 菜单表 Repository（R2DBC）
  */
-public interface TimerMenuRepository extends ReactiveCrudRepository<TimerMenu, Long> {
+public interface TimerMenuRepository extends R2dbcPlusRepository<TimerMenu> {
 
-    Mono<TimerMenu> findByMenuCodeAndIsDeleted(String menuCode, Integer isDeleted);
+    default Mono<TimerMenu> findByMenuCode(String menuCode) {
+        return selectFirst(LambdaQuery.of(TimerMenu.class).eq(TimerMenu::getMenuCode, menuCode));
+    }
 
-    Mono<Boolean> existsByMenuCodeAndIsDeleted(String menuCode, Integer isDeleted);
+    default Mono<Boolean> existsByMenuCode(String menuCode) {
+        return selectCount(LambdaQuery.of(TimerMenu.class).eq(TimerMenu::getMenuCode, menuCode))
+                .map(count -> count > 0);
+    }
 
-    Flux<TimerMenu> findByMenuCodeInAndIsDeleted(Collection<String> menuCodes, Integer isDeleted);
+    default Flux<TimerMenu> findByMenuCodeIn(Collection<String> menuCodes) {
+        if (menuCodes == null || menuCodes.isEmpty()) {
+            return Flux.empty();
+        }
+        return selectList(LambdaQuery.of(TimerMenu.class).in(TimerMenu::getMenuCode, menuCodes));
+    }
 
-    Flux<TimerMenu> findAllByIsDeleted(Integer isDeleted);
+    default Flux<TimerMenu> findAllActive() {
+        return selectList(LambdaQuery.of(TimerMenu.class));
+    }
 
     /**
      * 门户菜单：归属=门户 + 启用 + 已配置路由，按排序号升序
      */
-    @Query("""
-            SELECT * FROM timer_menu WHERE is_deleted = 0 AND menu_scope = :menuScope AND status = :status
-            AND route_path IS NOT NULL AND route_path <> ''
-            ORDER BY sort_order ASC
-            """)
-    Flux<TimerMenu> findPortalMenus(int menuScope, int status);
+    default Flux<TimerMenu> findPortalMenus(int menuScope, int status) {
+        return selectList(LambdaQuery.of(TimerMenu.class)
+                .eq(TimerMenu::getMenuScope, menuScope)
+                .eq(TimerMenu::getStatus, status)
+                .isNotNull(TimerMenu::getRoutePath)
+                .ne(TimerMenu::getRoutePath, "")
+                .orderByAsc(TimerMenu::getSortOrder));
+    }
 
     @Modifying
     @Query("""

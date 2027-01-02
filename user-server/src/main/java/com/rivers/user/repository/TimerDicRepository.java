@@ -1,24 +1,36 @@
 package com.rivers.user.repository;
 
 import com.rivers.user.entity.TimerDic;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
  * 字典表 Repository（R2DBC）
  */
-public interface TimerDicRepository extends ReactiveCrudRepository<TimerDic, Long> {
+public interface TimerDicRepository extends R2dbcPlusRepository<TimerDic> {
 
-    Mono<TimerDic> findByDicKeyAndIsDeleted(String dicKey, Integer isDeleted);
+    default Mono<TimerDic> findByDicKey(String dicKey) {
+        return selectFirst(LambdaQuery.of(TimerDic.class).eq(TimerDic::getDicKey, dicKey));
+    }
 
-    Mono<Boolean> existsByDicKeyAndIsDeleted(String dicKey, Integer isDeleted);
+    default Mono<Boolean> existsByDicKey(String dicKey) {
+        return selectCount(LambdaQuery.of(TimerDic.class).eq(TimerDic::getDicKey, dicKey))
+                .map(count -> count > 0);
+    }
 
-    Flux<TimerDic> findAllByIsDeletedOrderBySortAsc(Integer isDeleted);
+    default Flux<TimerDic> findAllActiveOrderBySort() {
+        return selectList(LambdaQuery.of(TimerDic.class).orderByAsc(TimerDic::getSort));
+    }
 
-    Flux<TimerDic> findByParentIdAndIsDeletedOrderBySortAsc(Long parentId, Integer isDeleted);
+    default Flux<TimerDic> findByParentIdOrderBySort(Long parentId) {
+        return selectList(LambdaQuery.of(TimerDic.class)
+                .eq(TimerDic::getParentId, parentId)
+                .orderByAsc(TimerDic::getSort));
+    }
 
     @Modifying
     @Query("""

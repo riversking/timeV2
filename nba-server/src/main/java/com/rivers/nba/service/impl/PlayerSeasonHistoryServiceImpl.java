@@ -14,6 +14,7 @@ import com.rivers.nba.service.IPlayerSeasonHistoryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.math.NumberUtils;
 import org.apache.commons.lang3.Strings;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.reactive.TransactionalOperator;
@@ -327,11 +328,7 @@ public class PlayerSeasonHistoryServiceImpl implements IPlayerSeasonHistoryServi
     }
 
     private static double parseDouble(String value) {
-        try {
-            return Double.parseDouble(StringUtils.trimToEmpty(value));
-        } catch (NumberFormatException e) {
-            return 0;
-        }
+        return NumberUtils.toDouble(StringUtils.trimToEmpty(value), 0);
     }
 
     /**

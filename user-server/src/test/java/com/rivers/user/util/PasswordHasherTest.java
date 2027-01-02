@@ -1,4 +1,4 @@
-package com.rivers.user.util;
+package com.rivers.user.utils;
 
 import org.junit.jupiter.api.Test;
 

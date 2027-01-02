@@ -9,7 +9,7 @@ import com.rivers.im.entity.TimerFriendRequest;
 import com.rivers.im.mapper.TimerFriendMapper;
 import com.rivers.im.mapper.TimerFriendRequestMapper;
 import com.rivers.im.service.IFriendService;
-import com.rivers.im.support.UserProfile;
+import com.rivers.im.record.UserProfile;
 import com.rivers.im.support.UserProfileDirectory;
 import com.rivers.proto.*;
 import lombok.extern.slf4j.Slf4j;

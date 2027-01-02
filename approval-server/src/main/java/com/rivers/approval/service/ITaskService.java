@@ -20,9 +20,9 @@ public interface ITaskService {
     Mono<ResultVO<TaskListRes>> listClaimable(ListTaskReq req);
 
     /**
-     * 任务详情
+     * 任务详情（仅任务责任人可查看）
      */
-    Mono<ResultVO<FlowTaskRes>> getByTaskNo(TaskNoReq req);
+    Mono<ResultVO<FlowTaskRes>> getByTaskNo(TaskNoReq req, String requesterId);
 
     /**
      * 认领

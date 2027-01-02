@@ -4,11 +4,13 @@ import com.rivers.approval.engine.AssigneeResolver;
 import com.rivers.approval.engine.ConditionEvaluator;
 import com.rivers.approval.model.EdgeDef;
 import com.rivers.approval.model.GatewayRule;
+import com.rivers.approval.model.NodeDef;
 import com.rivers.approval.model.ProcessDefinition;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.expression.ParseException;
 import org.springframework.stereotype.Component;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -82,58 +84,88 @@ public class LocalRuleEngineFacade implements RuleEngineFacade {
 
     @Override
     public Mono<Optional<String>> validateDefinition(String definitionJson) {
-        return Mono.just(doValidate(definitionJson));
+        return Mono.fromCallable(() -> objectMapper.readValue(definitionJson, ProcessDefinition.class))
+                .onErrorResume(err -> {
+                    log.warn("[LocalRuleEngine] 定义 JSON 无法解析", err);
+                    return Mono.error(new DefinitionParseException(
+                            "流程定义 JSON 无法解析: " + err.getMessage()));
+                })
+                .flatMap(this::validateParsedDefinition)
+                .onErrorResume(DefinitionParseException.class,
+                        err -> Mono.just(Optional.of(err.getMessage())));
     }
 
     /**
-     * 定义级校验：definitionJson 可解析为 DSL；每个排他网关节点的内嵌规则（config.rules）
-     * 逐条校验 condition 非空且 SpEL 语法合法、targetNodeId 属于该网关出边目标集合。
+     * 定义级校验：每个排他网关节点的内嵌规则（config.rules）逐条校验
+     * condition 非空且 SpEL 语法合法、targetNodeId 属于该网关出边目标集合。
      */
-    private Optional<String> doValidate(String definitionJson) {
-        ProcessDefinition definition;
-        try {
-            definition = objectMapper.readValue(definitionJson, ProcessDefinition.class);
-        } catch (Exception err) {
-            log.warn("[LocalRuleEngine] 定义 JSON 无法解析", err);
-            return Optional.of("流程定义 JSON 无法解析: " + err.getMessage());
+    private Mono<Optional<String>> validateParsedDefinition(ProcessDefinition definition) {
+        return Flux.fromIterable(definition.nodes())
+                .filter(node -> GATEWAY.equals(node.type()))
+                .concatMap(node -> validateGatewayNode(definition, node))
+                .filter(Optional::isPresent)
+                .next()
+                .defaultIfEmpty(Optional.empty());
+    }
+
+    private Mono<Optional<String>> validateGatewayNode(ProcessDefinition definition, NodeDef node) {
+        var rawRules = node.config("rules");
+        if (rawRules == null) {
+            return Mono.just(Optional.empty());
         }
-        for (var node : definition.nodes()) {
-            if (!GATEWAY.equals(node.type())) {
-                continue;
-            }
-            var rawRules = node.config("rules");
-            if (rawRules == null) {
-                continue;
-            }
-            List<GatewayRule> rules;
-            try {
-                rules = objectMapper.convertValue(rawRules, new TypeReference<List<GatewayRule>>() {
+        return Mono.fromCallable(() -> objectMapper.convertValue(rawRules,
+                        new TypeReference<List<GatewayRule>>() {
+                        }))
+                .map(Optional::<List<GatewayRule>>of)
+                .onErrorResume(IllegalArgumentException.class, err -> Mono.just(Optional.empty()))
+                .flatMap(rulesOpt -> rulesOpt.isEmpty()
+                        ? Mono.just(Optional.of("网关内嵌规则格式错误: nodeId=" + node.id()))
+                        : validateGatewayRules(definition, node, rulesOpt.get()));
+    }
+
+    private Mono<Optional<String>> validateGatewayRules(ProcessDefinition definition, NodeDef node,
+                                                        List<GatewayRule> rules) {
+        var edgeTargets = definition.edgesFrom(node.id()).stream()
+                .map(EdgeDef::target)
+                .toList();
+        return Flux.fromIterable(rules)
+                .concatMap(rule -> validateGatewayRule(node, edgeTargets, rule))
+                .filter(Optional::isPresent)
+                .next()
+                .defaultIfEmpty(Optional.empty());
+    }
+
+    private Mono<Optional<String>> validateGatewayRule(NodeDef node, List<String> edgeTargets,
+                                                       GatewayRule rule) {
+        var condition = rule.condition();
+        if (condition == null || condition.isBlank()) {
+            return Mono.just(Optional.of("condition 不能为空: nodeId=" + node.id()));
+        }
+        return Mono.fromRunnable(() -> evaluator.validate(condition))
+                .thenReturn(Optional.<String>empty())
+                .onErrorResume(ParseException.class,
+                        err -> Mono.just(Optional.of("condition SpEL 语法错误: " + condition)))
+                .flatMap(error -> {
+                    if (error.isPresent()) {
+                        return Mono.just(error);
+                    }
+                    var target = rule.targetNodeId();
+                    if (target == null || target.isBlank()) {
+                        return Mono.just(Optional.of("targetNodeId 不能为空: nodeId=" + node.id()));
+                    }
+                    if (!edgeTargets.contains(target)) {
+                        return Mono.just(Optional.of(
+                                "targetNodeId 不在该网关出边目标集合中: " + target));
+                    }
+                    return Mono.just(Optional.<String>empty());
                 });
-            } catch (IllegalArgumentException err) {
-                return Optional.of("网关内嵌规则格式错误: nodeId=" + node.id());
-            }
-            var edgeTargets = definition.edgesFrom(node.id()).stream()
-                    .map(EdgeDef::target)
-                    .toList();
-            for (var rule : rules) {
-                var condition = rule.condition();
-                if (condition == null || condition.isBlank()) {
-                    return Optional.of("condition 不能为空: nodeId=" + node.id());
-                }
-                try {
-                    evaluator.validate(condition);
-                } catch (ParseException err) {
-                    return Optional.of("condition SpEL 语法错误: " + condition);
-                }
-                var target = rule.targetNodeId();
-                if (target == null || target.isBlank()) {
-                    return Optional.of("targetNodeId 不能为空: nodeId=" + node.id());
-                }
-                if (!edgeTargets.contains(target)) {
-                    return Optional.of("targetNodeId 不在该网关出边目标集合中: " + target);
-                }
-            }
+    }
+
+    private static final class DefinitionParseException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        private DefinitionParseException(String message) {
+            super(message);
         }
-        return Optional.empty();
     }
 }

@@ -1,9 +1,10 @@
 package com.rivers.nba.repository;
 
 import com.rivers.nba.entity.PlayerSeasonHistory;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -15,20 +16,22 @@ import reactor.core.publisher.Mono;
  * @author rivers
  * @since 2026-11-01
  */
-public interface PlayerSeasonHistoryRepository extends ReactiveCrudRepository<PlayerSeasonHistory, Long>,
+public interface PlayerSeasonHistoryRepository extends R2dbcPlusRepository<PlayerSeasonHistory>,
         PlayerSeasonHistoryUpsertRepository {
 
-    @Query("""
-            SELECT * FROM player_season_history WHERE is_deleted = 0 AND player_id = :playerId
-            ORDER BY season DESC, season_type ASC, id ASC
-            """)
-    Flux<PlayerSeasonHistory> findByPlayerId(long playerId);
+    default Flux<PlayerSeasonHistory> findByPlayerId(long playerId) {
+        return selectList(LambdaQuery.of(PlayerSeasonHistory.class)
+                .eq(PlayerSeasonHistory::getPlayerId, playerId)
+                .orderByDesc(PlayerSeasonHistory::getSeason)
+                .orderByAsc(PlayerSeasonHistory::getSeasonType)
+                .orderByAsc(PlayerSeasonHistory::getId));
+    }
 
-    @Query("""
-            SELECT COUNT(*) FROM player_season_history
-            WHERE is_deleted = 0 AND season = :season AND season_type = :seasonType
-            """)
-    Mono<Long> countBySeasonType(int season, int seasonType);
+    default Mono<Long> countBySeasonType(int season, int seasonType) {
+        return selectCount(LambdaQuery.of(PlayerSeasonHistory.class)
+                .eq(PlayerSeasonHistory::getSeason, season)
+                .eq(PlayerSeasonHistory::getSeasonType, seasonType));
+    }
 
     @Modifying
     @Query("DELETE FROM player_season_history WHERE season = :season AND season_type = :seasonType")

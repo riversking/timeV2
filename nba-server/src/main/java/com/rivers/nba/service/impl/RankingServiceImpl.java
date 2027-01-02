@@ -1,28 +1,25 @@
 package com.rivers.nba.service.impl;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.rivers.core.vo.ResultVO;
 import com.rivers.nba.*;
 import com.rivers.nba.client.EspnRankingClient;
 import com.rivers.nba.client.EspnRankingClient.EspnPlayerStat;
 import com.rivers.nba.client.EspnRankingClient.EspnTeamStanding;
 import com.rivers.nba.client.EspnScoreboardClient;
-import com.rivers.nba.client.EspnScoreboardClient.EspnGame;
-import com.rivers.nba.client.EspnScoreboardClient.EspnGameDetail;
-import com.rivers.nba.client.EspnScoreboardClient.EspnPlayerLine;
-import com.rivers.nba.client.EspnScoreboardClient.EspnTeamBox;
 import com.rivers.nba.entity.PlayerLeagueStat;
-import com.rivers.nba.entity.PlayerSeasonHistory;
 import com.rivers.nba.entity.PlayerSeasonStat;
 import com.rivers.nba.entity.Team;
-import com.rivers.nba.entity.TeamStanding;
 import com.rivers.nba.entity.TimerPlayer;
-import com.rivers.nba.repository.PlayerRepository;
-import com.rivers.nba.repository.PlayerSeasonHistoryRepository;
-import com.rivers.nba.repository.PlayerSeasonStatsRepository;
-import com.rivers.nba.repository.TeamRepository;
-import com.rivers.nba.repository.TeamStandingsRepository;
+import com.rivers.nba.repository.*;
+import com.rivers.nba.support.*;
 import com.rivers.nba.service.ILeagueCompareService;
 import com.rivers.nba.service.IRankingService;
+import com.rivers.nba.model.StandingRow;
+import com.rivers.nba.record.*;
+import com.rivers.nba.utils.*;
+import com.rivers.nba.support.RankingProtoMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -33,19 +30,19 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.text.Normalizer;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import static com.rivers.core.util.ValueUtils.*;
-import com.rivers.core.proto.ProtoBeanMapper;
+import static com.rivers.core.util.ValueUtils.defaultInt;
+import static com.rivers.core.util.ValueUtils.defaultString;
+import static com.rivers.nba.support.RankingDailySupport.*;
+import static com.rivers.nba.support.RankingSeasonSupport.*;
 
 /**
  * <p>
@@ -77,11 +74,6 @@ public class RankingServiceImpl implements IRankingService {
     private static final long CACHE_MILLIS = 10 * 60 * 1000L;
     private static final int DEFAULT_LEADER_LIMIT = 20;
     private static final int MAX_LEADER_LIMIT = 50;
-    /**
-     * 进入榜单的最少场次 = 赛季最高场次的 25%（且不低于 5 场）；赛季初不足 5 场时不做门槛过滤
-     */
-    private static final double QUALIFY_GAMES_RATIO = 0.25;
-    private static final int MIN_QUALIFY_GAMES = 5;
     private static final List<String> SUPPORTED_STATS = List.of(
             "points", "rebounds", "assists", "steals", "blocks", "threePointers", "fieldGoalPercentage");
 
@@ -89,18 +81,7 @@ public class RankingServiceImpl implements IRankingService {
      * 每日最佳：默认从美东今日起向前回看的天数（无完赛比赛时逐日回溯）
      */
     private static final int MAX_DAILY_LOOKBACK_DAYS = 7;
-    /**
-     * 球队榜固定取前 5
-     */
     private static final int TEAM_LEADER_LIMIT = 5;
-    /**
-     * 单日命中率门槛：至少出手 5 次，避免小样本霸榜
-     */
-    private static final int MIN_DAILY_FG_ATTEMPTS = 5;
-    /**
-     * 赛季命中率门槛：至少出手 10 次，避免替补零投零中霸榜
-     */
-    private static final int MIN_SEASON_FG_ATTEMPTS = 10;
     /**
      * 球员详情可回溯的赛季数（含当季），历史赛季只在库内缺失时回填
      */
@@ -108,20 +89,14 @@ public class RankingServiceImpl implements IRankingService {
     private static final ZoneId GAME_ZONE = ZoneId.of("America/New_York");
     private static final DateTimeFormatter DAY_FORMATTER = DateTimeFormatter.ISO_LOCAL_DATE;
 
-    /**
-     * 球队排名排序：胜率 → 胜场 → 负场 → 队名缩写，保证同名次判定稳定
-     */
-    private static final Comparator<StandingRow> STANDING_ORDER = Comparator
-            .comparingDouble((StandingRow row) -> row.winPct).reversed()
-            .thenComparing(Comparator.comparingInt((StandingRow row) -> row.wins).reversed())
-            .thenComparingInt(row -> row.losses)
-            .thenComparing(row -> row.key);
-
     private final AtomicReference<CachedStandings> standingsCache = new AtomicReference<>();
 
     private final AtomicReference<CachedLeaders> leadersCache = new AtomicReference<>();
 
-    private final Map<String, CachedDaily> dailyCache = new ConcurrentHashMap<>();
+    private final Cache<String, CachedDaily> dailyCache = Caffeine.newBuilder()
+            .maximumSize(64)
+            .expireAfterWrite(Duration.ofMillis(CACHE_MILLIS))
+            .build();
 
     private final PlayerRepository playerRepository;
 
@@ -216,7 +191,7 @@ public class RankingServiceImpl implements IRankingService {
         Mono<Map<Integer, Collection<PlayerLeagueStat>>> compareMono = leagueCompareService.findByPlayerId(playerId)
                 .collectMultimap(row -> defaultInt(row.getSeason()), Function.identity());
         Mono<List<PlayerSeasonHistoryInfo>> historyMono = playerSeasonHistoryRepository.findByPlayerId(playerId)
-                .map(RankingServiceImpl::toHistoryInfo)
+                .map(RankingProtoMapper::toHistoryInfo)
                 .collectList()
                 .onErrorResume(e -> {
                     log.warn("读取球员历年数据失败: playerId={}, error={}", playerId, e.getMessage());
@@ -225,7 +200,7 @@ public class RankingServiceImpl implements IRankingService {
         return Mono.zip(compareMono, historyMono)
                 .map(data -> GetPlayerSeasonStatsRes.newBuilder()
                         .addAllSeasons(rows.stream()
-                                .map(row -> toSeasonInfo(row,
+                                .map(row -> RankingProtoMapper.toSeasonInfo(row,
                                         data.getT1().getOrDefault(defaultInt(row.getSeason()), List.of())))
                                 .toList())
                         .addAllHistory(data.getT2())
@@ -341,75 +316,18 @@ public class RankingServiceImpl implements IRankingService {
                 });
     }
 
-    private static PlayerSeasonStatInfo toSeasonInfo(PlayerSeasonStat entity,
-                                                     Collection<PlayerLeagueStat> compareRows) {
-        int games = defaultInt(entity.getGames());
-        double fieldGoalsMade = defaultDouble(entity.getFieldGoalsMade());
-        double fieldGoalsAttempted = defaultDouble(entity.getFieldGoalsAttempted());
-        return PlayerSeasonStatInfo.newBuilder()
-                .setSeason(defaultInt(entity.getSeason()))
-                .setTeam(defaultString(entity.getTeam()))
-                .setPosition(defaultString(entity.getPosition()))
-                .setGames(games)
-                .setAvgPoints(perGame(entity.getPoints(), games))
-                .setAvgRebounds(perGame(entity.getRebounds(), games))
-                .setAvgAssists(perGame(entity.getAssists(), games))
-                .setAvgSteals(perGame(entity.getSteals(), games))
-                .setAvgBlocks(perGame(entity.getBlockedShots(), games))
-                .setAvgThreePointersMade(perGame(entity.getThreePointersMade(), games))
-                .setAvgFieldGoalsMade(perGame(fieldGoalsMade, games))
-                .setAvgFieldGoalsAttempted(perGame(fieldGoalsAttempted, games))
-                .setFieldGoalPct(shootingPercentage(fieldGoalsMade, fieldGoalsAttempted))
-                .addAllLeagueCompare(compareRows.stream().map(RankingServiceImpl::toLeagueCompareInfo).toList())
-                .build();
-    }
 
     /**
      * 历年数据落库为赛季合计，出参统一换算为场均与百分比（命中率由命中/出手自算）
      */
-    private static PlayerSeasonHistoryInfo toHistoryInfo(PlayerSeasonHistory entity) {
-        int games = defaultInt(entity.getGames());
-        double fieldGoalsMade = defaultDouble(entity.getFieldGoalsMade());
-        double fieldGoalsAttempted = defaultDouble(entity.getFieldGoalsAttempted());
-        double threePointersMade = defaultDouble(entity.getThreePointersMade());
-        double threePointersAttempted = defaultDouble(entity.getThreePointersAttempted());
-        double freeThrowsMade = defaultDouble(entity.getFreeThrowsMade());
-        double freeThrowsAttempted = defaultDouble(entity.getFreeThrowsAttempted());
-        return PlayerSeasonHistoryInfo.newBuilder()
-                .setSeason(defaultInt(entity.getSeason()))
-                .setSeasonType(defaultInt(entity.getSeasonType()))
-                .setTeam(defaultString(entity.getTeam()))
-                .setGames(games)
-                .setAvgPoints(perGame(entity.getPoints(), games))
-                .setAvgMinutes(perGame(entity.getMinutes(), games))
-                .setFieldGoalPct(shootingPercentage(fieldGoalsMade, fieldGoalsAttempted))
-                .setAvgFieldGoalsAttempted(perGame(fieldGoalsAttempted, games))
-                .setThreePointPct(shootingPercentage(threePointersMade, threePointersAttempted))
-                .setAvgThreePointersAttempted(perGame(threePointersAttempted, games))
-                .setFreeThrowPct(shootingPercentage(freeThrowsMade, freeThrowsAttempted))
-                .setAvgFreeThrowsAttempted(perGame(freeThrowsAttempted, games))
-                .setAvgRebounds(perGame(entity.getRebounds(), games))
-                .setAvgAssists(perGame(entity.getAssists(), games))
-                .setAvgSteals(perGame(entity.getSteals(), games))
-                .setAvgBlocks(perGame(entity.getBlockedShots(), games))
-                .setAvgFouls(perGame(entity.getFouls(), games))
-                .build();
-    }
 
-    private static LeagueCompareInfo toLeagueCompareInfo(PlayerLeagueStat row) {
-        return ProtoBeanMapper.copy(row, LeagueCompareInfo.newBuilder())
-                .setKey(defaultString(row.getStatKey()))
-                .setLabel(defaultString(row.getStatLabel()))
-                .setRank(defaultInt(row.getRankNo()))
-                .build();
-    }
 
     /**
      * 加载每日最佳：按比赛日缓存 10 分钟（完赛后的比赛数据当日不再变化），排序在出参时按统计类型计算
      */
     private Mono<GetDailyLeadersRes> loadDailyLeaders(String requestedDate, String statType, int limit) {
-        CachedDaily cached = dailyCache.get(requestedDate);
-        if (cached != null && System.currentTimeMillis() - cached.time() < CACHE_MILLIS) {
+        CachedDaily cached = dailyCache.getIfPresent(requestedDate);
+        if (cached != null) {
             return Mono.just(buildDailyRes(new DailyResInput(cached.date(), cached.rows(), cached.teams(),
                     statType, limit)));
         }
@@ -423,7 +341,7 @@ public class RankingServiceImpl implements IRankingService {
                 .doOnNext(data -> {
                     if (!data.rows().isEmpty()) {
                         dailyCache.put(requestedDate, new CachedDaily(data.day().format(DAY_FORMATTER),
-                                data.rows(), data.teams(), System.currentTimeMillis()));
+                                data.rows(), data.teams()));
                     }
                 })
                 .map(data -> buildDailyRes(new DailyResInput(data.day().format(DAY_FORMATTER),
@@ -445,239 +363,6 @@ public class RankingServiceImpl implements IRankingService {
     }
 
     /**
-     * 概要数据表转每日最佳行：同名同队合并（同一球员当日只应有一场），并按库内球员补齐 ID/位置/头像
-     */
-    private static List<DailyRow> toDailyRows(List<EspnGameDetail> details, Map<String, LocalPlayer> index) {
-        Map<String, DailyRow> merged = new LinkedHashMap<>();
-        for (EspnGameDetail detail : details) {
-            for (EspnTeamBox box : detail.boxes()) {
-                Map<String, Integer> columns = columnIndex(box.columns());
-                for (EspnPlayerLine line : box.players()) {
-                    if (!line.played()) {
-                        continue;
-                    }
-                    String team = StringUtils.trimToEmpty(box.team());
-                    String key = team + "|" + normalizeName(line.name());
-                    DailyRow row = merged.computeIfAbsent(key,
-                            k -> newDailyRow(line.name(), team, index.get(normalizeName(line.name()))));
-                    row.points += dailyStat(line, columns, "PTS");
-                    row.rebounds += dailyStat(line, columns, "REB");
-                    row.assists += dailyStat(line, columns, "AST");
-                    row.steals += dailyStat(line, columns, "STL");
-                    row.blocks += dailyStat(line, columns, "BLK");
-                    addShooting(row, line, columns);
-                }
-            }
-        }
-        return new ArrayList<>(merged.values());
-    }
-
-    private static DailyRow newDailyRow(String name, String team, LocalPlayer local) {
-        return new DailyRow(new DailyPlayerIdentity(name, team,
-                local == null ? 0L : local.playerId(),
-                local == null ? "" : defaultString(local.position()),
-                local == null ? "" : defaultString(local.photoUrl())));
-    }
-
-    /**
-     * 概要数据表转每日最佳球队行：单场全队球员数据合计（排序在出参时按统计类型计算）
-     */
-    private static List<TeamDailyRow> toDailyTeams(List<EspnGameDetail> details) {
-        Map<String, TeamDailyRow> merged = new LinkedHashMap<>();
-        for (EspnGameDetail detail : details) {
-            String[] match = detail.game().matchKey().split("\\|");
-            String away = match.length > 1 ? match[1] : "";
-            String home = match.length > 2 ? match[2] : "";
-            for (EspnTeamBox box : detail.boxes()) {
-                String team = StringUtils.trimToEmpty(box.team());
-                if (team.isEmpty()) {
-                    continue;
-                }
-                Map<String, Integer> columns = columnIndex(box.columns());
-                TeamDailyRow row = merged.computeIfAbsent(team, TeamDailyRow::new);
-                for (EspnPlayerLine line : box.players()) {
-                    if (!line.played()) {
-                        continue;
-                    }
-                    row.points += dailyStat(line, columns, "PTS");
-                    row.rebounds += dailyStat(line, columns, "REB");
-                    row.assists += dailyStat(line, columns, "AST");
-                    row.steals += dailyStat(line, columns, "STL");
-                    row.blocks += dailyStat(line, columns, "BLK");
-                    addTeamShooting(row, line, columns);
-                }
-                row.margin += teamMargin(detail.game(), team, away, home);
-            }
-        }
-        return new ArrayList<>(merged.values());
-    }
-
-    private static void addShooting(DailyRow row, EspnPlayerLine line, Map<String, Integer> columns) {
-        row.threePointers += madeCount(dailyRawStat(line, columns, "3PT"));
-        String fieldGoals = dailyRawStat(line, columns, "FG");
-        row.fieldGoalsMade += madeCount(fieldGoals);
-        row.fieldGoalsAttempted += attemptedCount(fieldGoals);
-    }
-
-    private static void addTeamShooting(TeamDailyRow row, EspnPlayerLine line, Map<String, Integer> columns) {
-        row.threePointers += madeCount(dailyRawStat(line, columns, "3PT"));
-        String fieldGoals = dailyRawStat(line, columns, "FG");
-        row.fieldGoalsMade += madeCount(fieldGoals);
-        row.fieldGoalsAttempted += attemptedCount(fieldGoals);
-    }
-
-    /**
-     * 拆分「命中-出手」格式的统计值（如 FG 的 8-17），命中数用于三分/命中率统计
-     */
-    private static int madeCount(String raw) {
-        int dash = raw.indexOf('-');
-        String made = StringUtils.trimToEmpty(dash >= 0 ? raw.substring(0, dash) : raw);
-        return StringUtils.isNumeric(made) ? Integer.parseInt(made) : 0;
-    }
-
-    private static int attemptedCount(String raw) {
-        int dash = raw.indexOf('-');
-        String attempted = StringUtils.trimToEmpty(dash >= 0 ? raw.substring(dash + 1) : "");
-        return StringUtils.isNumeric(attempted) ? Integer.parseInt(attempted) : 0;
-    }
-
-    private static int teamMargin(EspnGame game, String team, String away, String home) {
-        if (game.awayScore() == null || game.homeScore() == null) {
-            return 0;
-        }
-        if (team.equals(home)) {
-            return game.homeScore() - game.awayScore();
-        }
-        if (team.equals(away)) {
-            return game.awayScore() - game.homeScore();
-        }
-        return 0;
-    }
-
-    private static Map<String, Integer> columnIndex(List<String> columns) {
-        Map<String, Integer> index = new HashMap<>();
-        for (int i = 0; i < columns.size(); i++) {
-            index.putIfAbsent(StringUtils.trimToEmpty(columns.get(i)).toUpperCase(Locale.ROOT), i);
-        }
-        return index;
-    }
-
-    private static int dailyStat(EspnPlayerLine line, Map<String, Integer> columns, String label) {
-        Integer index = columns.get(label);
-        if (index == null || index < 0 || index >= line.stats().size()) {
-            return 0;
-        }
-        String raw = StringUtils.trimToEmpty(line.stats().get(index));
-        return StringUtils.isNumeric(raw) ? Integer.parseInt(raw) : 0;
-    }
-
-    private static String dailyRawStat(EspnPlayerLine line, Map<String, Integer> columns, String label) {
-        Integer index = columns.get(label);
-        if (index == null || index < 0 || index >= line.stats().size()) {
-            return "";
-        }
-        return StringUtils.trimToEmpty(line.stats().get(index));
-    }
-
-    private static LocalDate parseDay(String value) {
-        if (StringUtils.isBlank(value)) {
-            return null;
-        }
-        try {
-            return LocalDate.parse(value, DAY_FORMATTER);
-        } catch (DateTimeParseException e) {
-            log.warn("每日最佳日期格式非法: {}", value);
-            return null;
-        }
-    }
-
-    private record DailyResInput(String date, List<DailyRow> rows, List<TeamDailyRow> teams,
-                                 String statType, int limit) {
-    }
-
-    private static GetDailyLeadersRes buildDailyRes(DailyResInput input) {
-        String statType = input.statType();
-        List<DailyRow> playerOrder = input.rows().stream()
-                .filter(row -> !"fieldGoalPercentage".equals(statType)
-                        || row.fieldGoalsAttempted >= MIN_DAILY_FG_ATTEMPTS)
-                .sorted(Comparator.comparingDouble((DailyRow row) -> dailyStatValue(statType, row)).reversed()
-                        .thenComparing(row -> row.name))
-                .toList();
-        List<TeamDailyRow> teamOrder = input.teams().stream()
-                .filter(row -> !"fieldGoalPercentage".equals(statType)
-                        || row.fieldGoalsAttempted >= MIN_DAILY_FG_ATTEMPTS)
-                .sorted(Comparator.comparingDouble((TeamDailyRow row) -> dailyTeamStatValue(statType, row)).reversed()
-                        .thenComparing(row -> row.team))
-                .toList();
-        return GetDailyLeadersRes.newBuilder()
-                .setDate(input.date())
-                .addAllLeaders(playerOrder.stream()
-                        .limit(input.limit())
-                        .map(row -> DailyLeaderInfo.newBuilder()
-                                .setPlayerId(row.playerId)
-                                .setName(row.name)
-                                .setTeam(row.team)
-                                .setPosition(row.position)
-                                .setPoints(row.points)
-                                .setRebounds(row.rebounds)
-                                .setAssists(row.assists)
-                                .setSteals(row.steals)
-                                .setBlocks(row.blocks)
-                                .setThreePointers(row.threePointers)
-                                .setFieldGoalPercentage(shootingPercentage(row.fieldGoalsMade,
-                                        row.fieldGoalsAttempted))
-                                .setPhotoUrl(row.photoUrl)
-                                .build())
-                        .toList())
-                .addAllTeams(teamOrder.stream()
-                        .limit(TEAM_LEADER_LIMIT)
-                        .map(row -> DailyTeamLeaderInfo.newBuilder()
-                                .setTeam(row.team)
-                                .setPoints(row.points)
-                                .setRebounds(row.rebounds)
-                                .setAssists(row.assists)
-                                .setSteals(row.steals)
-                                .setBlocks(row.blocks)
-                                .setThreePointers(row.threePointers)
-                                .setFieldGoalPercentage(shootingPercentage(row.fieldGoalsMade,
-                                        row.fieldGoalsAttempted))
-                                .setMargin(row.margin)
-                                .build())
-                        .toList())
-                .build();
-    }
-
-    /**
-     * 单日球员数据取值：命中率由当日命中/出手自算，其余为单场累计值
-     */
-    private static double dailyStatValue(String statType, DailyRow row) {
-        return switch (statType) {
-            case "rebounds" -> row.rebounds;
-            case "assists" -> row.assists;
-            case "steals" -> row.steals;
-            case "blocks" -> row.blocks;
-            case "threePointers" -> row.threePointers;
-            case "fieldGoalPercentage" -> shootingPercentage(row.fieldGoalsMade, row.fieldGoalsAttempted);
-            default -> row.points;
-        };
-    }
-
-    /**
-     * 单日球队数据取值：全队合计（命中率同样按合计命中/出手自算）
-     */
-    private static double dailyTeamStatValue(String statType, TeamDailyRow row) {
-        return switch (statType) {
-            case "rebounds" -> row.rebounds;
-            case "assists" -> row.assists;
-            case "steals" -> row.steals;
-            case "blocks" -> row.blocks;
-            case "threePointers" -> row.threePointers;
-            case "fieldGoalPercentage" -> shootingPercentage(row.fieldGoalsMade, row.fieldGoalsAttempted);
-            default -> row.points;
-        };
-    }
-
-    /**
      * 加载球队排名：读库优先（指定赛季 → 库内最新赛季回落），库内无任何数据时实时拉取并异步落库
      */
     private Mono<StandingsData> loadStandings(int requested) {
@@ -695,7 +380,7 @@ public class RankingServiceImpl implements IRankingService {
      */
     private Mono<StandingsData> readStandings(int requested) {
         return teamStandingsRepository.findBySeason(requested)
-                .map(RankingServiceImpl::toStandingRow)
+                .map(RankingSeasonSupport::toStandingRow)
                 .collectList()
                 .flatMap(rows -> {
                     if (!rows.isEmpty()) {
@@ -704,7 +389,7 @@ public class RankingServiceImpl implements IRankingService {
                     return teamStandingsRepository.latestSeason()
                             .filter(latest -> latest > 0 && latest < requested)
                             .flatMap(latest -> teamStandingsRepository.findBySeason(latest)
-                                    .map(RankingServiceImpl::toStandingRow)
+                                    .map(RankingSeasonSupport::toStandingRow)
                                     .collectList()
                                     .map(prevRows -> new StandingsData(latest, prevRows)));
                 });
@@ -750,7 +435,7 @@ public class RankingServiceImpl implements IRankingService {
 
     private Mono<LeadersData> readPlayerStats(int requested) {
         return playerSeasonStatsRepository.findBySeason(requested)
-                .map(RankingServiceImpl::toPlayerStatRow)
+                .map(RankingSeasonSupport::toPlayerStatRow)
                 .collectList()
                 .flatMap(rows -> {
                     if (!rows.isEmpty()) {
@@ -759,7 +444,7 @@ public class RankingServiceImpl implements IRankingService {
                     return playerSeasonStatsRepository.latestSeason()
                             .filter(latest -> latest > 0 && latest < requested)
                             .flatMap(latest -> playerSeasonStatsRepository.findBySeason(latest)
-                                    .map(RankingServiceImpl::toPlayerStatRow)
+                                    .map(RankingSeasonSupport::toPlayerStatRow)
                                     .collectList()
                                     .map(prevRows -> new LeadersData(latest, prevRows)));
                 });
@@ -894,183 +579,6 @@ public class RankingServiceImpl implements IRankingService {
         return Strings.CS.startsWith(photoUrl, "https://cdn.nba.com");
     }
 
-    /**
-     * 姓名归一：去重音/标点/大小写与 Jr./Sr./II 等后缀（ESPN 与库内写法差异）
-     */
-    private static String normalizeName(String name) {
-        String value = StringUtils.trimToEmpty(name);
-        if (value.isEmpty()) {
-            return "";
-        }
-        String stripped = Normalizer.normalize(value, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
-        return stripped.toLowerCase(Locale.ROOT)
-                .replaceAll("[^a-z0-9]", "")
-                .replaceFirst("(jr|sr|ii|iii|iv)$", "");
-    }
-
-    /**
-     * 「姓+球队+名首字母」匹配键，仅用于全名匹配失败时的唯一兜底
-     */
-    private static String shortNameKey(String firstName, String lastName, String team) {
-        String first = normalizeName(firstName);
-        String last = normalizeName(lastName);
-        if (first.isEmpty() || last.isEmpty()) {
-            return "";
-        }
-        return last + "|" + StringUtils.trimToEmpty(team) + "|" + first.charAt(0);
-    }
-
-    private static List<StandingRow> toStandingRows(List<EspnTeamStanding> rows, Map<String, Team> teams) {
-        List<StandingRow> result = new ArrayList<>(rows.size());
-        for (EspnTeamStanding row : rows) {
-            Team team = teams.get(row.teamKey());
-            if (team == null) {
-                log.warn("ESPN 球队未匹配库内主数据: {}", row.teamKey());
-                continue;
-            }
-            StandingRow standing = new StandingRow();
-            standing.teamId = defaultInt(team.getTeamId());
-            standing.key = defaultString(team.getKey());
-            standing.city = defaultString(team.getCity());
-            standing.name = defaultString(team.getName());
-            standing.conference = defaultString(team.getConference());
-            standing.division = defaultString(team.getDivision());
-            standing.wins = row.wins();
-            standing.losses = row.losses();
-            standing.winPct = winPctOf(row.wins(), row.losses());
-            standing.gamesBack = row.gamesBehind();
-            standing.lastTenWins = row.lastTenWins();
-            standing.lastTenLosses = row.lastTenLosses();
-            standing.streakDescription = row.streak();
-            standing.pointsPerGameFor = row.pointsPerGameFor();
-            standing.pointsPerGameAgainst = row.pointsPerGameAgainst();
-            result.add(standing);
-        }
-        return result;
-    }
-
-    private static List<PlayerStatRow> toPlayerStatRows(List<EspnPlayerStat> rows,
-                                                        Map<String, LocalPlayer> index) {
-        List<PlayerStatRow> result = new ArrayList<>(rows.size());
-        for (EspnPlayerStat row : rows) {
-            LocalPlayer local = resolveLocalPlayer(index, row);
-            long playerId = local == null ? row.athlete().espnId() : local.playerId();
-            String position = local != null && StringUtils.isNotBlank(local.position())
-                    ? local.position() : row.position();
-            result.add(new PlayerStatRow(playerId, row.athlete().name(), row.team(), position, row.games(),
-                    row.points(), row.rebounds(), row.assists(), row.steals(), row.blocks(),
-                    row.threePointersMade(), row.fieldGoalsMade(), row.fieldGoalsAttempted()));
-        }
-        return result;
-    }
-
-    private static LocalPlayer resolveLocalPlayer(Map<String, LocalPlayer> index, EspnPlayerStat row) {
-        LocalPlayer local = index.get(normalizeName(row.athlete().name()));
-        if (local != null) {
-            return local;
-        }
-        return index.get(shortNameKey(row.athlete().firstName(), row.athlete().lastName(), row.team()));
-    }
-
-    private static GetTeamStandingsRes buildStandingsRes(StandingsData data) {
-        List<StandingRow> rows = new ArrayList<>(data.rows());
-        assignRanks(rows);
-        // 库内/上游行序非联盟名次序，输出前按联盟+联盟名次排序（分区名次与联盟名次同序，同一比较器按子集排序）
-        rows.sort(Comparator.comparing((StandingRow row) -> row.conference)
-                .thenComparingInt(row -> row.conferenceRank));
-        return GetTeamStandingsRes.newBuilder()
-                .setSeason(data.resolvedSeason())
-                .addAllStandings(rows.stream().map(RankingServiceImpl::toStandingInfo).toList())
-                .build();
-    }
-
-    private static StandingRow toStandingRow(TeamStanding entity) {
-        StandingRow row = new StandingRow();
-        row.teamId = defaultInt(entity.getTeamId());
-        row.key = defaultString(entity.getTeamKey());
-        row.city = defaultString(entity.getCity());
-        row.name = defaultString(entity.getName());
-        row.conference = defaultString(entity.getConference());
-        row.division = defaultString(entity.getDivision());
-        row.wins = defaultInt(entity.getWins());
-        row.losses = defaultInt(entity.getLosses());
-        row.winPct = winPctOf(row.wins, row.losses);
-        row.gamesBack = defaultDouble(entity.getGamesBack());
-        row.lastTenWins = defaultInt(entity.getLastTenWins());
-        row.lastTenLosses = defaultInt(entity.getLastTenLosses());
-        row.streakDescription = defaultString(entity.getStreakDescription());
-        row.pointsPerGameFor = defaultDouble(entity.getPointsPerGameFor());
-        row.pointsPerGameAgainst = defaultDouble(entity.getPointsPerGameAgainst());
-        return row;
-    }
-
-    private static TeamStanding toStandingEntity(int season, StandingRow row) {
-        TeamStanding entity = new TeamStanding();
-        entity.setSeason(season);
-        entity.setTeamId(row.teamId);
-        entity.setTeamKey(row.key);
-        entity.setCity(row.city);
-        entity.setName(row.name);
-        entity.setConference(row.conference);
-        entity.setDivision(row.division);
-        entity.setWins(row.wins);
-        entity.setLosses(row.losses);
-        entity.setGamesBack(row.gamesBack);
-        entity.setLastTenWins(row.lastTenWins);
-        entity.setLastTenLosses(row.lastTenLosses);
-        entity.setStreakDescription(row.streakDescription);
-        entity.setPointsPerGameFor(row.pointsPerGameFor);
-        entity.setPointsPerGameAgainst(row.pointsPerGameAgainst);
-        return entity;
-    }
-
-    /**
-     * 胜率自算（避免上游对 0 场次返回异常值），保留三位小数
-     */
-    private static double winPctOf(int wins, int losses) {
-        int games = wins + losses;
-        return games > 0 ? Math.round(wins * 1000.0 / games) / 1000.0 : 0.0;
-    }
-
-    private static void assignRanks(List<StandingRow> rows) {
-        assignRank(rows, row -> row.conference, (row, rank) -> row.conferenceRank = rank);
-        assignRank(rows, row -> row.division, (row, rank) -> row.divisionRank = rank);
-    }
-
-    private static void assignRank(List<StandingRow> rows, Function<StandingRow, String> groupKey,
-                                   BiConsumer<StandingRow, Integer> rankSetter) {
-        Map<String, List<StandingRow>> grouped = rows.stream()
-                .filter(row -> StringUtils.isNotBlank(groupKey.apply(row)))
-                .collect(Collectors.groupingBy(groupKey));
-        grouped.values().forEach(group -> {
-            group.sort(STANDING_ORDER);
-            for (int i = 0; i < group.size(); i++) {
-                rankSetter.accept(group.get(i), i + 1);
-            }
-        });
-    }
-
-    private static TeamStandingInfo toStandingInfo(StandingRow row) {
-        return TeamStandingInfo.newBuilder()
-                .setTeamId(row.teamId)
-                .setKey(row.key)
-                .setCity(row.city)
-                .setName(row.name)
-                .setConference(row.conference)
-                .setDivision(row.division)
-                .setWins(row.wins)
-                .setLosses(row.losses)
-                .setWinPct(row.winPct)
-                .setGamesBack(row.gamesBack)
-                .setConferenceRank(row.conferenceRank)
-                .setDivisionRank(row.divisionRank)
-                .setLastTenWins(row.lastTenWins)
-                .setLastTenLosses(row.lastTenLosses)
-                .setStreakDescription(row.streakDescription)
-                .setPointsPerGameFor(row.pointsPerGameFor)
-                .setPointsPerGameAgainst(row.pointsPerGameAgainst)
-                .build();
-    }
 
     private Mono<GetPlayerStatLeadersRes> buildLeadersRes(LeadersData data, String statType, int limit) {
         List<PlayerStatLeaderInfo> leaders = rankLeaders(data.rows(), statType, limit);
@@ -1085,167 +593,6 @@ public class RankingServiceImpl implements IRankingService {
                         .addAllLeaders(list)
                         .addAllTeams(rankTeamLeaders(data.rows(), statType, TEAM_LEADER_LIMIT))
                         .build());
-    }
-
-    /**
-     * 赛季球队榜：按球队汇总球员赛季总计，场次取队内最高出场数，场均 = 全队总计 / 场次
-     */
-    private static List<TeamStatLeaderInfo> rankTeamLeaders(List<PlayerStatRow> rows, String statType, int limit) {
-        Map<String, TeamAggregate> aggregates = new LinkedHashMap<>();
-        for (PlayerStatRow row : rows) {
-            if (StringUtils.isBlank(row.team()) || row.games() <= 0) {
-                continue;
-            }
-            TeamAggregate agg = aggregates.computeIfAbsent(row.team(), TeamAggregate::new);
-            agg.games = Math.max(agg.games, row.games());
-            agg.points += row.points();
-            agg.rebounds += row.rebounds();
-            agg.assists += row.assists();
-            agg.steals += row.steals();
-            agg.blockedShots += row.blockedShots();
-            agg.threePointersMade += row.threePointersMade();
-            agg.fieldGoalsMade += row.fieldGoalsMade();
-            agg.fieldGoalsAttempted += row.fieldGoalsAttempted();
-        }
-        return aggregates.values().stream()
-                .filter(agg -> agg.games > 0)
-                .map(agg -> new TeamLeaderCandidate(agg, teamStatValue(statType, agg)))
-                .sorted(Comparator.comparingDouble(TeamLeaderCandidate::value).reversed()
-                        .thenComparing(candidate -> candidate.aggregate().team))
-                .limit(limit)
-                .map(candidate -> TeamStatLeaderInfo.newBuilder()
-                        .setTeam(candidate.aggregate().team)
-                        .setGames(candidate.aggregate().games)
-                        .setValue(candidate.value())
-                        .build())
-                .toList();
-    }
-
-    private static double teamStatValue(String statType, TeamAggregate team) {
-        return switch (statType) {
-            case "points" -> perGame(team.points, team.games);
-            case "rebounds" -> perGame(team.rebounds, team.games);
-            case "assists" -> perGame(team.assists, team.games);
-            case "steals" -> perGame(team.steals, team.games);
-            case "blocks" -> perGame(team.blockedShots, team.games);
-            case "threePointers" -> perGame(team.threePointersMade, team.games);
-            case "fieldGoalPercentage" -> shootingPercentage(team.fieldGoalsMade, team.fieldGoalsAttempted);
-            default -> 0;
-        };
-    }
-
-    /**
-     * 按统计类型对全量球员统计排序取前 limit（出场场次不足者过滤；命中率另设出手门槛；赛季初场次很少时不做场次门槛过滤）
-     */
-    private static List<PlayerStatLeaderInfo> rankLeaders(List<PlayerStatRow> rows, String statType, int limit) {
-        if (rows.isEmpty()) {
-            return List.of();
-        }
-        int maxGames = rows.stream().mapToInt(PlayerStatRow::games).max().orElse(0);
-        int minGames = maxGames <= MIN_QUALIFY_GAMES
-                ? 1
-                : Math.max(MIN_QUALIFY_GAMES, (int) Math.ceil(maxGames * QUALIFY_GAMES_RATIO));
-        return rows.stream()
-                .filter(row -> row.games() >= minGames)
-                .filter(row -> !"fieldGoalPercentage".equals(statType)
-                        || row.fieldGoalsAttempted() >= MIN_SEASON_FG_ATTEMPTS)
-                .map(row -> new LeaderCandidate(row, statValue(statType, row)))
-                .sorted(Comparator.comparingDouble(LeaderCandidate::value).reversed())
-                .limit(limit)
-                .map(candidate -> PlayerStatLeaderInfo.newBuilder()
-                        .setPlayerId(candidate.row().playerId())
-                        .setName(candidate.row().name())
-                        .setTeam(candidate.row().team())
-                        .setPosition(candidate.row().position())
-                        .setGames(candidate.row().games())
-                        .setValue(candidate.value())
-                        .build())
-                .toList();
-    }
-
-    private static PlayerStatRow toPlayerStatRow(PlayerSeasonStat entity) {
-        return new PlayerStatRow(
-                defaultLong(entity.getPlayerId()),
-                defaultString(entity.getPlayerName()),
-                defaultString(entity.getTeam()),
-                defaultString(entity.getPosition()),
-                defaultInt(entity.getGames()),
-                defaultDouble(entity.getPoints()),
-                defaultDouble(entity.getRebounds()),
-                defaultDouble(entity.getAssists()),
-                defaultDouble(entity.getSteals()),
-                defaultDouble(entity.getBlockedShots()),
-                defaultDouble(entity.getThreePointersMade()),
-                defaultDouble(entity.getFieldGoalsMade()),
-                defaultDouble(entity.getFieldGoalsAttempted()));
-    }
-
-    private static PlayerSeasonStat toPlayerStatEntity(int season, PlayerStatRow row) {
-        PlayerSeasonStat entity = new PlayerSeasonStat();
-        entity.setSeason(season);
-        entity.setPlayerId(row.playerId());
-        entity.setPlayerName(row.name());
-        entity.setTeam(row.team());
-        entity.setPosition(row.position());
-        entity.setGames(row.games());
-        entity.setPoints(row.points());
-        entity.setRebounds(row.rebounds());
-        entity.setAssists(row.assists());
-        entity.setSteals(row.steals());
-        entity.setBlockedShots(row.blockedShots());
-        entity.setThreePointersMade(row.threePointersMade());
-        entity.setFieldGoalsMade(row.fieldGoalsMade());
-        entity.setFieldGoalsAttempted(row.fieldGoalsAttempted());
-        return entity;
-    }
-
-    /**
-     * 场均/命中率取值（statType 已在入口处白名单校验）
-     */
-    private static double statValue(String statType, PlayerStatRow player) {
-        int games = player.games();
-        if (games <= 0) {
-            return 0;
-        }
-        return switch (statType) {
-            case "points" -> perGame(player.points(), games);
-            case "rebounds" -> perGame(player.rebounds(), games);
-            case "assists" -> perGame(player.assists(), games);
-            case "steals" -> perGame(player.steals(), games);
-            case "blocks" -> perGame(player.blockedShots(), games);
-            case "threePointers" -> perGame(player.threePointersMade(), games);
-            case "fieldGoalPercentage" -> fieldGoalPercentage(player);
-            default -> 0;
-        };
-    }
-
-    private static double perGame(Double total, int games) {
-        return roundOneDecimal(perGameRaw(total, games));
-    }
-
-    /**
-     * 未取整的场均值：名次与上限比较用原始值，避免一位小数取整后并列
-     */
-    private static double perGameRaw(Double total, int games) {
-        return games <= 0 || total == null ? 0.0 : total / games;
-    }
-
-    private static double roundOneDecimal(double value) {
-        return Math.round(value * 10) / 10.0;
-    }
-
-    /**
-     * 命中率由命中/出手自算（ESPN 的 FG% 为四舍五入值），保留一位小数
-     */
-    private static double fieldGoalPercentage(PlayerStatRow player) {
-        return shootingPercentage(player.fieldGoalsMade(), player.fieldGoalsAttempted());
-    }
-
-    private static double shootingPercentage(double made, double attempts) {
-        if (attempts <= 0) {
-            return 0;
-        }
-        return Math.round(made / attempts * 1000) / 10.0;
     }
 
     private static boolean hasPlayedGames(List<EspnTeamStanding> rows) {
@@ -1277,195 +624,15 @@ public class RankingServiceImpl implements IRankingService {
         return Math.min(limit, MAX_LEADER_LIMIT);
     }
 
-    /**
-     * 球队排名可变中间行（proto 消息不可变，需先算出名次再构建）
-     */
-    private static final class StandingRow {
-
-        private int teamId;
-
-        private String key;
-
-        private String city;
-
-        private String name;
-
-        private String conference;
-
-        private String division;
-
-        private int wins;
-
-        private int losses;
-
-        private double winPct;
-
-        private double gamesBack;
-
-        private int conferenceRank;
-
-        private int divisionRank;
-
-        private int lastTenWins;
-
-        private int lastTenLosses;
-
-        private String streakDescription;
-
-        private double pointsPerGameFor;
-
-        private double pointsPerGameAgainst;
-    }
-
-    /**
-     * 球员统计统一中间行：库内实体与 ESPN 数据均映射为此结构后计算榜单
-     */
-    private record PlayerStatRow(long playerId, String name, String team, String position, int games,
-                                 double points, double rebounds, double assists, double steals,
-                                 double blockedShots, double threePointersMade, double fieldGoalsMade,
-                                 double fieldGoalsAttempted) {
-    }
-
-    /**
-     * 库内球员映射结果（photoUrl 仅用于优先选取有 NBA 官方头像的记录）
-     */
-    private record LocalPlayer(long playerId, String position, String photoUrl) {
-    }
-
-    /**
-     * 球队排名数据集：resolvedSeason 为数据实际归属赛季（回落时不同于请求赛季）
-     */
-    private record StandingsData(int resolvedSeason, List<StandingRow> rows) {
-    }
-
-    /**
-     * 球员统计数据集：resolvedSeason 为数据实际归属赛季（回落时不同于请求赛季）
-     */
-    private record LeadersData(int resolvedSeason, List<PlayerStatRow> rows) {
-    }
-
-    private record LeaderCandidate(PlayerStatRow row, double value) {
-    }
-
     private record CachedStandings(int requestedSeason, StandingsData data, long time) {
     }
 
     private record CachedLeaders(int requestedSeason, LeadersData data, long time) {
     }
 
-    /**
-     * 每日最佳可变聚合行：球员身份与库内映射固定，单场数据累加
-     */
-    private record DailyPlayerIdentity(String name, String team, long playerId,
-                                       String position, String photoUrl) {
-    }
-
-    private static final class DailyRow {
-
-        private final String name;
-
-        private final String team;
-
-        private final long playerId;
-
-        private final String position;
-
-        private final String photoUrl;
-
-        private int points;
-
-        private int rebounds;
-
-        private int assists;
-
-        private int steals;
-
-        private int blocks;
-
-        private int threePointers;
-
-        private int fieldGoalsMade;
-
-        private int fieldGoalsAttempted;
-
-        private DailyRow(DailyPlayerIdentity identity) {
-            this.name = identity.name();
-            this.team = identity.team();
-            this.playerId = identity.playerId();
-            this.position = identity.position();
-            this.photoUrl = identity.photoUrl();
-        }
-    }
-
-    private record DayBoxes(LocalDate day, List<EspnGameDetail> boxes) {
-    }
-
-    /**
-     * 每日最佳球队可变聚合行：当日全队数据累加，margin 为净胜分
-     */
-    private static final class TeamDailyRow {
-
-        private final String team;
-
-        private int points;
-
-        private int rebounds;
-
-        private int assists;
-
-        private int steals;
-
-        private int blocks;
-
-        private int threePointers;
-
-        private int fieldGoalsMade;
-
-        private int fieldGoalsAttempted;
-
-        private int margin;
-
-        private TeamDailyRow(String team) {
-            this.team = team;
-        }
-    }
-
-    /**
-     * 赛季球队榜聚合：场次取队内最高出场数，各项为球员赛季总计之和
-     */
-    private static final class TeamAggregate {
-
-        private final String team;
-
-        private int games;
-
-        private double points;
-
-        private double rebounds;
-
-        private double assists;
-
-        private double steals;
-
-        private double blockedShots;
-
-        private double threePointersMade;
-
-        private double fieldGoalsMade;
-
-        private double fieldGoalsAttempted;
-
-        private TeamAggregate(String team) {
-            this.team = team;
-        }
-    }
-
-    private record TeamLeaderCandidate(TeamAggregate aggregate, double value) {
-    }
-
     private record DailyData(LocalDate day, List<DailyRow> rows, List<TeamDailyRow> teams) {
     }
 
-    private record CachedDaily(String date, List<DailyRow> rows, List<TeamDailyRow> teams, long time) {
+    private record CachedDaily(String date, List<DailyRow> rows, List<TeamDailyRow> teams) {
     }
 }

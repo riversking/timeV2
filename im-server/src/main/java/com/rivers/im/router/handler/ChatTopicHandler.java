@@ -4,7 +4,8 @@ import com.rivers.im.entity.TimerMessage;
 import com.rivers.im.mapper.TimerGroupMemberMapper;
 import com.rivers.im.router.TopicHandler;
 import com.rivers.im.service.IWebSocketPushService;
-import com.rivers.im.util.SnowflakeIdGenerator;
+import com.rivers.im.utils.SnowflakeIdGenerator;
+import org.apache.commons.lang3.StringUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
@@ -81,12 +82,11 @@ public class ChatTopicHandler implements TopicHandler {
 
     // ======================== 群聊 ========================
     private Mono<Void> handleGroupChat(String userId, String to, String content, JsonNode payload) {
-        long groupId;
-        try {
-            groupId = Long.parseLong(to.substring(GROUP_PREFIX.length()));
-        } catch (NumberFormatException e) {
+        String rawGroupId = to.substring(GROUP_PREFIX.length());
+        if (!StringUtils.isNumeric(rawGroupId)) {
             return sendResult(userId, payload, false, "群组ID非法");
         }
+        long groupId = Long.parseLong(rawGroupId);
         long msgId = resolveMsgId(payload);
         log.debug("💬 [Chat] 群聊消息 groupId={}, userId={}, msgId={}, length={}",
                 groupId, userId, msgId, content.length());
@@ -175,10 +175,9 @@ public class ChatTopicHandler implements TopicHandler {
      */
     private long resolveMsgId(JsonNode payload) {
         if (payload.has(MSG_ID) && !payload.get(MSG_ID).isNull()) {
-            try {
-                return Long.parseLong(payload.get(MSG_ID).asString());
-            } catch (NumberFormatException ignored) {
-                // 非数字 msgId 由服务端重新分配
+            String rawMsgId = payload.get(MSG_ID).asString();
+            if (StringUtils.isNumeric(rawMsgId)) {
+                return Long.parseLong(rawMsgId);
             }
         }
         long msgId = snowflakeIdGenerator.nextId();

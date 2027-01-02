@@ -3,7 +3,7 @@ package com.rivers.nba.repository;
 import com.rivers.nba.entity.Referee;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -15,7 +15,7 @@ import reactor.core.publisher.Mono;
  * @author rivers
  * @since 2026-10-02
  */
-public interface RefereeRepository extends ReactiveCrudRepository<Referee, Long> {
+public interface RefereeRepository extends R2dbcPlusRepository<Referee> {
 
     @Query("SELECT * FROM referee WHERE is_deleted = 0 AND name LIKE CONCAT('%', :name, '%') ORDER BY id LIMIT :limit OFFSET :offset")
     Flux<Referee> pageByName(String name, int limit, long offset);

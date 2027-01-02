@@ -1,5 +1,6 @@
 package com.rivers.im.entity;
 
+import com.rivers.r2dbc.plus.annotation.LogicalDelete;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.data.relational.core.mapping.Column;
@@ -29,5 +30,6 @@ public class PortalUser {
     private String avatar;
 
     @Column("is_deleted")
+    @LogicalDelete
     private Integer isDeleted;
 }

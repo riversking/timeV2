@@ -35,24 +35,26 @@
         <el-table-column prop="roleCode" label="角色编码" />
         <el-table-column prop="roleName" label="角色名称" />
         <el-table-column prop="updateTime" label="更新时间" />
-        <el-table-column label="操作">
+        <el-table-column label="操作" width="300" fixed="right">
           <template #default="{ row }">
-            <el-button size="small" @click="handleEdit(row)">编辑</el-button>
-            <el-button
-              size="small"
-              type="primary"
-              @click="handleAddRoleUser(row)"
-              >添加人员</el-button
-            >
-            <el-button
-              size="small"
-              type="success"
-              @click="handlePermission(row)"
-              >权限配置</el-button
-            >
-            <el-button size="small" type="danger" @click="handleDelete(row)"
-              >删除</el-button
-            >
+            <div class="table-actions">
+              <el-button size="small" @click="handleEdit(row)">编辑</el-button>
+              <el-button
+                size="small"
+                type="primary"
+                @click="handleAddRoleUser(row)"
+                >添加人员</el-button
+              >
+              <el-button
+                size="small"
+                type="success"
+                @click="handlePermission(row)"
+                >权限配置</el-button
+              >
+              <el-button size="small" type="danger" @click="handleDelete(row)"
+                >删除</el-button
+              >
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -162,7 +164,6 @@ const fetchRoles = async () => {
       searchQuery: searchQuery.value,
     });
     // 实际API调用示例：
-    console.log("获取角色数据成功:", response);
     if (response.code === 200) {
       roles.value = response.data.roles || [];
       total.value = response.data.total || 0;
@@ -178,14 +179,12 @@ const fetchRoles = async () => {
 };
 
 const handleAddRole = () => {
-  console.log("添加新角色");
   editingRole.value = null;
   showAddRoleModal.value = true;
 };
 
 // 操作方法
 const handleEdit = async (row: Role) => {
-  console.log("编辑角色:", row.roleCode);
   // 在实际项目中，应该跳转到编辑页面或打开编辑对话框
   try {
     const res = await getRoleDetail({
@@ -198,7 +197,6 @@ const handleEdit = async (row: Role) => {
     editingRole.value = { ...res.data };
     showAddRoleModal.value = true; // 显示编辑弹框
   } catch (error) {
-    console.log("获取用户详情失败");
   }
 };
 
@@ -208,7 +206,6 @@ const handleAddRoleUser = async (row: Role) => {
 };
 
 const handlePermission = (row: Role) => {
-  console.log("配置权限:", row.roleCode);
   // 在实际项目中，应该跳转到权限配置页面
   selectedRoleCode.value = row.roleCode;
   selectedRoleName.value = row.roleName;
@@ -227,17 +224,14 @@ const handleDelete = async (row: Role) => {
       },
     );
     // 在实际项目中，这里应该调用删除API
-    console.log("删除角色:", row);
     ElMessage.success("角色删除成功");
     // 删除成功后重新加载数据s
     fetchRoles();
   } catch (error) {
-    console.log("取消删除");
   }
 };
 
 const handleSearch = () => {
-  console.log("搜索:", searchQuery.value);
   // 实现搜索功能，通常需要重新调用API
   fetchRoles();
 };
@@ -253,7 +247,7 @@ const handleCurrentChange = (page: number) => {
   fetchRoles();
 };
 // 保存角色（新增）
-const handleSaveRole = async (data: any) => {
+const handleSaveRole = async (data: { id?: number; roleName: string; roleCode: string }) => {
   try {
     showAddRoleModal.value = false;
     fetchRoles(); // 重新加载数据
@@ -263,7 +257,7 @@ const handleSaveRole = async (data: any) => {
 };
 
 // 更新角色
-const handleUpdateRole = async (data: any) => {
+const handleUpdateRole = async (data: { id?: number; roleName: string; roleCode: string }) => {
   try {
     showAddRoleModal.value = false;
     fetchRoles(); // 重新加载数据
@@ -333,5 +327,17 @@ const handleRoleUserClose = () => {
   margin-top: 20px;
   display: flex;
   justify-content: right;
+}
+</style>
+
+<style scoped>
+.table-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.table-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 </style>

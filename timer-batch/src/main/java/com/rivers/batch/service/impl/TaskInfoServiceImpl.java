@@ -45,7 +45,6 @@ public class TaskInfoServiceImpl implements ITaskInfoService {
 
     private final JdbcTemplate jdbcTemplate;
 
-
     public TaskInfoServiceImpl(TaskInfoMapper taskInfoMapper, Scheduler scheduler, JdbcTemplate jdbcTemplate) {
         this.taskInfoMapper = taskInfoMapper;
         this.scheduler = scheduler;

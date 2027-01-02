@@ -9,6 +9,8 @@ import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
 
+import java.time.Duration;
+
 /**
  * 引擎队列消费者：将 RabbitMQ 消息桥接进 FlowExecutor 的推进方法。
  *
@@ -36,7 +38,7 @@ public class FlowEventConsumer {
     public void onEngineEvent(Message message, FlowEvent event) {
         String eventId = message.getMessageProperties()
                 .getHeader(FlowEventMessageConverter.EVENT_ID_HEADER);
-        handleEngineEvent(eventId, event).block();
+        handleEngineEvent(eventId, event).block(Duration.ofSeconds(30));
     }
 
     private Mono<Void> handleEngineEvent(String eventId, FlowEvent event) {

@@ -1,6 +1,6 @@
 package com.rivers.moment.controller;
 
-import com.rivers.moment.service.SocialSseService;
+import com.rivers.moment.service.impl.SocialSseService;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;

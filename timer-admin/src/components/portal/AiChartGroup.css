@@ -1,0 +1,85 @@
+.ai-chart {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  white-space: normal;
+}
+
+.ai-chart-head {
+  font-size: 12px;
+  font-weight: 700;
+  color: #374151;
+  margin-bottom: 6px;
+}
+
+.ai-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11px;
+  color: #6b7280;
+  margin-bottom: 6px;
+}
+
+.ai-chart-legend i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  margin-right: 4px;
+}
+
+.ai-chart-plot {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 6px 2px 0;
+}
+
+.ai-chart-group {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.ai-chart-bars {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  height: 110px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.ai-chart-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  gap: 2px;
+}
+
+.ai-chart-val {
+  font-size: 9.5px;
+  line-height: 1;
+  color: var(--portal-text-muted);
+}
+
+.ai-chart-bar {
+  width: 12px;
+  min-height: 3px;
+  border-radius: 3px 3px 0 0;
+}
+
+.ai-chart-cat {
+  font-size: 11px;
+  color: #6b7280;
+  white-space: nowrap;
+}

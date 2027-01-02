@@ -1,9 +1,10 @@
 package com.rivers.nba.repository;
 
 import com.rivers.nba.entity.CurrentSeason;
+import com.rivers.r2dbc.plus.query.LambdaQuery;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import com.rivers.r2dbc.plus.support.R2dbcPlusRepository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -15,13 +16,15 @@ import reactor.core.publisher.Mono;
  * @author rivers
  * @since 2026-10-02
  */
-public interface CurrentSeasonRepository extends ReactiveCrudRepository<CurrentSeason, Long> {
+public interface CurrentSeasonRepository extends R2dbcPlusRepository<CurrentSeason> {
 
-    @Query("SELECT * FROM current_season WHERE is_deleted = 0 ORDER BY id DESC LIMIT 1")
-    Mono<CurrentSeason> findActive();
+    default Mono<CurrentSeason> findActive() {
+        return selectFirst(LambdaQuery.of(CurrentSeason.class).orderByDesc(CurrentSeason::getId));
+    }
 
-    @Query("SELECT COUNT(*) FROM current_season WHERE is_deleted = 0")
-    Mono<Long> countActive();
+    default Mono<Long> countActive() {
+        return selectCount(LambdaQuery.of(CurrentSeason.class));
+    }
 
     @Query("SELECT * FROM current_season WHERE is_deleted = 0 ORDER BY id DESC LIMIT :limit OFFSET :offset")
     Flux<CurrentSeason> pageAll(int limit, long offset);
